@@ -1,5 +1,5 @@
 {
-  "version": "v0.124.0",
+  "version": "v0.125.0",
   "asset_base_path": "assets/audio/",
   "assets": [
     {
@@ -74,10 +74,10 @@
     }
   ],
   "total_audio_bytes": 16948677,
-  "html_bytes": 2442457,
-  "html_sha256": "ecc332d979ddf080e00bf10ae645ce8055dddd41c18e22d79ec7e55de2031e03",
+  "html_bytes": 2451158,
+  "html_sha256": "94a8e5d198f103e64bcb7373f302ce476b62b6f2c93717e115c59374369508f2",
   "save_format_version": 1,
-  "feature": "unified green crystal rendering and active-companion-based natural spawn cadence",
+  "feature": "20-monster natural population cap and shared floor-based initial monster schedule; external audio assets retained",
   "v124_focused_unit_tests": {
     "total": 15,
     "passed": 15,

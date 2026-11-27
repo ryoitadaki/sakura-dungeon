@@ -1000,7 +1000,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="title-screen">
   <h1>少女サクラと不思議のダンジョン</h1>
-  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.124.0</p>
+  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.125.0</p>
   <button type="button" id="title-bgm-btn" aria-pressed="false">♪ サクラのテーマを再生</button>
   <p id="save-status" class="save-status" role="status" aria-live="polite">セーブデータを確認しています。</p>
   <button type="button" id="start-btn">▶ 村へ進む</button>
@@ -1118,7 +1118,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.124.0";
+const VERSION = "v0.125.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1163,7 +1163,7 @@ const VERSION = "v0.124.0";
    Dungeon inventory no longer lists warehouse contents or offers retrieval;
    Warehouse Pot deposits remain available during adventures.
    Natural spawn rates are 20% in Novis Forest and 25% in the Mysterious Cave.
-   The 15-turn check, empty-population 100% recovery rule, 16-monster cap,
+   The 15-turn upper interval, empty-population 100% recovery rule, 20-monster cap,
    and Silver Harp multiplier remain unchanged.
 */
 /* v0.93.0 — Allow every item type, including pots and the World Tree Leaf, in the persistent warehouse.
@@ -1642,7 +1642,7 @@ function isValidSavedCompanion(record){
 function getCompanionDisplayName(companion){return companion?.nickname||companion?.name||companion?.speciesName||MONSTER_SPECIES[companion?.speciesId]?.name||"仲間モンスター";}
 
 /* Monster population is split by how an actor entered the floor.
-   Initial floor monsters and turn-based natural spawns share the 16-monster
+   Initial floor monsters and turn-based natural spawns share the 20-monster
    natural-population ceiling. Summons, trap spawns and monster-house groups
    are deliberately exempt from that gameplay ceiling. */
 const MONSTER_SPAWN_SOURCES = Object.freeze({
@@ -1653,9 +1653,28 @@ const MONSTER_SPAWN_SOURCES = Object.freeze({
   MONSTER_HOUSE:"monster-house"
 });
 const VALID_MONSTER_SPAWN_SOURCES = Object.freeze(Object.values(MONSTER_SPAWN_SOURCES));
+/* Initial enemy population is a dungeon-independent floor schedule.
+   Both endpoints are inclusive; the actual count is randomly selected once
+   when a new floor is populated. B1F is fixed at three enemies. */
 const INITIAL_MONSTERS_PER_FLOOR = 3;
+const INITIAL_MONSTER_COUNT_RANGES = Object.freeze([
+  Object.freeze({minFloor:1,maxFloor:1,min:3,max:3}),
+  Object.freeze({minFloor:2,maxFloor:5,min:6,max:7}),
+  Object.freeze({minFloor:6,maxFloor:9,min:7,max:8}),
+  Object.freeze({minFloor:10,maxFloor:20,min:8,max:10}),
+  Object.freeze({minFloor:21,maxFloor:40,min:9,max:11}),
+  Object.freeze({minFloor:41,maxFloor:60,min:10,max:13}),
+  Object.freeze({minFloor:61,maxFloor:80,min:11,max:14}),
+  Object.freeze({minFloor:81,maxFloor:100,min:12,max:15}),
+  Object.freeze({minFloor:101,maxFloor:200,min:13,max:16}),
+  Object.freeze({minFloor:201,maxFloor:400,min:14,max:17}),
+  Object.freeze({minFloor:401,maxFloor:600,min:14,max:18}),
+  Object.freeze({minFloor:601,maxFloor:800,min:14,max:19}),
+  Object.freeze({minFloor:801,maxFloor:989,min:15,max:20}),
+  Object.freeze({minFloor:990,maxFloor:1000,min:20,max:20})
+]);
 const NATURAL_MONSTER_SPAWN_INTERVAL_TURNS = 15;
-const MAX_NATURAL_MONSTERS_PER_FLOOR = 16;
+const MAX_NATURAL_MONSTERS_PER_FLOOR = 20;
 
 /* Only traits with a defined built-in movement policy replace ordinary pursuit.
    Both policies retain normal melee as a fallback when a legal target is adjacent. */
@@ -1681,7 +1700,7 @@ const MONSTER_STATUS_EFFECT_ALIASES = Object.freeze({
   slow:Object.freeze(["slow","鈍足","どんそく"])
 });
 /* Physical upper bound only. This is NOT the natural-spawn gameplay cap;
-   special sources may exceed 16, subject to one actor per map tile. */
+   special sources may exceed 20, subject to one actor per map tile. */
 const MAX_ENEMY_ACTORS_PER_FLOOR = MAP_W * MAP_H;
 const NOVIS_FOREST_DUNGEON_ID = "novis-forest";
 const DEFAULT_DUNGEON_ID = "mysterious-dungeon"; // v0.93以前の既存IDを洞窟として継承
@@ -1715,14 +1734,14 @@ const DUNGEON_CONFIGS = Object.freeze({
   }),
   [UNDERWATER_SEWER_DUNGEON_ID]:Object.freeze({
     id:UNDERWATER_SEWER_DUNGEON_ID,name:"ウルオッター地下水道",progressionOrder:3,finalFloor:20,musicId:UNDERWATER_SEWER_DUNGEON_ID,
-    monsterSpawnRatePercent:40,initialMonsterCount:6,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
+    monsterSpawnRatePercent:40,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
     monsterSpawnTableUsesFloorRanges:true,waterwayConversionChance:SEWER_WATERWAY_CONVERSION_CHANCE,
     crystalTilesPerFloor:SEWER_CRYSTAL_TILES_PER_FLOOR,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   }),
   [MISTY_VALLEY_DUNGEON_ID]:Object.freeze({
     id:MISTY_VALLEY_DUNGEON_ID,name:"濃霧の渓谷",progressionOrder:4,finalFloor:25,musicId:MISTY_VALLEY_DUNGEON_ID,
-    monsterSpawnRatePercent:42,initialMonsterCount:6,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
+    monsterSpawnRatePercent:42,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
     monsterSpawnTableUsesFloorRanges:true,darkCorridorVision:true,boostMonsters:true,
     airFloorChance:0.40,waterwayConversionChance:0.10,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
@@ -1937,7 +1956,7 @@ const SCROLL_ITEM_CATALOG=Object.freeze([
   Object.freeze({id:"io-scroll",name:"イオの巻物",spawnWeight:1.0,minimumDungeonFinalFloor:21,description:"爆発の魔力が封じ込められた不思議な巻物。読むと強烈な爆発が発生し、周囲にいる魔物たちをまとめて吹き飛ばす。",special:{effect:"roomDamage",damage:30},abilityDescription:"現在の部屋にいる敵モンスター全員と隣接する敵に、防御力を無視して固定30ダメージ。"}),
   Object.freeze({id:"backward-scroll",name:"うしろむきの巻物",spawnWeight:2.5,minimumDungeonFinalFloor:11,description:"敵の方向感覚を狂わせる不思議な魔力が込められた巻物。読むと周囲の魔物たちは前後の感覚を失い、本来とは逆の方向へ攻撃するようになる。",special:{effect:"adjacentStatus",status:"backward",duration:8,includeCompanions:true},abilityDescription:"周囲8マスの敵・仲間モンスターを8ターンうしろむき状態にする。攻撃方向が反転する。"}),
   Object.freeze({id:"big-room-scroll",name:"大部屋の巻物",spawnWeight:1.5,minimumDungeonFinalFloor:21,description:"広大な空間を作り出す不思議な巻物。読むとフロア全体に強力な魔力が広がり、壁や通路が一斉に取り払われる。",special:{effect:"bigRoom"},abilityDescription:"フロア内の壁と通路を取り払い、階段・アクター・床アイテムを保ったまま全域を一つの部屋にする。"}),
-  Object.freeze({id:"silver-harp-scroll",name:"銀のたてごとの巻物",spawnWeight:0.2,minimumDungeonFinalFloor:61,description:"銀色に輝く竪琴が描かれた不思議な巻物。読むと神秘的な音色がフロア全体に響き渡り、遠くに潜む魔物たちを次々と呼び寄せる。",special:{effect:"silverHarp",spawnRateMultiplier:10},abilityDescription:"自然出現率を通常の10倍にする。重ねがけ可能。既存の15ターン抽選周期と16体上限は維持する。"}),
+  Object.freeze({id:"silver-harp-scroll",name:"銀のたてごとの巻物",spawnWeight:0.2,minimumDungeonFinalFloor:61,description:"銀色に輝く竪琴が描かれた不思議な巻物。読むと神秘的な音色がフロア全体に響き渡り、遠くに潜む魔物たちを次々と呼び寄せる。",special:{effect:"silverHarp",spawnRateMultiplier:10},abilityDescription:"自然出現率を通常の10倍にする。重ねがけ可能。既存の自然発生判定間隔と20体上限は維持する。"}),
   Object.freeze({id:"shanak-scroll",name:"シャナクの巻物",spawnWeight:0.8,minimumDungeonFinalFloor:31,description:"邪悪な呪いを打ち消す神聖な魔力が込められた巻物。読むと聖なる光が持ち物全体を包み込み、道具にかけられた呪いを取り除く。",special:{effect:"removeInventoryCurses"},abilityDescription:"道具袋に所持しているアイテムの呪いを解除する。壺の中身・倉庫の中身には効果が及ばない。"}),
   Object.freeze({id:"sanctuary-scroll",name:"聖域の巻物",spawnWeight:0.3,minimumDungeonFinalFloor:51,description:"神聖な守護の力が込められた伝説の巻物。床に広げると聖なる結界が発生し、その上に立つ者を魔物の直接攻撃から守ってくれる。",special:{effect:"placeSanctuary"},abilityDescription:"足元に聖域を設置する。サクラはそのマスにいる間、敵の通常攻撃を受けない。敵が聖域へ入ると即死する。設置後は拾えない。"}),
   Object.freeze({id:"medium-room-scroll",name:"中部屋の巻物",spawnWeight:2.5,minimumDungeonFinalFloor:11,description:"周囲の壁を取り払う不思議な魔力が込められた巻物。読むと自分を中心とした一定範囲の壁が崩れ、新たな空間が広がる。",special:{effect:"mediumRoom",width:11,height:11},abilityDescription:"サクラを中心とした11×11マスの範囲内にある壁を取り払う。通路で使っても独立した部屋は作られない。"}),
@@ -2054,7 +2073,7 @@ const POT_ITEM_CATALOG = Object.freeze([
   Object.freeze({id:"special-molly-pot",name:"特モリーの壷",spawnWeight:0.5,minimumDungeonFinalFloor:61,description:"モリーの技術の粋を集めた最高級の壺。遠くのモンスターも吸い込む。",special:{mode:"capture",captureRange:5,captureHpRate:POT_MOLLY_DEFAULT_CAPTURE_HP_RATE,capacity:1},abilityDescription:"正面直線5マス以内の壺マーク表示済みモンスターを捕獲する。"}),
   Object.freeze({id:"curse-pot",name:"呪いの壷",spawnWeight:3.0,minimumDungeonFinalFloor:6,description:"邪悪な呪術師が作り出したとされる不気味な壺。中に入れた道具へ禍々しい呪いをかける。",special:{mode:"curse"},abilityDescription:"選んだアイテムを呪い状態にする。呪われた装備は解除できなくなる。"}),
   Object.freeze({id:"change-pot",name:"へんげの壷",spawnWeight:1.5,minimumDungeonFinalFloor:21,description:"中に入れた物体を別のものへ変化させる不思議な壺。",special:{mode:"transform"},abilityDescription:"選んだアイテムを、通常抽選対象アイテムから重み付きでランダム変化させる。壺自身と特別報酬は変化先から除外。"}),
-  Object.freeze({id:"monster-pot",name:"まものの壷",spawnWeight:1.2,minimumDungeonFinalFloor:21,description:"魔物を呼び寄せる邪悪な魔力が込められた壺。こすると周囲に魔物が出現する。",special:{mode:"spawnMonsters",minSpawn:1,maxSpawn:3},abilityDescription:"こすると1〜3体（暫定）のダンジョン所属モンスターを召喚する。召喚個体は自然出現16体上限の対象外。"}),
+  Object.freeze({id:"monster-pot",name:"まものの壷",spawnWeight:1.2,minimumDungeonFinalFloor:21,description:"魔物を呼び寄せる邪悪な魔力が込められた壺。こすると周囲に魔物が出現する。",special:{mode:"spawnMonsters",minSpawn:1,maxSpawn:3},abilityDescription:"こすると1〜3体（暫定）のダンジョン所属モンスターを召喚する。召喚個体は自然出現20体上限の対象外。"}),
   Object.freeze({id:"metal-pot",name:"メッキの壷",spawnWeight:1.5,minimumDungeonFinalFloor:21,description:"金属を美しく輝かせる特殊な魔力が込められた壺。武器や盾を腐食やサビから守る。",special:{mode:"metal"},abilityDescription:"選んだ武器・盾に永久のサビず属性を付与する。サビ処理システムは今後接続する。"}),
   Object.freeze({id:"golden-pot",name:"黄金の壷",spawnWeight:0.1,minimumDungeonFinalFloor:999,specialRewardOnly:true,description:"黄金の輝きを放つ伝説の壺。内部には物体を複製する驚異的な力が秘められている。",special:{mode:"duplicateAndBreak",specialRewardOnly:true},abilityDescription:"入れたアイテムを複製し、壺は割れて消滅する。通常抽選には出ず、999Fのボス撃破特別報酬専用。"})
 ]);
@@ -4094,7 +4113,7 @@ function isValidMonsterSpawnSource(source){
 
 /* Saves from v0.40.0 and earlier do not record a spawn source. Those existing
    floor monsters are treated as initial natural-population members so they
-   continue to count toward the 16-monster ceiling after migration. */
+   continue to count toward the 20-monster ceiling after migration. */
 function normalizeMonsterSpawnSource(source){
   return isValidMonsterSpawnSource(source) ? source : MONSTER_SPAWN_SOURCES.FLOOR_INITIAL;
 }
@@ -4118,9 +4137,20 @@ function hasNaturalMonsterSpawnCapacity(spawnSource,monsters=state.monsters){
 function getDungeonConfig(dungeonId=state.dungeonId){
   return DUNGEON_CONFIGS[dungeonId] || DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID];
 }
-function getInitialMonsterCountForDungeon(dungeonId=state.dungeonId){
-  const configured=getDungeonConfig(dungeonId).initialMonsterCount;
-  return Number.isInteger(configured)&&configured>=0?configured:INITIAL_MONSTERS_PER_FLOOR;
+function getInitialMonsterCountRangeForFloor(floor=state.floor){
+  const floorNumber=Number.isInteger(floor)?floor:NaN;
+  if(floorNumber<1||floorNumber>1000)return null;
+  return INITIAL_MONSTER_COUNT_RANGES.find(range=>floorNumber>=range.minFloor&&floorNumber<=range.maxFloor)||null;
+}
+function getInitialMonsterCountForDungeon(dungeonId=state.dungeonId,floor=state.floor,randomFn=Math.random){
+  /* dungeonId is intentionally not used: the user specified one common
+     floor-based schedule for all current and future dungeon configurations. */
+  const range=getInitialMonsterCountRangeForFloor(floor);
+  if(!range)return INITIAL_MONSTERS_PER_FLOOR;
+  if(range.min===range.max)return range.min;
+  const rawRoll=typeof randomFn==="function"?randomFn():NaN;
+  const roll=Number.isFinite(rawRoll)?Math.max(0,Math.min(0.999999999999,rawRoll)):0;
+  return range.min+Math.floor(roll*(range.max-range.min+1));
 }
 function getDungeonRestrictions(dungeonId=state.dungeonId){
   return {...DUNGEON_RESTRICTION_DEFAULTS,...(getDungeonConfig(dungeonId).restrictions||{})};
@@ -4219,7 +4249,7 @@ function getCurrentDungeonMonsterSpawnRatePercent(){
    Once at least one member of that natural population is alive, the dungeon's
    configured probability applies again. Summoned / trap / monster-house
    actors remain outside this population count, just as they remain outside
-   the 16-member natural-population cap. */
+   the 20-member natural-population cap. */
 function getNaturalMonsterSpawnRateInfo(monsters=state.monsters){
   const configuredRatePercent=getCurrentDungeonMonsterSpawnRatePercent();
   const silverHarpStacks=Number.isInteger(state.silverHarpStacks)?Math.max(0,state.silverHarpStacks):0;
@@ -7147,9 +7177,9 @@ function positionCompanionsBesidePlayer(tiles,player,companions,stairs=null){
   return positioned;
 }
 
-/* Initial floor population: all three enemies are sampled without replacement
-   from ROOM tiles only. Corridors are never candidates; occupied party tiles
-   and stairs are excluded. */
+/* Initial floor population: the floor-wide configured number of enemies is
+   sampled without replacement from ROOM tiles only. Corridors are never
+   candidates; occupied party tiles and stairs are excluded. */
 function getInitialMonsterSpawnCandidates(startX=state.player.x,startY=state.player.y,options={}){
   const tiles=options.tiles || state.tiles;
   if(!tiles) return [];
@@ -7173,7 +7203,7 @@ function spawnFloorMonsters(startX=state.player.x,startY=state.player.y,options=
   if(!state.tiles || !MONSTER_SPECIES.slime) return [];
   const randomFn=typeof options.randomFn==="function"?options.randomFn:Math.random;
   const dungeonId=typeof options.dungeonId==="string"?options.dungeonId:state.dungeonId;
-  const initialMonsterCount=getInitialMonsterCountForDungeon(dungeonId);
+  const initialMonsterCount=getInitialMonsterCountForDungeon(dungeonId,state.floor,randomFn);
   const candidates=getInitialMonsterSpawnCandidates(startX,startY,options);
   const monsters=[];
   for(let i=0;i<initialMonsterCount && candidates.length>0;i++){
@@ -7219,7 +7249,7 @@ function getNaturalMonsterSpawnCandidates(player=state.player,options={}){
 }
 
 /* Shared insertion API for future summons, trap spawns and monster houses.
-   Only floor-initial / natural actors consume the 16-member natural-population
+   Only floor-initial / natural actors consume the 20-member natural-population
    cap. The special source categories can exceed 16 without altering that cap. */
 function addMonsterToFloor(speciesId,x,y,options={}){
   const requestedSpawnSource=options.spawnSource===undefined
@@ -10366,7 +10396,7 @@ function runDungeonTests(){
   },state.tiles,state.player));
   const currentNaturalRosterCount=countNaturalPopulationMonsters(state.monsters);
   const monsterRosterIntegrityOk=validCurrentMonsterRoster && currentNaturalRosterCount<=MAX_NATURAL_MONSTERS_PER_FLOOR;
-  results.push({name:"TEST-081 現在の敵個体データが有効で自然出現枠が16体以内か",
+  results.push({name:"TEST-081 現在の敵個体データが有効で自然出現枠が20体以内か",
     pass:monsterRosterIntegrityOk,detail:`total=${state.monsters.length}, natural=${currentNaturalRosterCount}/${MAX_NATURAL_MONSTERS_PER_FLOOR}`});
 
   // TEST-088 (CHANGE-040): initial population is not subject to a visibility exclusion.
@@ -10679,14 +10709,14 @@ function runDungeonTests(){
     tiles:state.tiles,stairs:state.stairs,existingMonsters:[],companions:[],randomFn:()=>0
   });
   const initialSpawnTiles=new Set(initialSpawnProbe.map(monster=>`${monster.x},${monster.y}`));
-  const expectedInitialCount=getInitialMonsterCountForDungeon();
+  const expectedInitialCount=getInitialMonsterCountForDungeon(state.dungeonId,state.floor,()=>0);
   const initialRoomOnlyOk=initialSpawnProbe.length===expectedInitialCount &&
     initialSpawnTiles.size===expectedInitialCount &&
     initialSpawnProbe.every(monster=>state.tiles[monster.y][monster.x]===TILE.ROOM &&
       !(monster.x===state.player.x && monster.y===state.player.y) &&
       !(monster.x===state.stairs.x && monster.y===state.stairs.y) &&
       monster.spawnSource===MONSTER_SPAWN_SOURCES.FLOOR_INITIAL);
-  results.push({name:"TEST-106 ダンジョン別の初期敵数を通路以外の部屋マスへ重複なく配置するか",
+  results.push({name:"TEST-106 階層共通の初期敵数を通路以外の部屋マスへ重複なく配置するか",
     pass:initialRoomOnlyOk,detail:`spawned=${initialSpawnProbe.length}/${expectedInitialCount}, unique=${initialSpawnTiles.size}, roomOnly=${initialRoomOnlyOk}`});
 
   // TEST-107: initial placement candidates may be inside Sakura's starting 7x7 view.
@@ -10748,20 +10778,20 @@ function runDungeonTests(){
   results.push({name:"TEST-109 成功した自然出現が必ず7×7視界の外に配置されるか",
     pass:hiddenNaturalSpawnOk,detail:hiddenNaturalSpawnDetail});
 
-  // TEST-110: initial + natural population count is capped at 16 active actors.
+  // TEST-110: initial + natural population count is capped at 20 active actors.
   const naturalCapProbe=Array.from({length:MAX_NATURAL_MONSTERS_PER_FLOOR},(_,index)=>(
     {hp:1,spawnSource:index<INITIAL_MONSTERS_PER_FLOOR?MONSTER_SPAWN_SOURCES.FLOOR_INITIAL:MONSTER_SPAWN_SOURCES.NATURAL}
   ));
   const naturalCapOk=countNaturalPopulationMonsters(naturalCapProbe)===MAX_NATURAL_MONSTERS_PER_FLOOR &&
     !hasNaturalMonsterSpawnCapacity(MONSTER_SPAWN_SOURCES.NATURAL,naturalCapProbe) &&
     hasNaturalMonsterSpawnCapacity(MONSTER_SPAWN_SOURCES.NATURAL,naturalCapProbe.slice(1));
-  results.push({name:"フロア初期配置を含む自然出現個体の生存数を16体で制限するか",
+  results.push({name:"フロア初期配置を含む自然出現個体の生存数を20体で制限するか",
     pass:naturalCapOk,detail:`natural=${countNaturalPopulationMonsters(naturalCapProbe)}/${MAX_NATURAL_MONSTERS_PER_FLOOR}`});
 
   // TEST-111: summon / trap / monster-house sources do not consume or obey the natural-population cap.
   const specialSpawnSources=[MONSTER_SPAWN_SOURCES.SUMMONED,MONSTER_SPAWN_SOURCES.TRAP,MONSTER_SPAWN_SOURCES.MONSTER_HOUSE];
   const specialSpawnCapExemptionOk=specialSpawnSources.every(source=>hasNaturalMonsterSpawnCapacity(source,naturalCapProbe));
-  results.push({name:"TEST-111 召喚・罠・モンスターハウス由来の敵は自然出現16体上限の対象外か",
+  results.push({name:"TEST-111 召喚・罠・モンスターハウス由来の敵は自然出現20体上限の対象外か",
     pass:specialSpawnCapExemptionOk,detail:`exempt=${specialSpawnSources.filter(source=>hasNaturalMonsterSpawnCapacity(source,naturalCapProbe)).length}/3`});
 
   // TEST-112: save / restore preserves dungeon-specific spawn rate context and the 0-14 turn remainder.
@@ -10784,7 +10814,7 @@ function runDungeonTests(){
   results.push({name:"TEST-112 自然出現カウンター・出現元を保存し旧セーブには互換初期値を補完するか",
     pass:spawnSaveOk && legacySpawnMigrationOk,detail:`new=${spawnSaveOk}, legacy=${legacySpawnMigrationOk}`});
 
-  // TEST-113: dungeon base rates and the 15-turn cadence remain explicit; floor overrides are tested in TEST-649.
+  // TEST-113: dungeon base rates and the 15-turn base interval remain explicit; party-size intervals are verified in v0.124.0 tests.
   const expectedCurrentSpawnRate=state.dungeonId===NOVIS_FOREST_DUNGEON_ID?(state.floor>=5?50:30):
     state.dungeonId===DEFAULT_DUNGEON_ID?(state.floor>=10?75:35):
     state.dungeonId===UNDERWATER_SEWER_DUNGEON_ID?(state.floor>=20?100:40):getDungeonConfig().monsterSpawnRatePercent;
@@ -10793,7 +10823,7 @@ function runDungeonTests(){
     DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].monsterSpawnRatePercent===35 &&
     DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID].monsterSpawnRatePercent===40 &&
     NATURAL_MONSTER_SPAWN_INTERVAL_TURNS===15;
-  results.push({name:"TEST-113 森30%・洞窟35%・水道40%を基準値とする自然出現率と15ターン周期を管理するか",
+  results.push({name:"TEST-113 森30%・洞窟35%・水道40%を基準値とする自然出現率と最大15ターン基準値を維持するか",
     pass:currentSpawnConfigOk,detail:`forest=${DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID].monsterSpawnRatePercent}%; cave=${DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].monsterSpawnRatePercent}%; current=${getCurrentDungeonMonsterSpawnRatePercent()}%; interval=${NATURAL_MONSTER_SPAWN_INTERVAL_TURNS}`});
 
   // TEST-114: the turn cadence continues across floor generation; only a new run resets it.
@@ -10802,10 +10832,10 @@ function runDungeonTests(){
   results.push({name:"TEST-114 自然出現の15ターン周期を階移動・階再生成で維持し、新規冒険時のみ0へ戻すか",
     pass:floorKeepsSpawnCadence,detail:`floorPreserves=${floorKeepsSpawnCadence}, newRunResets=${resetRunState.toString().includes("state.monsterSpawnTurnProgress=0")}`});
 
-  // TEST-115: special spawn sources can be inserted when the natural population is already at 16.
+  // TEST-115: special spawn sources can be inserted when the natural population is already at 20.
   const savedSourceCapacityRoster=state.monsters;
   let specialSourceInsertionOk=false;
-  let natural17thBlocked=false;
+  let natural21stBlocked=false;
   let specialSourceCapacityDetail="not-run";
   try{
     const capacityPositions=getInitialMonsterSpawnCandidates(state.player.x,state.player.y,{
@@ -10827,18 +10857,18 @@ function runDungeonTests(){
       }
       const hiddenFreeSpot=getNaturalMonsterSpawnCandidates(state.player,{companions:state.companions})[0];
       const rejectedNatural=hiddenFreeSpot ? addMonsterToFloor("slime",hiddenFreeSpot.x,hiddenFreeSpot.y,{
-        id:"capacity-natural-17",spawnSource:MONSTER_SPAWN_SOURCES.NATURAL
+        id:"capacity-natural-21",spawnSource:MONSTER_SPAWN_SOURCES.NATURAL
       }) : {ok:false,reason:"no-hidden-free-tile"};
       specialSourceInsertionOk=sourceResults.every(Boolean) && countNaturalPopulationMonsters()===MAX_NATURAL_MONSTERS_PER_FLOOR;
-      natural17thBlocked=!rejectedNatural.ok && rejectedNatural.reason==="natural-population-cap-reached";
-      specialSourceCapacityDetail=`special=${sourceResults.filter(Boolean).length}/3, natural=${countNaturalPopulationMonsters()}/${MAX_NATURAL_MONSTERS_PER_FLOOR}, seventeenthBlocked=${natural17thBlocked}`;
+      natural21stBlocked=!rejectedNatural.ok && rejectedNatural.reason==="natural-population-cap-reached";
+      specialSourceCapacityDetail=`special=${sourceResults.filter(Boolean).length}/3, natural=${countNaturalPopulationMonsters()}/${MAX_NATURAL_MONSTERS_PER_FLOOR}, twentyFirstBlocked=${natural21stBlocked}`;
     }else{
       specialSourceCapacityDetail=`insufficient-probe-cells=${capacityPositions.length}`;
     }
   }catch(error){specialSourceCapacityDetail=`error=${error && error.message ? error.message : error}`;}
   finally{state.monsters=savedSourceCapacityRoster;}
-  results.push({name:"TEST-115 自然人口16体到達後も召喚・罠・モンスターハウスは追加でき、自然17体目は拒否されるか",
-    pass:specialSourceInsertionOk && natural17thBlocked,detail:specialSourceCapacityDetail});
+  results.push({name:"TEST-115 自然人口20体到達後も召喚・罠・モンスターハウスは追加でき、自然21体目は拒否されるか",
+    pass:specialSourceInsertionOk && natural21stBlocked,detail:specialSourceCapacityDetail});
 
   // TEST-116: each consumed player turn invokes the spawn-progress helper exactly once after actor plans are captured.
   const consumeTurnSource=v115LegacyConsumePlayerTurn.toString();
@@ -11116,7 +11146,7 @@ function runDungeonTests(){
     let naturalRollIndex=0;
     const naturalBethResult=attemptNaturalMonsterSpawn(()=>naturalRolls[naturalRollIndex++] ?? 0);
     forcedNaturalBeth=naturalBethResult.monster;
-    bethInitialAndNaturalSpawnOk=forcedInitialBeths.length===getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID) &&
+    bethInitialAndNaturalSpawnOk=forcedInitialBeths.length===getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,state.floor,()=>0.75) &&
       forcedInitialBeths.every(monster=>monster.speciesId==="slime-beth") &&
       naturalBethResult.spawned && !!forcedNaturalBeth && forcedNaturalBeth.speciesId==="slime-beth" &&
       forcedNaturalBeth.spawnSource===MONSTER_SPAWN_SOURCES.NATURAL;
@@ -15268,7 +15298,7 @@ function runDungeonTests(){
       state.companions=[];
       state.floor=1;state.monsters=[];
       const init=spawnFloorMonsters(state.player.x,state.player.y,{tiles:state.tiles,stairs:state.stairs,existingMonsters:[],companions:[],dungeonId:DEFAULT_DUNGEON_ID,randomFn:()=>0.75});
-      floorOneInitial=init.length===getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID)&&init.every(monster=>
+      floorOneInitial=init.length===getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,1,()=>0.75)&&init.every(monster=>
         ["slime","slime-beth"].includes(monster.speciesId)&&monster.hp===monster.maxHp&&monster.spawnSource===MONSTER_SPAWN_SOURCES.FLOOR_INITIAL);
       state.floor=101;state.monsters=[];
       const rolls=[0,0,0];let index=0;
@@ -15313,7 +15343,7 @@ function runDungeonTests(){
       detail:`selectable=${selected}/220; missing=${missing.slice(0,8).join(",")||"none"}`});
   }
 
-  // TEST-455: entering a deep floor places three real deep-segment monsters, not base-floor species.
+  // TEST-455: entering a deep floor places the scheduled number of real deep-segment monsters, not base-floor species.
   {
     const savedFloor=state.floor,savedMonsters=state.monsters,savedCompanions=state.companions;
     let spawned=[];
@@ -15324,12 +15354,12 @@ function runDungeonTests(){
       });
     }catch(_error){spawned=[];}
     finally{state.floor=savedFloor;state.monsters=savedMonsters;state.companions=savedCompanions;}
-    const ok=spawned.length===getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID)&&spawned.every(monster=>
+    const ok=spawned.length===getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,101,()=>0.5)&&spawned.every(monster=>
       monster.hostile===true&&monster.minFloor<=101&&monster.maxFloor>=101&&
       getDragonQuestMonsterArchiveEntry(monster.speciesId)?.sourceSegment==="101-999"&&
       monster.hp===monster.maxHp&&monster.spawnSource===MONSTER_SPAWN_SOURCES.FLOOR_INITIAL);
-    results.push({name:"TEST-455 B101Fのフロア初期配置が101〜999F区分の実戦用敵を3体生成するか",pass:ok,
-      detail:`spawned=${spawned.length}/${getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID)}; species=${spawned.map(monster=>monster.speciesId).join(",")||"none"}; deepOnly=${ok}`});
+    results.push({name:"TEST-455 B101Fのフロア初期配置が101〜200F区分の指定範囲内の実戦用敵を生成するか",pass:ok,
+      detail:`spawned=${spawned.length}/${getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,101,()=>0.5)}; species=${spawned.map(monster=>monster.speciesId).join(",")||"none"}; deepOnly=${ok}`});
   }
 
   // TEST-456: enemy walking cues are suppressed outside the 7x7 viewport and
@@ -15959,11 +15989,11 @@ function runDungeonTests(){
       const caveEmpty=getNaturalMonsterSpawnRateInfo([]);
       ok=forest.configuredRatePercent===30&&forest.effectiveRatePercent===30&&cave.configuredRatePercent===35&&cave.effectiveRatePercent===35&&
         forestEmpty.effectiveRatePercent===100&&caveEmpty.effectiveRatePercent===100&&
-        NATURAL_MONSTER_SPAWN_INTERVAL_TURNS===15&&MAX_NATURAL_MONSTERS_PER_FLOOR===16;
+        NATURAL_MONSTER_SPAWN_INTERVAL_TURNS===15&&MAX_NATURAL_MONSTERS_PER_FLOOR===20;
       detail=`forest=${forest.effectiveRatePercent}%; cave=${cave.effectiveRatePercent}%; emptyRecovery=${forestEmpty.effectiveRatePercent}/${caveEmpty.effectiveRatePercent}%; interval=${NATURAL_MONSTER_SPAWN_INTERVAL_TURNS}; cap=${MAX_NATURAL_MONSTERS_PER_FLOOR}`;
     }catch(error){detail=error?.message||"exception";}
     finally{state.dungeonId=old.dungeonId;state.silverHarpStacks=old.silverHarpStacks;}
-    results.push({name:"TEST-496 森30%・洞窟35%の出現率と15ターン周期・0体時100%・16体上限を維持するか",pass:ok,detail});
+    results.push({name:"TEST-496 森30%・洞窟35%の出現率と15ターン周期・0体時100%・20体上限を維持するか",pass:ok,detail});
   }
   // TEST-497: innate 角抜け is assigned only to the three frog monsters; 壁抜け only to ghost/reaper.
   {
@@ -17564,12 +17594,18 @@ function runDungeonTests(){
   // TEST-607: third dungeon config, progression, spawn rate, and initial population.
   {
     const config=DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID];
+    const commonInitialSchedule=[
+      getInitialMonsterCountForDungeon(NOVIS_FOREST_DUNGEON_ID,1,()=>0),
+      getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,1,()=>0),
+      getInitialMonsterCountForDungeon(UNDERWATER_SEWER_DUNGEON_ID,1,()=>0),
+      getInitialMonsterCountForDungeon(MISTY_VALLEY_DUNGEON_ID,1,()=>0)
+    ];
     const ok=!!config&&config.name==="ウルオッター地下水道"&&config.progressionOrder===3&&
-      config.finalFloor===20&&config.monsterSpawnRatePercent===40&&config.initialMonsterCount===6&&
-      config.restrictions.monsterScoutForbidden===false&&getInitialMonsterCountForDungeon(NOVIS_FOREST_DUNGEON_ID)===3&&
-      getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID)===3&&getInitialMonsterCountForDungeon(UNDERWATER_SEWER_DUNGEON_ID)===6;
-    results.push({name:"TEST-607 第3ダンジョンの20階・自然出現40%・初期6体と既存2ダンジョンの初期3体を個別設定するか",pass:ok,
-      detail:`name=${config?.name}; final=${config?.finalFloor}; spawn=${config?.monsterSpawnRatePercent}; initial=${config?.initialMonsterCount}`});
+      config.finalFloor===20&&config.monsterSpawnRatePercent===40&&
+      !Object.prototype.hasOwnProperty.call(config,"initialMonsterCount")&&
+      config.restrictions.monsterScoutForbidden===false&&commonInitialSchedule.every(count=>count===3);
+    results.push({name:"TEST-607 第3ダンジョンの20階・自然出現40%を維持し、初期配置数を全ダンジョン共通管理するか",pass:ok,
+      detail:`name=${config?.name}; final=${config?.finalFloor}; spawn=${config?.monsterSpawnRatePercent}; sharedInitial=${commonInitialSchedule.join("/")}`});
   }
   // TEST-608: sewer waterway transformation converts every WALL tile on a 50% roll only.
   {
@@ -17912,7 +17948,7 @@ function runDungeonTests(){
   // TEST-626: all four BGM paths use the same output gain; shop/thief samples
   // are no longer attenuated by the old 0.23 PCM multiplier.
   {
-    const html=VERSION==="v0.124.0"&&V112_BGM_MASTER_GAIN===0.25&&Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID);
+    const html=VERSION==="v0.125.0"&&V112_BGM_MASTER_GAIN===0.25&&Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID);
     const special=v115LegacyBuildSpecialThemeBuffer.toString().includes("*.82")&&
       v115LegacyStartSpecialTheme.toString().includes("gain.gain.value=0.25")&&
       v110BuildSpecialThemeBuffer.toString().includes("v115PrepareSeamlessLoopBuffer");
@@ -30373,7 +30409,7 @@ render=function(){
 };
 
 /* Thief alarms call an independent 3-turn, 100% spawn clock. These summoned
-   Gargoyles do not consume the ordinary 16-natural-monster population cap. */
+   Gargoyles do not consume the ordinary 20-natural-monster population cap. */
 function v110CountLivingGargoyles(){return (state.monsters||[]).filter(m=>m&&m.hp>0&&m.speciesId==="dq-047").length;}
 function v110SpawnThiefGargoyle(randomFn=Math.random){
   if(!state.thiefActive||v110CountLivingGargoyles()>=V110_GARGOYLE_THIEF_MAX_PER_FLOOR)return {spawned:false,reason:"cap"};
@@ -34613,6 +34649,97 @@ window.getSakuraV124SpawnIntervalInfo=function(){
     elapsedTurns:state.monsterSpawnTurnProgress};
 };
 
+
+/* v0.125.0 focused checks: common floor-count schedule and 20-enemy cap. */
+window.runSakuraV125InitialPopulationChecks=function(){
+  const checks=[];
+  const record=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+  const expected=[
+    [1,1,3,3],[2,5,6,7],[6,9,7,8],[10,20,8,10],[21,40,9,11],
+    [41,60,10,13],[61,80,11,14],[81,100,12,15],[101,200,13,16],
+    [201,400,14,17],[401,600,14,18],[601,800,14,19],[801,989,15,20],[990,1000,20,20]
+  ];
+  const exactTable=INITIAL_MONSTER_COUNT_RANGES.length===expected.length&&
+    expected.every((row,index)=>{
+      const actual=INITIAL_MONSTER_COUNT_RANGES[index];
+      return actual.minFloor===row[0]&&actual.maxFloor===row[1]&&actual.min===row[2]&&actual.max===row[3];
+    });
+  record("all 14 floor ranges exactly match the requested inclusive schedule",exactTable,JSON.stringify(INITIAL_MONSTER_COUNT_RANGES));
+  let fullCoverage=true;
+  for(let floor=1;floor<=1000;floor++){
+    const matches=INITIAL_MONSTER_COUNT_RANGES.filter(range=>floor>=range.minFloor&&floor<=range.maxFloor);
+    if(matches.length!==1){fullCoverage=false;break;}
+  }
+  record("every floor from 1F through 1000F has exactly one common initial-count range",fullCoverage);
+  const dungeonIds=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,"future-dungeon"];
+  const commonAcrossDungeons=[1,5,6,10,20,21,100,101,200,201,400,401,600,601,800,801,989,990,1000].every(floor=>{
+    const low=dungeonIds.map(id=>getInitialMonsterCountForDungeon(id,floor,()=>0));
+    const high=dungeonIds.map(id=>getInitialMonsterCountForDungeon(id,floor,()=>0.999999));
+    return low.every(value=>value===low[0])&&high.every(value=>value===high[0]);
+  });
+  record("the same floor schedule applies to all four current and future dungeon IDs",commonAcrossDungeons);
+  const endpoints=expected.every(([minFloor,maxFloor,min,max])=>
+    getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,minFloor,()=>0)===min&&
+    getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,maxFloor,()=>0.999999)===max);
+  record("random count selection includes each row's minimum and maximum",endpoints);
+  const randomBounds=expected.every(([minFloor,,min,max])=>{
+    const middle=getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,minFloor,()=>0.5);
+    return Number.isInteger(middle)&&middle>=min&&middle<=max;
+  });
+  record("randomly selected count is always an integer inside its inclusive range",randomBounds);
+  const fixedFloors=[1,990,991,1000].every(floor=>{
+    const expectedCount=floor===1?3:20;
+    return getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,floor,()=>0)===expectedCount&&
+      getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,floor,()=>0.999999)===expectedCount;
+  });
+  record("B1F is fixed at 3 and 990F-1000F are fixed at 20",fixedFloors);
+  const savedPopulationState={scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,tiles:state.tiles,
+    player:state.player,stairs:state.stairs,monsters:state.monsters,companions:state.companions};
+  let realPlacementOk=false,realPlacementDetail="not-run";
+  try{
+    state.scene="dungeon";state.dungeonId=DEFAULT_DUNGEON_ID;
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+    state.player={x:1,y:1,dir:"down"};state.stairs={x:MAP_W-2,y:MAP_H-2};
+    state.companions=[];state.monsters=[];
+    const placementSamples=expected.map(([minFloor,,min,max])=>{
+      state.floor=minFloor;state.monsters=[];
+      const roll=()=>0.999999;
+      const count=getInitialMonsterCountForDungeon(DEFAULT_DUNGEON_ID,minFloor,roll);
+      const spawned=spawnFloorMonsters(state.player.x,state.player.y,{tiles:state.tiles,stairs:state.stairs,
+        existingMonsters:[],companions:[],dungeonId:DEFAULT_DUNGEON_ID,randomFn:roll});
+      return {floor:minFloor,min,max,count,spawned:spawned.length,
+        allInitial:spawned.every(monster=>monster.spawnSource===MONSTER_SPAWN_SOURCES.FLOOR_INITIAL)};
+    });
+    realPlacementOk=placementSamples.every(item=>item.spawned===item.count&&item.count===item.max&&item.allInitial);
+    realPlacementDetail=placementSamples.map(item=>`${item.floor}F:${item.spawned}/${item.min}-${item.max}`).join(", ");
+  }catch(error){realPlacementDetail=error?.message||String(error);}
+  finally{
+    state.scene=savedPopulationState.scene;state.dungeonId=savedPopulationState.dungeonId;
+    state.floor=savedPopulationState.floor;state.tiles=savedPopulationState.tiles;
+    state.player=savedPopulationState.player;state.stairs=savedPopulationState.stairs;
+    state.monsters=savedPopulationState.monsters;state.companions=savedPopulationState.companions;
+  }
+  record("actual floor generation places the selected initial count at representative floors from every range",realPlacementOk,realPlacementDetail);
+  const maxCap=MAX_NATURAL_MONSTERS_PER_FLOOR===20;
+  const makeNatural=(count)=>Array.from({length:count},(_,i)=>({hp:1,spawnSource:i<3?MONSTER_SPAWN_SOURCES.FLOOR_INITIAL:MONSTER_SPAWN_SOURCES.NATURAL}));
+  const roster20=makeNatural(20),roster19=makeNatural(19);
+  record("initial plus natural enemy population reaches 20 but rejects a 21st natural spawn",
+    maxCap&&countNaturalPopulationMonsters(roster20)===20&&!hasNaturalMonsterSpawnCapacity(MONSTER_SPAWN_SOURCES.NATURAL,roster20)&&
+      hasNaturalMonsterSpawnCapacity(MONSTER_SPAWN_SOURCES.NATURAL,roster19),
+    `cap=${MAX_NATURAL_MONSTERS_PER_FLOOR}; at20=${hasNaturalMonsterSpawnCapacity(MONSTER_SPAWN_SOURCES.NATURAL,roster20)}; at19=${hasNaturalMonsterSpawnCapacity(MONSTER_SPAWN_SOURCES.NATURAL,roster19)}`);
+  const specialSources=[MONSTER_SPAWN_SOURCES.SUMMONED,MONSTER_SPAWN_SOURCES.TRAP,MONSTER_SPAWN_SOURCES.MONSTER_HOUSE];
+  record("summon, trap and monster-house spawns remain exempt from the 20-enemy cap",
+    specialSources.every(source=>hasNaturalMonsterSpawnCapacity(source,roster20)));
+  record("Gargoyle thief population cap remains exactly 32",V110_GARGOYLE_THIEF_MAX_PER_FLOOR===32,
+    `gargoyleCap=${V110_GARGOYLE_THIEF_MAX_PER_FLOOR}`);
+  record("the existing dungeon-specific natural spawn probabilities are unchanged",
+    DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID].monsterSpawnRatePercent===30&&
+    DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].monsterSpawnRatePercent===35&&
+    DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID].monsterSpawnRatePercent===40&&
+    DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].monsterSpawnRatePercent===42);
+  return {total:checks.length,passed:checks.filter(check=>check.pass).length,
+    failed:checks.filter(check=>!check.pass),checks};
+};
 
 refreshTitleScreenSaveState();
 /* Attempt audible autoplay immediately on every initial title-screen load.
