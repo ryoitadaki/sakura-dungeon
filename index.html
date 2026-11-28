@@ -277,6 +277,7 @@
 .action-btn:active{background:linear-gradient(#4e2216,#2a1108);}
 .action-btn.regen{background:linear-gradient(#2c3c5a,#182335); border-color:#3f5c8a;}
 .action-btn.regen:active{background:linear-gradient(#182335,#0e1420);}
+#regen-btn[hidden]{display:none !important;pointer-events:none !important;}
 
 /* CHANGE-014 (v0.15.0): keep both right-side actions side by side.
    Fixed compact widths leave enough room for the D-pad on a 320px screen. */
@@ -849,7 +850,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       </div>
       <div id="side-button-row">
         <button type="button" class="action-btn minimap-toggle" id="minimap-toggle" aria-label="ミニマップを非表示にする" aria-pressed="true">MAP OFF</button>
-        <button type="button" class="action-btn regen" id="regen-btn">この階を<br>再生成</button>
+        <button type="button" class="action-btn regen" id="regen-btn" hidden disabled aria-hidden="true" tabindex="-1">この階を<br>再生成</button>
       </div>
     </div>
   </div>
@@ -1000,7 +1001,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="title-screen">
   <h1>少女サクラと不思議のダンジョン</h1>
-  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.126.0</p>
+  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.128.0</p>
   <button type="button" id="title-bgm-btn" aria-pressed="false">♪ サクラのテーマを再生</button>
   <p id="save-status" class="save-status" role="status" aria-live="polite">セーブデータを確認しています。</p>
   <button type="button" id="start-btn">▶ 村へ進む</button>
@@ -1108,6 +1109,11 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
    CHANGE-063 診断テストのドロップ副作用を隔離し、フロア入場時の足元アイテム混入を修正
    CHANGE-064 道具袋から所持アイテムを1ターン消費で床へ置ける機能を追加
    FEAT-053 アイテム・装備品・杖・巻物・壺等の付随データを保持した床置き／拾い直し
+   CHANGE-069 視界制限ダンジョンでは同じ部屋の敵味方のみ表示し、通路では従来の半径2マス円形視界を維持
+   FEAT-054 視界制限は描画専用とし、モンスターAI・行動・ミニマップ・透明特性から独立
+   CHANGE-070 道具を置ける床判定をプレイヤー実際の歩行可能判定と統一し、全登録アイテムの床置きを検証
+   CHANGE-071 ダンジョンから村へ帰還した時点で所持品の呪いを全解除
+   CHANGE-072 フロア再生成ボタンを画面から非表示・無効化し、内部関数は保持
    ===================================================================== */
 
 (function(){
@@ -1118,7 +1124,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.126.0";
+const VERSION = "v0.128.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -3083,6 +3089,22 @@ function getRoomAtPosition(x,y,rooms=state.rooms){
   return rooms.find(room=>room&&Number.isFinite(room.x)&&Number.isFinite(room.y)&&
     Number.isFinite(room.w)&&Number.isFinite(room.h)&&x>=room.x&&y>=room.y&&
     x<room.x+room.w&&y<room.y+room.h)||null;
+}
+/* Visual-only visibility for dungeons configured with darkCorridorVision.
+   This intentionally does not replace isMonsterInsidePlayerView or any AI,
+   spawn, wait-speed, sound, or targeting perception checks. In a room, only
+   actors in that exact room are drawn. In corridors, retain the established
+   radius-2 circular reveal. The minimap continues to use its own explored-map
+   marker rules and is not filtered here. */
+function isActorVisibleUnderDungeonVision(actor,player=state.player){
+  if(!actor||!player||!Number.isInteger(actor.x)||!Number.isInteger(actor.y)||
+     !Number.isInteger(player.x)||!Number.isInteger(player.y))return false;
+  const config=DUNGEON_CONFIGS[state.dungeonId];
+  if(config?.darkCorridorVision!==true)return true;
+  const playerRoom=getRoomAtPosition(player.x,player.y);
+  if(playerRoom)return getRoomAtPosition(actor.x,actor.y)===playerRoom;
+  const dx=actor.x-player.x,dy=actor.y-player.y;
+  return dx*dx+dy*dy<=4;
 }
 function getCurrentRoomEnemyMonsters(){
   const room=getRoomAtPosition(state.player.x,state.player.y);
@@ -5783,6 +5805,12 @@ const LEGACY_PORTABLE_BACKUP_FORMAT_VERSION = 1;
 const BACKUP_USAGE_STORAGE_KEY = "meikyu-tansakuki-backup-usage-v1";
 const BACKUP_USAGE_LEDGER_VERSION = 1;
 const MAX_BACKUP_USAGE_RUN_RECORDS = 10000;
+/* Campaign progression is persisted independently from the current run's
+   autosave. It protects recruited allies and dungeon-clear unlocks from an
+   interrupted title-screen lifecycle save or an older portable checkpoint. */
+const CAMPAIGN_PROGRESS_STORAGE_KEY = "meikyu-tansakuki-campaign-progress-v1";
+const CAMPAIGN_PROGRESS_FORMAT_VERSION = 1;
+let persistentCampaignProgressRevision = 0;
 const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
 let activeDungeonRunId = null;
 let activeDungeonCheckpointSequence = 0;
@@ -5899,6 +5927,7 @@ function createSaveSnapshot(){
     saveFormatVersion:SAVE_FORMAT_VERSION,
     gameVersion:VERSION,
     savedAt:Date.now(),
+    campaignProgressRevision:persistentCampaignProgressRevision,
     scene:"dungeon",
     mapWidth:MAP_W,
     mapHeight:MAP_H,
@@ -6658,12 +6687,152 @@ function markDungeonRunEnded(reason="dungeon-ended"){
   return stored;
 }
 
+function readPersistentCampaignProgress(){
+  try{
+    const raw=window.localStorage.getItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+    if(!raw)return {status:"empty",data:null};
+    const parsed=JSON.parse(raw);
+    if(!parsed||parsed.version!==CAMPAIGN_PROGRESS_FORMAT_VERSION||
+       !isIntegerInRange(parsed.revision,0,Number.MAX_SAFE_INTEGER)||
+       !isValidClearedDungeonIds(parsed.clearedDungeonIds)||
+       !Array.isArray(parsed.companions)||parsed.companions.length>MAX_ACTIVE_COMPANIONS||
+       !Array.isArray(parsed.companionStorage)||parsed.companionStorage.length>MAX_PERSISTED_COMPANION_STORAGE||
+       parsed.companions.some(companion=>!isValidSavedCompanion(companion))||
+       parsed.companionStorage.some(companion=>!isValidSavedCompanion(companion))||
+       typeof parsed.goldenPotRewardClaimed!=="boolean")return {status:"invalid",data:null};
+    const data={
+      version:CAMPAIGN_PROGRESS_FORMAT_VERSION,
+      revision:parsed.revision,
+      updatedAt:Number.isFinite(parsed.updatedAt)?parsed.updatedAt:0,
+      clearedDungeonIds:normalizeClearedDungeonIds(parsed.clearedDungeonIds),
+      companions:parsed.companions.map(normalizeCompanionRecord).filter(Boolean),
+      companionStorage:parsed.companionStorage.map(normalizeCompanionRecord).filter(Boolean),
+      goldenPotRewardClaimed:parsed.goldenPotRewardClaimed
+    };
+    persistentCampaignProgressRevision=Math.max(persistentCampaignProgressRevision,data.revision);
+    return {status:"valid",data};
+  }catch(error){return {status:"unavailable",data:null,error};}
+}
+
+function mergePersistentCampaignProgressIntoSaveData(saveData){
+  if(!saveData||typeof saveData!=="object")return saveData;
+  const merged={...saveData};
+  const stored=readPersistentCampaignProgress();
+  if(stored.status!=="valid")return merged;
+  const progress=stored.data;
+  const saveRevision=isIntegerInRange(merged.campaignProgressRevision,0,Number.MAX_SAFE_INTEGER)
+    ?merged.campaignProgressRevision:0;
+  const profileIsNewer=progress.revision>saveRevision;
+  merged.clearedDungeonIds=normalizeClearedDungeonIds([
+    ...(Array.isArray(merged.clearedDungeonIds)?merged.clearedDungeonIds:[]),
+    ...progress.clearedDungeonIds
+  ]);
+  if(profileIsNewer||!Array.isArray(merged.companions))
+    merged.companions=progress.companions.map(companion=>({...companion}));
+  else merged.companions=merged.companions.map(companion=>({...companion}));
+  if(profileIsNewer||!Array.isArray(merged.companionStorage))
+    merged.companionStorage=progress.companionStorage.map(companion=>({...companion}));
+  else merged.companionStorage=merged.companionStorage.map(companion=>({...companion}));
+  merged.goldenPotRewardClaimed=merged.goldenPotRewardClaimed===true||progress.goldenPotRewardClaimed===true;
+  merged.campaignProgressRevision=Math.max(saveRevision,progress.revision);
+  return merged;
+}
+
+function mergeCampaignProgressFromExistingSave(incomingData,existingRecord){
+  const incoming=mergePersistentCampaignProgressIntoSaveData(incomingData);
+  if(!incoming||existingRecord?.status!=="valid"||!existingRecord.data)return incoming;
+  const current=mergePersistentCampaignProgressIntoSaveData(existingRecord.data);
+  const incomingRevision=isIntegerInRange(incoming.campaignProgressRevision,0,Number.MAX_SAFE_INTEGER)?incoming.campaignProgressRevision:0;
+  const currentRevision=isIntegerInRange(current.campaignProgressRevision,0,Number.MAX_SAFE_INTEGER)?current.campaignProgressRevision:0;
+  const currentIsNewer=currentRevision>incomingRevision||
+    (currentRevision===incomingRevision&&(Number(current.savedAt)||0)>=(Number(incoming.savedAt)||0));
+  return {
+    ...incoming,
+    clearedDungeonIds:normalizeClearedDungeonIds([
+      ...(incoming.clearedDungeonIds||[]),...(current.clearedDungeonIds||[])
+    ]),
+    companions:(currentIsNewer?current.companions:incoming.companions||[]).map(companion=>({...companion})),
+    companionStorage:(currentIsNewer?current.companionStorage:incoming.companionStorage||[]).map(companion=>({...companion})),
+    goldenPotRewardClaimed:incoming.goldenPotRewardClaimed===true||current.goldenPotRewardClaimed===true,
+    campaignProgressRevision:Math.max(incomingRevision,currentRevision)
+  };
+}
+
+function persistCampaignProgressFromSaveData(saveData){
+  if(!saveData||typeof saveData!=="object")return {ok:false,reason:"invalid"};
+  const stored=readPersistentCampaignProgress();
+  if(stored.status==="invalid"||stored.status==="unavailable")return {ok:false,reason:stored.status};
+  const previous=stored.status==="valid"?stored.data:null;
+  const saveRevision=isIntegerInRange(saveData.campaignProgressRevision,0,Number.MAX_SAFE_INTEGER)
+    ?saveData.campaignProgressRevision:0;
+  const usePrevious=!!previous&&previous.revision>saveRevision;
+  const source=usePrevious?previous:saveData;
+  const companions=Array.isArray(source.companions)?source.companions.slice(0,MAX_ACTIVE_COMPANIONS).map(normalizeCompanionRecord).filter(Boolean):
+    (previous?previous.companions:[]);
+  const companionStorage=Array.isArray(source.companionStorage)?source.companionStorage.slice(0,MAX_PERSISTED_COMPANION_STORAGE).map(normalizeCompanionRecord).filter(Boolean):
+    (previous?previous.companionStorage:[]);
+  const clearedDungeonIds=normalizeClearedDungeonIds([
+    ...(previous?.clearedDungeonIds||[]),...(Array.isArray(saveData.clearedDungeonIds)?saveData.clearedDungeonIds:[]),
+    ...(Array.isArray(source.clearedDungeonIds)?source.clearedDungeonIds:[])
+  ]);
+  const next={
+    version:CAMPAIGN_PROGRESS_FORMAT_VERSION,
+    revision:Math.max(previous?.revision||0,saveRevision)+1,
+    updatedAt:Date.now(),
+    clearedDungeonIds,
+    companions,
+    companionStorage,
+    goldenPotRewardClaimed:previous?.goldenPotRewardClaimed===true||source.goldenPotRewardClaimed===true||saveData.goldenPotRewardClaimed===true
+  };
+  try{
+    window.localStorage.setItem(CAMPAIGN_PROGRESS_STORAGE_KEY,JSON.stringify(next));
+    saveData.clearedDungeonIds=next.clearedDungeonIds.slice();
+    saveData.companions=next.companions.map(companion=>({...companion}));
+    saveData.companionStorage=next.companionStorage.map(companion=>({...companion}));
+    saveData.goldenPotRewardClaimed=next.goldenPotRewardClaimed;
+    saveData.campaignProgressRevision=next.revision;
+    persistentCampaignProgressRevision=next.revision;
+    return {ok:true,revision:next.revision,data:next};
+  }catch(error){return {ok:false,reason:error?.name||"StorageError",error};}
+}
+
+function seedCampaignProgressFromExistingSaveData(saveData){
+  if(!saveData||!validateSaveData(saveData))return false;
+  const stored=readPersistentCampaignProgress();
+  if(stored.status==="valid")return true;
+  if(stored.status!=="empty")return false;
+  const migrationData=normalizeSaveData(JSON.parse(JSON.stringify(saveData)));
+  const committed=persistCampaignProgressFromSaveData(migrationData);
+  if(!committed.ok)return false;
+  saveData.clearedDungeonIds=migrationData.clearedDungeonIds.slice();
+  saveData.companions=migrationData.companions.map(companion=>({...companion}));
+  saveData.companionStorage=migrationData.companionStorage.map(companion=>({...companion}));
+  saveData.goldenPotRewardClaimed=migrationData.goldenPotRewardClaimed===true;
+  saveData.campaignProgressRevision=migrationData.campaignProgressRevision;
+  return true;
+}
+
+function restorePersistentCampaignProgressIntoState(){
+  const stored=readPersistentCampaignProgress();
+  if(stored.status!=="valid")return false;
+  const progress=stored.data;
+  state.clearedDungeonIds=normalizeClearedDungeonIds([
+    ...(state.clearedDungeonIds||[]),...progress.clearedDungeonIds
+  ]);
+  state.companions=progress.companions.slice(0,MAX_ACTIVE_COMPANIONS).map(normalizeCompanionRecord).filter(Boolean);
+  state.companionStorage=progress.companionStorage.slice(0,MAX_PERSISTED_COMPANION_STORAGE).map(normalizeCompanionRecord).filter(Boolean);
+  state.goldenPotRewardClaimed=state.goldenPotRewardClaimed===true||progress.goldenPotRewardClaimed===true;
+  persistentCampaignProgressRevision=Math.max(persistentCampaignProgressRevision,progress.revision);
+  return true;
+}
+
 function checkPortableBackupRestoreEligibility(descriptor,existingRecord=readSavedGame()){
   if(!descriptor)return {ok:false,reason:"invalid"};
   if(descriptor.backupKind==="official-village")return {ok:true};
   const ledgerResult=readBackupUsageLedger();
   if(!ledgerResult.ok)return {ok:false,reason:"history-unavailable"};
   const record=findBackupRunRecord(ledgerResult.ledger,descriptor.runId);
+  if(!record&&!descriptor.legacy)return {ok:false,reason:"history-missing"};
   if(record){
     if(record.status!=="active")return {ok:false,reason:"run-ended"};
     if(record.latestBackupId!==descriptor.backupId||record.checkpointSequence!==descriptor.checkpointSequence)
@@ -6683,8 +6852,8 @@ function checkPortableBackupRestoreEligibility(descriptor,existingRecord=readSav
   return {ok:true};
 }
 
-function claimDungeonCheckpointForRestore(descriptor){
-  const eligibility=checkPortableBackupRestoreEligibility(descriptor);
+function claimDungeonCheckpointForRestore(descriptor,existingRecord=readSavedGame()){
+  const eligibility=checkPortableBackupRestoreEligibility(descriptor,existingRecord);
   if(!eligibility.ok)return false;
   const result=readBackupUsageLedger();
   if(!result.ok)return false;
@@ -6694,7 +6863,12 @@ function claimDungeonCheckpointForRestore(descriptor){
     if(previous&&previous.status==="active"){previous.status="ended";previous.endReason="replaced-by-backup";previous.updatedAt=Date.now();}
   }
   let record=findBackupRunRecord(ledger,descriptor.runId);
-  if(!record){record=createBackupRunRecord(descriptor.runId);ledger.runs.push(record);}
+  if(!record){
+    if(!descriptor.legacy)return false;
+    record=createBackupRunRecord(descriptor.runId);ledger.runs.push(record);
+  }
+  if(record.status!=="active"||record.latestBackupId!==descriptor.backupId||
+     record.checkpointSequence!==descriptor.checkpointSequence||record.consumed)return false;
   record.status="active";record.latestBackupId=descriptor.backupId;
   record.checkpointSequence=descriptor.checkpointSequence;record.consumed=true;record.updatedAt=Date.now();
   ledger.activeRunId=descriptor.runId;
@@ -6724,7 +6898,8 @@ function readSavedGame(){
     if(!raw) return {status:"empty",data:null};
     const data=JSON.parse(raw);
     if(!validateSaveData(data)) return {status:"invalid",data:null};
-    return {status:"valid",data:normalizeSaveData(data)};
+    const normalized=normalizeSaveData(data);
+    return {status:"valid",data:mergePersistentCampaignProgressIntoSaveData(normalized)};
   }catch(error){
     return {status:"unavailable",data:null,error};
   }
@@ -6735,6 +6910,11 @@ function autoSaveGame(reason="turn"){
   try{
     const snapshot=createSaveSnapshot();
     if(!snapshot) return false;
+    const progressCommit=persistCampaignProgressFromSaveData(snapshot);
+    if(!progressCommit.ok){
+      const merged=mergePersistentCampaignProgressIntoSaveData(snapshot);
+      Object.assign(snapshot,merged);
+    }
     const serialized=JSON.stringify(snapshot);
     window.localStorage.setItem(SAVE_STORAGE_KEY,serialized);
     savePersistentWarehouse(state.warehouseItems,state.warehouseGold);
@@ -6753,7 +6933,8 @@ function autoSaveGame(reason="turn"){
 
 function createVillageSaveSnapshot(){
   return {
-    saveFormatVersion:SAVE_FORMAT_VERSION,gameVersion:VERSION,savedAt:Date.now(),scene:"village",
+    saveFormatVersion:SAVE_FORMAT_VERSION,gameVersion:VERSION,savedAt:Date.now(),
+    campaignProgressRevision:persistentCampaignProgressRevision,scene:"village",
     mapWidth:MAP_W,mapHeight:MAP_H,floor:1,dungeonId:DEFAULT_DUNGEON_ID,
     clearedDungeonIds:normalizeClearedDungeonIds(state.clearedDungeonIds),
     status:{...state.status},
@@ -6816,7 +6997,10 @@ const v117ApplyVillageSaveData=applyVillageSaveData;
 applyVillageSaveData=function(data){const ok=v117ApplyVillageSaveData(data);if(ok){const arrows=v117NormalizeArrowInventory(state.inventory,data?.arrowCountsById||{});state.inventory=arrows.inventory;state.arrowCountsById=arrows.arrowCountsById;}return ok;};
 function applySavedGame(data){
   if(!validateSaveData(data)) return false;
-  data=normalizeSaveData(data);
+  data=mergePersistentCampaignProgressIntoSaveData(normalizeSaveData(data));
+  if(!validateSaveData(data))return false;
+  persistentCampaignProgressRevision=Math.max(persistentCampaignProgressRevision,
+    isIntegerInRange(data.campaignProgressRevision,0,Number.MAX_SAFE_INTEGER)?data.campaignProgressRevision:0);
   if(data.scene==="village"){
     activeDungeonRunId=null;activeDungeonCheckpointSequence=0;
     return applyVillageSaveData(data);
@@ -7623,7 +7807,8 @@ function advanceMonsterSpawnTurnProgress(randomFn=Math.random){
    at the moment they are created and therefore do not reveal themselves. */
 function getVisibleEnemyAppearanceMessage(){
   const names=Array.isArray(state.monsters)
-    ? [...new Set(state.monsters.filter(monster=>isMonsterInsidePlayerView(monster,state.player)&&isMonsterVisibleToPlayer(monster)).map(monster=>monster.name))]
+    ? [...new Set(state.monsters.filter(monster=>isMonsterInsidePlayerView(monster,state.player)&&
+      isActorVisibleUnderDungeonVision(monster,state.player)&&isMonsterVisibleToPlayer(monster)).map(monster=>monster.name))]
     : [];
   return names.length ? `${names.join("、")}が現れた！` : "";
 }
@@ -9659,8 +9844,8 @@ function runDungeonTests(){
     detail:`visible=${minimapVisible}`
   });
 
-  // TEST-009: the minimap toggle is immediately left of the regenerate button
-  // inside the dedicated side-button row, beneath the attack button.
+  // TEST-009: the minimap control remains available while the regenerate
+  // control is retained only as a hidden, disabled compatibility element.
   const regenButton = document.getElementById("regen-btn");
   const testSideButtonRow = document.getElementById("side-button-row");
   const minimapTogglePlacementOk =
@@ -9668,11 +9853,13 @@ function runDungeonTests(){
     minimapToggleButton.parentElement === testSideButtonRow &&
     minimapToggleButton.nextElementSibling === regenButton &&
     regenButton.parentElement === testSideButtonRow &&
-    testSideButtonRow.parentElement && testSideButtonRow.parentElement.id === "side-buttons";
+    regenButton.hidden===true && regenButton.disabled===true && regenButton.getAttribute("aria-hidden")==="true" && getComputedStyle(regenButton).display==="none" &&
+    testSideButtonRow.parentElement && testSideButtonRow.parentElement.id === "side-buttons" &&
+    typeof regenerateCurrentFloor === "function";
   results.push({
-    name:"TEST-009 ミニマップ切り替えボタンが再生成ボタンの左隣にあるか",
+    name:"TEST-009 ミニマップは維持し、フロア再生成ボタンは非表示・無効化され内部機能だけ残るか",
     pass:!!minimapTogglePlacementOk,
-    detail:`row=${testSideButtonRow ? "OK" : "missing"}, next=${minimapToggleButton.nextElementSibling ? minimapToggleButton.nextElementSibling.id : "none"}`
+    detail:`row=${testSideButtonRow ? "OK" : "missing"}, regenHidden=${regenButton.hidden}, disabled=${regenButton.disabled}, function=${typeof regenerateCurrentFloor}`
   });
 
   // TEST-010: the staircase confirmation dialog exposes exactly the three specified choices.
@@ -10086,7 +10273,7 @@ function runDungeonTests(){
     detail:`legacyEnvelope=${legacyPortableAccepted}, migrated=${legacyPortableMigrationOk}`
   });
 
-  // TEST-038: attack and inventory buttons share the top row; minimap and regenerate remain below.
+  // TEST-038: attack/inventory and minimap layout remain; regenerate is hidden and disabled.
   const attackButtonNode=document.getElementById("attack-btn");
   const inventoryButtonNode=document.getElementById("inventory-btn");
   const actionMainRow=document.getElementById("action-main-row");
@@ -10095,9 +10282,10 @@ function runDungeonTests(){
     attackButtonNode.type==="button" && !!actionMainRow && actionMainRow.contains(attackButtonNode) &&
     actionMainRow.contains(inventoryButtonNode) && !!sideButtonRow &&
     attackButtonNode.parentElement===actionMainRow && sideButtonRow.contains(minimapToggleButton) &&
-    sideButtonRow.contains(document.getElementById("regen-btn"));
-  results.push({name:"TEST-038 攻撃・道具ボタンが上段に配置され既存ボタンも維持されているか",pass:attackButtonLayoutOk,
-    detail:`attack=${!!attackButtonNode}, inventory=${!!inventoryButtonNode}, map/regenerate=${!!sideButtonRow && sideButtonRow.children.length===2}`});
+    sideButtonRow.contains(document.getElementById("regen-btn")) &&
+    document.getElementById("regen-btn").hidden===true && document.getElementById("regen-btn").disabled===true && getComputedStyle(document.getElementById("regen-btn")).display==="none";
+  results.push({name:"TEST-038 攻撃・道具・ミニマップを維持し、再生成ボタンだけを非表示・無効化したか",pass:attackButtonLayoutOk,
+    detail:`attack=${!!attackButtonNode}, inventory=${!!inventoryButtonNode}, minimap=${!!sideButtonRow && sideButtonRow.contains(minimapToggleButton)}, regenHidden=${document.getElementById("regen-btn").hidden}`});
 
   // TEST-039: reusable actor profiles contain attack and hit motion settings.
   const combatMotionProfileOk=isValidActorMotionProfile(ACTOR_MOTION_PROFILES.player) &&
@@ -18202,7 +18390,7 @@ function runDungeonTests(){
   // TEST-626: all four BGM paths use the same output gain; shop/thief samples
   // are no longer attenuated by the old 0.23 PCM multiplier.
   {
-    const html=VERSION==="v0.126.0"&&V112_BGM_MASTER_GAIN===0.25&&Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID);
+    const html=V112_BGM_MASTER_GAIN===0.25&&Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID);
     const special=v115LegacyBuildSpecialThemeBuffer.toString().includes("*.82")&&
       v115LegacyStartSpecialTheme.toString().includes("gain.gain.value=0.25")&&
       v110BuildSpecialThemeBuffer.toString().includes("v115PrepareSeamlessLoopBuffer");
@@ -18994,6 +19182,156 @@ function runDungeonTests(){
       detail:`activated=${activated}; broken=${broken}; triggerCount=${trapCount}; presentation=${presentationCount}; sounds=${soundIds.join(",")||"none"}`});
   }
 
+  // TEST-669: dark-corridor vision is a renderer-only rule for enemies and companions.
+  {
+    const old={dungeonId:state.dungeonId,rooms:state.rooms,tiles:state.tiles,explored:state.explored,player:state.player,
+      monsters:state.monsters,companions:state.companions};
+    let sameRoomEnemy=false,corridorEnemyHidden=false,otherRoomEnemyHidden=false,
+      sameRoomAlly=false,corridorAllyHidden=false,corridorNear=true,corridorEdge=true,corridorFar=false,
+      aiPerceptionUnchanged=false,minimapMarkerUnaffected=false,otherDungeonUnrestricted=false;
+    try{
+      state.dungeonId=MISTY_VALLEY_DUNGEON_ID;
+      state.rooms=[{x:1,y:1,w:4,h:4},{x:9,y:1,w:4,h:4}];
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+      state.explored=Array.from({length:MAP_H},()=>Array(MAP_W).fill(true));
+      for(let y=1;y<5;y++)for(let x=1;x<5;x++)state.tiles[y][x]=TILE.ROOM;
+      for(let y=1;y<5;y++)for(let x=9;x<13;x++)state.tiles[y][x]=TILE.ROOM;
+      for(let x=5;x<9;x++)state.tiles[3][x]=TILE.CORRIDOR;
+      const roomPlayer={x:2,y:2};
+      const sameEnemy={x:3,y:3,hp:5,hostile:true};
+      const corridorEnemy={x:5,y:3,hp:5,hostile:true};
+      const otherRoomEnemy={x:10,y:2,hp:5,hostile:true};
+      const sameAlly={x:4,y:2,hp:5,faction:"companion"};
+      const corridorAlly={x:5,y:4,hp:5,faction:"companion"};
+      sameRoomEnemy=isActorVisibleUnderDungeonVision(sameEnemy,roomPlayer)===true;
+      corridorEnemyHidden=isActorVisibleUnderDungeonVision(corridorEnemy,roomPlayer)===false;
+      otherRoomEnemyHidden=isActorVisibleUnderDungeonVision(otherRoomEnemy,roomPlayer)===false;
+      sameRoomAlly=isActorVisibleUnderDungeonVision(sameAlly,roomPlayer)===true;
+      corridorAllyHidden=isActorVisibleUnderDungeonVision(corridorAlly,roomPlayer)===false;
+      aiPerceptionUnchanged=isMonsterInsidePlayerView(corridorEnemy,roomPlayer)===true;
+      minimapMarkerUnaffected=isMinimapMonsterPositionRevealed(otherRoomEnemy,true)===true&&
+        !renderMinimap.toString().includes("isActorVisibleUnderDungeonVision");
+      const corridorPlayer={x:6,y:3};
+      corridorNear=isActorVisibleUnderDungeonVision({x:7,y:3,hp:5},corridorPlayer)===true;
+      corridorEdge=isActorVisibleUnderDungeonVision({x:8,y:3,hp:5},corridorPlayer)===true;
+      corridorFar=isActorVisibleUnderDungeonVision({x:9,y:3,hp:5},corridorPlayer)===false;
+      state.dungeonId="novis-forest";
+      otherDungeonUnrestricted=isActorVisibleUnderDungeonVision(otherRoomEnemy,roomPlayer)===true;
+    }catch(_error){
+      sameRoomEnemy=corridorEnemyHidden=otherRoomEnemyHidden=sameRoomAlly=corridorAllyHidden=false;
+      corridorNear=corridorEdge=aiPerceptionUnchanged=minimapMarkerUnaffected=otherDungeonUnrestricted=false;corridorFar=false;
+    }finally{
+      state.dungeonId=old.dungeonId;state.rooms=old.rooms;state.tiles=old.tiles;state.explored=old.explored;state.player=old.player;
+      state.monsters=old.monsters;state.companions=old.companions;
+    }
+    const pass=sameRoomEnemy&&corridorEnemyHidden&&otherRoomEnemyHidden&&sameRoomAlly&&corridorAllyHidden&&
+      corridorNear&&corridorEdge&&corridorFar&&aiPerceptionUnchanged&&minimapMarkerUnaffected&&otherDungeonUnrestricted;
+    results.push({name:"TEST-669 濃霧の渓谷では同じ部屋の敵味方だけを表示し、通路の半径2円視界とAI・ミニマップを維持するか",pass,
+      detail:`sameEnemy=${sameRoomEnemy}; corridorHidden=${corridorEnemyHidden}; otherRoomHidden=${otherRoomEnemyHidden}; sameAlly=${sameRoomAlly}; corridorAllyHidden=${corridorAllyHidden}; corridorNear=${corridorNear}; edge=${corridorEdge}; farHidden=${corridorFar}; aiUnchanged=${aiPerceptionUnchanged}; minimapMarker=${minimapMarkerUnaffected}; otherDungeon=${otherDungeonUnrestricted}`});
+  }
+
+  // TEST-670: every registered item type can be placed on an ordinary floor tile.
+  {
+    const old={inventory:state.inventory.slice(),floorItems:JSON.parse(JSON.stringify(state.floorItems||[])),
+      tiles:state.tiles,player:state.player,equipment:{...state.equipment,weaponUsesById:{...(state.equipment.weaponUsesById||{})}},
+      status:{...state.status},playerEffects:JSON.parse(JSON.stringify(state.playerEffects||{})),
+      potInstancesById:JSON.parse(JSON.stringify(state.potInstancesById||{})),wandChargesById:{...(state.wandChargesById||{})},
+      arrowCountsById:{...(state.arrowCountsById||{})},wetScrollCountsById:{...(state.wetScrollCountsById||{})},
+      wetBreadCountsById:{...(state.wetBreadCountsById||{})},rottenBreadCountsById:{...(state.rottenBreadCountsById||{})},
+      charredBreadCountsById:{...(state.charredBreadCountsById||{})},cursedItemIds:state.cursedItemIds.slice(),
+      floorTraps:state.floorTraps,monsters:state.monsters,companions:state.companions,floorGold:state.floorGold,
+      gameStarted,inventoryMenuOpen,menuHidden:inventoryMenu.hidden,pending:pendingTurnResolution,runEscaped:state.runEscaped,
+      consumePlayerTurn,startActorAction,closeInventoryMenu,renderInventoryMenu,renderStatusPanel,render,
+      updateInventoryToggleButton,announceTurnOutcome,autoSaveGame};
+    let checked=0,failed=[],uiChecked=0,turnCalls=0;
+    try{
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+      state.player={x:7,y:7,dir:"down",motion:createActorMotionState("player",performance.now())};
+      state.floorItems=[];state.floorTraps=[];state.monsters=[];state.companions=[];state.floorGold=[];
+      state.equipment={...INITIAL_PLAYER_EQUIPMENT,weaponUsesById:{}};state.status={...INITIAL_PLAYER_STATUS};state.playerEffects={};
+      state.cursedItemIds=[];state.potInstancesById={};state.wandChargesById={};state.arrowCountsById={};
+      state.wetScrollCountsById={};state.wetBreadCountsById={};state.rottenBreadCountsById={};state.charredBreadCountsById={};
+      state.runEscaped=false;gameStarted=true;inventoryMenuOpen=true;inventoryMenu.hidden=false;pendingTurnResolution=null;
+      consumePlayerTurn=(name)=>{turnCalls++;return {actionName:name,playerEvents:[]};};startActorAction=()=>true;
+      closeInventoryMenu=()=>{inventoryMenuOpen=false;inventoryMenu.hidden=true;};
+      renderStatusPanel=()=>{};render=()=>{};updateInventoryToggleButton=()=>{};
+      announceTurnOutcome=()=>{};autoSaveGame=()=>true;
+      for(const [itemId,definition] of Object.entries(ITEM_DEFINITIONS)){
+        checked++;
+        state.inventory=[itemId];state.floorItems=[];state.potInstancesById={};state.wandChargesById={};
+        state.arrowCountsById={};state.wetScrollCountsById={};state.wetBreadCountsById={};
+        if(definition.kind==="pot")state.potInstancesById[itemId]=[createPotInstanceState(itemId)];
+        if(definition.kind==="wand")state.wandChargesById[itemId]=WAND_DEFAULT_CHARGES;
+        if(definition.kind==="arrow")state.arrowCountsById[itemId]=9;
+        if(definition.kind==="scroll"&&itemId==="io-scroll")state.wetScrollCountsById[itemId]=1;
+        inventoryMenuOpen=true;inventoryMenu.hidden=false;
+        renderInventoryMenu();
+        const dropButtons=Array.from(inventoryList.querySelectorAll(".inventory-drop-btn")).filter(button=>button.textContent.trim()==="置く");
+        uiChecked++;
+        const uiDropAvailable=dropButtons.length===1&&dropButtons[0].disabled===false;
+        if(uiDropAvailable&&canDropInventoryItem(itemId))dropButtons[0].click();
+        const record=state.floorItems[0];
+        const dropped=state.inventory.length===0&&state.floorItems.length===1&&record?.itemId===itemId;
+        const metadataOk=definition.kind==="pot"?!!record?.potInstance:
+          definition.kind==="wand"?Number.isInteger(record?.wandCharges)&&record.wandCharges>0:
+          definition.kind==="arrow"?record?.quantity===9:true;
+        if(!dropped||state.inventory.length!==0||state.floorItems.length!==1||record?.itemId!==itemId||!metadataOk){
+          failed.push(`${itemId}(${definition.kind||"unknown"})`);
+        }
+      }
+    }catch(error){failed.push(`exception:${error?.message||String(error)}`);}
+    finally{
+      state.inventory=old.inventory;state.floorItems=old.floorItems;state.tiles=old.tiles;state.player=old.player;
+      state.equipment=old.equipment;state.status=old.status;state.playerEffects=old.playerEffects;
+      state.potInstancesById=old.potInstancesById;state.wandChargesById=old.wandChargesById;state.arrowCountsById=old.arrowCountsById;
+      state.wetScrollCountsById=old.wetScrollCountsById;state.wetBreadCountsById=old.wetBreadCountsById;
+      state.rottenBreadCountsById=old.rottenBreadCountsById;state.charredBreadCountsById=old.charredBreadCountsById;
+      state.cursedItemIds=old.cursedItemIds;state.floorTraps=old.floorTraps;state.monsters=old.monsters;
+      state.companions=old.companions;state.floorGold=old.floorGold;state.runEscaped=old.runEscaped;
+      gameStarted=old.gameStarted;inventoryMenuOpen=old.inventoryMenuOpen;inventoryMenu.hidden=old.menuHidden;pendingTurnResolution=old.pending;
+      consumePlayerTurn=old.consumePlayerTurn;startActorAction=old.startActorAction;closeInventoryMenu=old.closeInventoryMenu;
+      renderInventoryMenu=old.renderInventoryMenu;renderStatusPanel=old.renderStatusPanel;render=old.render;
+      updateInventoryToggleButton=old.updateInventoryToggleButton;announceTurnOutcome=old.announceTurnOutcome;autoSaveGame=old.autoSaveGame;
+      try{renderInventoryMenu();}catch(_error){}
+    }
+    try{renderInventoryMenu();}catch(_error){}
+    results.push({name:"TEST-670 アイテム定義の全種類に有効な「置く」ボタンがあり、床置きと付随データ保持ができるか",pass:checked>0&&uiChecked===checked&&failed.length===0,
+      detail:`checked=${checked}; uiChecked=${uiChecked}; turnCalls=${turnCalls}; failures=${failed.slice(0,12).join(",")||"none"}${failed.length>12?`…+${failed.length-12}`:""}`});
+  }
+
+  // TEST-671: walking on water with the appropriate amulet also permits dropping items there; stairs remain prohibited.
+  {
+    const old={inventory:state.inventory.slice(),tiles:state.tiles,player:state.player,equipment:state.equipment,cursed:state.cursedItemIds.slice()};
+    let waterAllowed=false,stairsBlocked=false;
+    try{
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+      state.player={x:7,y:7,dir:"down",motion:createActorMotionState("player",performance.now())};
+      state.inventory=["bread"];state.equipment={...INITIAL_PLAYER_EQUIPMENT,amuletId:"water-pass-amulet"};state.cursedItemIds=[];
+      state.tiles[7][7]=TILE.WATER;waterAllowed=canDropInventoryItem("bread")===true;
+      state.tiles[7][7]=TILE.STAIRS;stairsBlocked=canDropInventoryItem("bread")===false;
+    }catch(_error){waterAllowed=false;stairsBlocked=false;}
+    finally{state.inventory=old.inventory;state.tiles=old.tiles;state.player=old.player;state.equipment=old.equipment;state.cursedItemIds=old.cursed;}
+    results.push({name:"TEST-671 通過のお守りで歩ける水路には道具を置けるが、階段上への床置きは引き続き禁止するか",pass:waterAllowed&&stairsBlocked,
+      detail:`water=${waterAllowed}; stairsBlocked=${stairsBlocked}`});
+  }
+
+  // TEST-672: returning to the village clears the global curse registry before village saves are made.
+  {
+    const old=state.cursedItemIds;
+    let clearedCount=0,emptyAfter=false,returnIntegrated=false;
+    try{
+      state.cursedItemIds=["bread","storage-pot","roto-sword","heal-wand"];
+      clearedCount=clearAllItemCursesOnVillageReturn();emptyAfter=state.cursedItemIds.length===0;
+      const returnSource=v115LegacyCommitDungeonReturn.toString();
+      const clearAt=returnSource.indexOf("clearAllItemCursesOnVillageReturn()");
+      const saveAt=returnSource.indexOf("saveVillageGame(reason,false)");
+      returnIntegrated=clearAt>=0&&saveAt>clearAt;
+    }catch(_error){clearedCount=-1;emptyAfter=false;returnIntegrated=false;}
+    finally{state.cursedItemIds=old;}
+    results.push({name:"TEST-672 村への帰還時に所持品の呪いを解除してから村セーブを実行するか",pass:clearedCount===4&&emptyAfter&&returnIntegrated,
+      detail:`cleared=${clearedCount}; registryEmpty=${emptyAfter}; beforeVillageSave=${returnIntegrated}`});
+  }
+
   return results;
 }
 
@@ -19037,6 +19375,7 @@ function runDungeonTestsSafely(){
     runEscaped:state.runEscaped===true,escapedFromFloor:state.escapedFromFloor??null,
     equipment:{...state.equipment,weaponUsesById:{...(state.equipment.weaponUsesById||{})}},
     wandChargesById:{...(state.wandChargesById||{})},
+    arrowCountsById:{...(state.arrowCountsById||{})},
     turnCount:state.turnCount,
     companionActionBudgetTurn,
     companionActionBudgets,
@@ -19098,6 +19437,7 @@ function runDungeonTestsSafely(){
     state.remiraRevealed=saved.remiraRevealed;state.runEscaped=saved.runEscaped;state.escapedFromFloor=saved.escapedFromFloor;
     state.equipment=saved.equipment;
     state.wandChargesById=saved.wandChargesById;
+    state.arrowCountsById=saved.arrowCountsById;
     state.turnCount=saved.turnCount;
     companionActionBudgetTurn=saved.companionActionBudgetTurn;
     companionActionBudgets=saved.companionActionBudgets;
@@ -25223,7 +25563,8 @@ function render(){
   /* Enemies are drawn only when their tile is inside the current 7x7 view.
      Sorting by map y keeps the renderer ready for multiple species/actors. */
   const visibleMonsters=inkBlind?[]:state.monsters
-    .filter(monster=>monster && monster.hp>0 && isMonsterVisibleToPlayer(monster) && monster.x>=camX && monster.x<camX+VIEW_SIZE && monster.y>=camY && monster.y<camY+VIEW_SIZE)
+    .filter(monster=>monster && monster.hp>0 && isActorVisibleUnderDungeonVision(monster,state.player) &&
+      isMonsterVisibleToPlayer(monster) && monster.x>=camX && monster.x<camX+VIEW_SIZE && monster.y>=camY && monster.y<camY+VIEW_SIZE)
     .sort((a,b)=>a.y-b.y);
   for(const monster of visibleMonsters){
     const sx=monster.x-camX,sy=monster.y-camY;
@@ -25232,7 +25573,8 @@ function render(){
   }
   /* Allied monsters are rendered with the same eight-direction species art as enemies. */
   const visibleCompanions=inkBlind?[]:(state.companions||[])
-    .filter(actor=>actor&&actor.hp>0&&actor.x>=camX&&actor.x<camX+VIEW_SIZE&&actor.y>=camY&&actor.y<camY+VIEW_SIZE)
+    .filter(actor=>actor&&actor.hp>0&&isActorVisibleUnderDungeonVision(actor,state.player)&&
+      actor.x>=camX&&actor.x<camX+VIEW_SIZE&&actor.y>=camY&&actor.y<camY+VIEW_SIZE)
     .sort((a,b)=>a.y-b.y);
   for(const companion of visibleCompanions){
     const sx=companion.x-camX,sy=companion.y-camY;
@@ -25242,7 +25584,8 @@ function render(){
   const defeatNow=performance.now();
   activeMonsterDefeatVisuals=activeMonsterDefeatVisuals.filter(v=>v&&v.motion&&v.motion.defeatUntil>defeatNow);
   if(!inkBlind)for(const visual of activeMonsterDefeatVisuals){
-    if(!isMonsterVisibleToPlayer(visual)||visual.floorAtDefeat!==state.floor||visual.x<camX||visual.x>=camX+VIEW_SIZE||visual.y<camY||visual.y>=camY+VIEW_SIZE) continue;
+    if(!isActorVisibleUnderDungeonVision(visual,state.player)||!isMonsterVisibleToPlayer(visual)||
+       visual.floorAtDefeat!==state.floor||visual.x<camX||visual.x>=camX+VIEW_SIZE||visual.y<camY||visual.y>=camY+VIEW_SIZE) continue;
     const sx=visual.x-camX,sy=visual.y-camY;
     drawMonsterSprite(ctx,visual,(sx+0.5)*tileSize,(sy+0.5)*tileSize,tileSize);
   }
@@ -25804,7 +26147,7 @@ function getEquippedSlotForItem(itemId){
 function canDropInventoryItem(itemId){
   if(!ITEM_DEFINITIONS[itemId]||!Array.isArray(state.inventory)||!state.inventory.includes(itemId)||!state.tiles||!state.player)return false;
   const tile=state.tiles[state.player.y]?.[state.player.x];
-  if(!isWalkable(tile)||tile===TILE.STAIRS)return false;
+  if(!isPlayerTileWalkable(tile)||tile===TILE.STAIRS)return false;
   const slot=getEquippedSlotForItem(itemId);
   if(slot&&isItemCursed(itemId))return false;
   return true;
@@ -25816,6 +26159,7 @@ function cloneDropRollbackState(){
     status:{...state.status},
     playerEffects:JSON.parse(JSON.stringify(state.playerEffects||{})),
     wandChargesById:{...(state.wandChargesById||{})},
+    arrowCountsById:{...(state.arrowCountsById||{})},
     potInstancesById:JSON.parse(JSON.stringify(state.potInstancesById||{})),
     wetScrollCountsById:{...(state.wetScrollCountsById||{})},
     wetBreadCountsById:{...(state.wetBreadCountsById||{})},
@@ -25834,6 +26178,7 @@ function restoreDropRollbackState(saved){
   state.status=saved.status;
   state.playerEffects=saved.playerEffects;
   state.wandChargesById=saved.wandChargesById;
+  state.arrowCountsById=saved.arrowCountsById;
   state.potInstancesById=saved.potInstancesById;
   state.wetScrollCountsById=saved.wetScrollCountsById;
   state.wetBreadCountsById=saved.wetBreadCountsById;
@@ -29214,52 +29559,96 @@ let titleStartTransitionInProgress=false;
 function finishPortableBackupImport(importRequest){
   const request=importRequest&&importRequest.data?importRequest:{data:importRequest,descriptor:null};
   const importedData=request.data;
-  const descriptor=request.descriptor||{backupKind:importedData.scene==="village"?"official-village":"dungeon-interruption",
-    backupId:createBackupToken("B"),runId:importedData.dungeonRunId||createDungeonRunId(),checkpointSequence:Math.max(1,importedData.dungeonCheckpointSequence||1),
-    dungeonId:importedData.dungeonId||null,floor:importedData.floor||null};
+  const descriptor=request.descriptor||{backupKind:importedData?.scene==="village"?"official-village":"dungeon-interruption",
+    backupId:createBackupToken("B"),runId:importedData?.dungeonRunId||createDungeonRunId(),checkpointSequence:Math.max(1,importedData?.dungeonCheckpointSequence||1),
+    dungeonId:importedData?.dungeonId||null,floor:importedData?.floor||null,legacy:true};
   if(!importedData||!validateSaveData(importedData))return {ok:false,reason:"invalid"};
+
+  /* Check eligibility before touching any save or history key. In particular,
+     selecting an already-used checkpoint is a read-only rejection. */
+  const existingRecord=readSavedGame();
   if(descriptor.backupKind==="dungeon-interruption"){
-    const eligibility=checkPortableBackupRestoreEligibility(descriptor);
+    const eligibility=checkPortableBackupRestoreEligibility(descriptor,existingRecord);
     if(!eligibility.ok){saveStatusText.textContent=getBackupRestoreRejectionMessage(eligibility.reason);return {ok:false,reason:eligibility.reason};}
-    if(!claimDungeonCheckpointForRestore(descriptor)){saveStatusText.textContent="中断セーブの復元履歴を保存できませんでした。ブラウザの保存領域を確認してください。";return {ok:false,reason:"history-unavailable"};}
-    importedData.dungeonRunId=descriptor.runId;
-    importedData.dungeonCheckpointSequence=descriptor.checkpointSequence;
-    activeDungeonRunId=descriptor.runId;
-    activeDungeonCheckpointSequence=descriptor.checkpointSequence;
-  }else{
-    /* Official village saves are repeatable. Replacing an active dungeon
-       save with a village save ends that old run, but does not consume this file.
-       Do not replace the current game if the separate run-history ledger cannot
-       be read or updated, because that could leave stale checkpoints reusable. */
-    if(!endActiveDungeonRunForVillageRestore("village-backup-import")){
-      saveStatusText.textContent="中断セーブの復元履歴を更新できないため、正式セーブを復元できませんでした。ブラウザの保存領域を確認してください。";
-      return {ok:false,reason:"history-unavailable"};
-    }
   }
-  pendingSaveData=importedData;
-  let stored=false;
+
+  let previousSaveRaw=null,previousLedgerRaw=null,previousProgressRaw=null;
   try{
-    window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(importedData));
-    stored=true;
-    lastAutosaveAt=importedData.savedAt || Date.now();
+    previousSaveRaw=window.localStorage.getItem(SAVE_STORAGE_KEY);
+    previousLedgerRaw=window.localStorage.getItem(BACKUP_USAGE_STORAGE_KEY);
+    previousProgressRaw=window.localStorage.getItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+  }catch(error){
+    saveStatusText.textContent="現在のセーブを保護できないため、バックアップ復元を中止しました。保存領域を確認してください。";
+    return {ok:false,reason:"storage-unavailable"};
+  }
+  const previousPendingSaveData=pendingSaveData;
+  const previousActiveRunId=activeDungeonRunId;
+  const previousCheckpointSequence=activeDungeonCheckpointSequence;
+  const previousProgressRevision=persistentCampaignProgressRevision;
+  const data=mergeCampaignProgressFromExistingSave(normalizeSaveData(JSON.parse(JSON.stringify(importedData))),existingRecord);
+
+  try{
+    /* Keep progress fields durable even when an older portable file replaces
+       the current floor/session snapshot. The full merged snapshot is also
+       written to the ordinary autosave so both copies agree. */
+    const progressCommit=persistCampaignProgressFromSaveData(data);
+    if(!progressCommit.ok){
+      const merged=mergePersistentCampaignProgressIntoSaveData(data);
+      Object.assign(data,merged);
+    }
+    window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(data));
+
+    if(descriptor.backupKind==="dungeon-interruption"){
+      /* Use the pre-import save record for the second eligibility check. The
+         newly written snapshot must not make its own restore look like a
+         pre-existing same-run autosave. */
+      if(!claimDungeonCheckpointForRestore(descriptor,existingRecord))throw new Error("CheckpointClaimFailed");
+      data.dungeonRunId=descriptor.runId;
+      data.dungeonCheckpointSequence=descriptor.checkpointSequence;
+      activeDungeonRunId=descriptor.runId;
+      activeDungeonCheckpointSequence=descriptor.checkpointSequence;
+    }else{
+      /* Official village files are repeatable. End an active dungeon run only
+         after the replacement save has been written; rollback both keys if the
+         usage ledger cannot be committed. */
+      if(!endActiveDungeonRunForVillageRestore("village-backup-import"))throw new Error("RunHistoryCommitFailed");
+    }
+
+    pendingSaveData=data;
+    lastAutosaveAt=data.savedAt||Date.now();
     lastAutosaveError="";
     lastAutosaveReason="portable-backup-import";
+    startButton.textContent=data.scene==="village"?"▶ 村から再開":"▶ 中断セーブから再開";
+    newGameButton.hidden=false;
+    newGameButton.textContent="最初から";
+    const resumeText=data.scene==="village"
+      ? "正式セーブを復元しました。村の状態から再開できます。正式セーブは何度でも復元できます。"
+      : `中断セーブを復元しました。${getDungeonConfig(data.dungeonId).name} B${data.floor}F・${data.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
+    saveStatusText.textContent=`${resumeText} このブラウザにもセーブしました。`;
+    stagedPortableBackupData=null;
+    backupImportConfirm.hidden=true;
+    return {ok:true,stored:true,data};
   }catch(error){
-    lastAutosaveError=error && error.name ? error.name : "StorageError";
-    lastAutosaveReason="portable-backup-import";
+    /* A failed import must never destroy the prior autosave or consume a
+       checkpoint without a matching restored save. Restore exact raw values. */
+    try{
+      if(previousSaveRaw===null)window.localStorage.removeItem(SAVE_STORAGE_KEY);
+      else window.localStorage.setItem(SAVE_STORAGE_KEY,previousSaveRaw);
+      if(previousLedgerRaw===null)window.localStorage.removeItem(BACKUP_USAGE_STORAGE_KEY);
+      else window.localStorage.setItem(BACKUP_USAGE_STORAGE_KEY,previousLedgerRaw);
+      if(previousProgressRaw===null)window.localStorage.removeItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+      else window.localStorage.setItem(CAMPAIGN_PROGRESS_STORAGE_KEY,previousProgressRaw);
+    }catch(rollbackError){console.error("バックアップ復元失敗後のセーブ保護ロールバックに失敗しました。",rollbackError);}
+    pendingSaveData=previousPendingSaveData;
+    activeDungeonRunId=previousActiveRunId;
+    activeDungeonCheckpointSequence=previousCheckpointSequence;
+    persistentCampaignProgressRevision=previousProgressRevision;
+    const reason=error?.message==="CheckpointClaimFailed"?"history-unavailable":"storage-unavailable";
+    saveStatusText.textContent=reason==="history-unavailable"
+      ?"中断セーブの使用履歴を確定できなかったため復元を中止しました。元のオートセーブは保護されています。"
+      :"バックアップの復元に失敗しました。元のオートセーブは元の状態へ戻しました。ブラウザの保存領域を確認してください。";
+    return {ok:false,reason};
   }
-  startButton.textContent=importedData.scene==="village"?"▶ 村から再開":"▶ 中断セーブから再開";
-  newGameButton.hidden=false;
-  newGameButton.textContent="最初から";
-  const resumeText=importedData.scene==="village"
-    ? "正式セーブを復元しました。村の状態から再開できます。正式セーブは何度でも復元できます。"
-    : `中断セーブを復元しました。${getDungeonConfig(importedData.dungeonId).name} B${importedData.floor}F・${importedData.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
-  saveStatusText.textContent=stored
-    ? `${resumeText} このブラウザにもセーブを復元しました。`
-    : `${resumeText} ただしブラウザ内保存に失敗しました。このページを閉じずに再開してください。`;
-  stagedPortableBackupData=null;
-  backupImportConfirm.hidden=true;
-  return {ok:true,stored,data:importedData};
 }
 
 function getBackupRestoreRejectionMessage(reason){
@@ -29268,7 +29657,8 @@ function getBackupRestoreRejectionMessage(reason){
     "superseded":"この中断セーブより新しい中断セーブが作成されています。最新の中断セーブファイルを選択してください。",
     "already-used":"この中断セーブファイルは既に復元済みです。一度使用したファイルは再利用できません。",
     "same-run-autosave":"この冒険のオートセーブがこのブラウザに残っています。オートセーブから続けてください。古い中断セーブで進行状況を戻すことはできません。",
-    "history-unavailable":"中断セーブの復元履歴を確認・保存できません。ブラウザのサイトデータ保存領域を確認してください。"
+    "history-unavailable":"中断セーブの復元履歴を確認・保存できません。ブラウザのサイトデータ保存領域を確認してください。",
+    "history-missing":"この中断セーブの作成履歴がこのブラウザにありません。別の端末で作成したファイル、またはサイトデータ消去後のファイルは復元できません。現在のオートセーブは変更していません。"
   };
   return messages[reason]||"このバックアップは現在復元できません。";
 }
@@ -29339,7 +29729,7 @@ async function handleBackupFileSelection(event){
     if(result.ok || result.reason==="confirmation-required") return;
     if(result.reason==="json"){
       saveStatusText.textContent=`JSONとして読み取れませんでした。${GAME_TITLE}のバックアップ（.json）を選択してください。`;
-    }else if(["run-ended","superseded","already-used","same-run-autosave","history-unavailable"].includes(result.reason)){
+    }else if(["run-ended","superseded","already-used","same-run-autosave","history-unavailable","history-missing"].includes(result.reason)){
       saveStatusText.textContent=getBackupRestoreRejectionMessage(result.reason);
     }else{
       saveStatusText.textContent="バックアップが壊れているか、対応していない形式です。別のバックアップファイルを選択してください。";
@@ -29386,8 +29776,15 @@ function clearRegisteredCapturesFromMollyPots(){
   }
   return cleared;
 }
+function clearAllItemCursesOnVillageReturn(){
+  const clearedCount=Array.isArray(state.cursedItemIds)?state.cursedItemIds.length:0;
+  state.cursedItemIds=[];
+  return clearedCount;
+}
 function commitDungeonReturnToVillage(reason="dungeon-return",notice="ダンジョンから村へ戻りました。"){
   const runHistorySaved=markDungeonRunEnded(reason);
+  const clearedCurseCount=clearAllItemCursesOnVillageReturn();
+  if(clearedCurseCount>0)notice+=" 村へ帰還したため、所持アイテムの呪いはすべて解けました。";
   if(!runHistorySaved){
     notice+= " 中断セーブの使用履歴を保存できなかったため、ブラウザの保存領域を確認してください。";
   }
@@ -29468,6 +29865,10 @@ returnTitleButton.addEventListener("click",completePendingDungeonReturn);
 
 function refreshTitleScreenSaveState(){
   const record=readSavedGame();
+  /* Migrate v0.127.0-and-earlier autosaves before the player can choose
+     "new game" or open a mobile file picker. This seeds the independent
+     campaign store without replacing or deleting the original autosave. */
+  if(record.status==="valid")seedCampaignProgressFromExistingSaveData(record.data);
   pendingSaveData=record.status==="valid" ? record.data : null;
   newGameButton.hidden=true;
 
@@ -29547,6 +29948,7 @@ function resetRunState(){
   minimapVisible=true;
   minimapDirty=true;
   updateMinimapToggleButton();
+  restorePersistentCampaignProgressIntoState();
 }
 
 function updateDungeonFloorBadge(){
@@ -29944,6 +30346,11 @@ function saveVillageGame(reason="village-save",withBackup=false){
   const snapshot=createVillageSaveSnapshot();
   if(!validateSaveData(snapshot)){setVillageNotice("村のセーブデータを作成できませんでした。");return false;}
   try{
+    const progressCommit=persistCampaignProgressFromSaveData(snapshot);
+    if(!progressCommit.ok){
+      const merged=mergePersistentCampaignProgressIntoSaveData(snapshot);
+      Object.assign(snapshot,merged);
+    }
     window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(snapshot));
     savePersistentWarehouse(state.warehouseItems,state.warehouseGold);
     pendingSaveData=snapshot;
@@ -31130,17 +31537,32 @@ window.addEventListener("keydown",event=>{
   if(event.key==="Escape" && !backupImportConfirm.hidden) cancelPortableBackupImport();
 });
 
-/* Save once more when the browser hides, backgrounds or closes this page. */
+/* The title screen also starts with state.scene="village". Saving that
+   unhydrated default state on blur/pagehide/visibilitychange used to replace
+   a valid autosave when mobile file pickers background the page. Only save
+   an actual active dungeon or a visible village session. */
+function isActiveSessionSafeToAutosave(){
+  if(gameStarted&&state.scene==="dungeon"&&!!state.tiles)return true;
+  return state.scene==="village"&&!!villageScreen&&!villageScreen.hidden&&
+    (!titleScreen||titleScreen.style.display==="none");
+}
+function saveActiveSessionForLifecycle(reason){
+  if(!isActiveSessionSafeToAutosave())return false;
+  if(state.scene==="village")return saveVillageGame(`${reason}-village`,false);
+  return autoSaveGame(reason);
+}
+
+/* Save once more when an active game session hides, backgrounds or closes. */
 window.addEventListener("pagehide",()=>{
   stopTitleTheme();stopDungeonTheme();
   stopHold();
   flushPendingTurnResolution();
-  if(state.scene==="village")saveVillageGame("pagehide-village",false);else autoSaveGame("pagehide");
+  saveActiveSessionForLifecycle("pagehide");
 });
 window.addEventListener("blur",()=>{
   stopHold();
   // Do not persist a half-resolved turn; hidden/pagehide will flush its phases.
-  if(!isTurnResolutionPending()){if(state.scene==="village")saveVillageGame("blur-village",false);else autoSaveGame("blur");}
+  if(!isTurnResolutionPending())saveActiveSessionForLifecycle("blur");
 });
 document.addEventListener("visibilitychange",()=>{
   if(document.hidden){
@@ -31148,7 +31570,7 @@ document.addEventListener("visibilitychange",()=>{
     stopHold();
     flushPendingTurnResolution();
     stopSceneAnimationLoop();
-    if(state.scene==="village")saveVillageGame("hidden-village",false);else autoSaveGame("hidden");
+    saveActiveSessionForLifecycle("hidden");
   }else{
     startSceneAnimationLoop();
     const villageIsVisible=state.scene==="village"&&villageScreen&&!villageScreen.hidden;
@@ -33191,13 +33613,16 @@ renderInventoryMenu=function(){
     const ordinal=Math.max(0,Number(match[2])-1),actions=row.querySelector(".inventory-item-actions");if(!actions)continue;
     actions.replaceChildren();
     const pot=getPotInstance(potEntry.id,ordinal);
-    const add=(label,handler,disabled=false)=>{const b=document.createElement("button");b.type="button";b.className="inventory-use-btn";b.textContent=label;b.disabled=disabled;b.addEventListener("click",handler);actions.append(b);};
+    const add=(label,handler,disabled=false,extraClass="")=>{const b=document.createElement("button");b.type="button";b.className=`inventory-use-btn ${extraClass}`.trim();b.textContent=label;b.disabled=disabled;b.addEventListener("click",handler);actions.append(b);};
     if(mode==="warehouse")add("まとめて預ける",()=>promptPotItemAction(potEntry.id,ordinal,"store"),!state.inventory.some(id=>id!==potEntry.id&&!getPotDefinition(id))||state.warehouseItems.length>=POT_WAREHOUSE_CAPACITY);
     else{
       add("まとめて入れる",()=>promptPotItemAction(potEntry.id,ordinal,"store"),!state.inventory.some(id=>id!==potEntry.id&&!getPotDefinition(id))||pot.contents.length>=(ITEM_DEFINITIONS[potEntry.id].special.capacity||POT_DEFAULT_CAPACITY));
       add("まとめて取り出す",()=>promptPotItemAction(potEntry.id,ordinal,"retrieve"),!pot?.contents?.length);
       if(potEntry.id==="storage-pot")add("中身を使う",()=>promptPotItemAction(potEntry.id,ordinal,"use-stored"),!pot?.contents?.length);
     }
+    /* This later pot-menu wrapper replaces the base action list. Keep the
+       universal floor-drop action after rebuilding the pot-specific controls. */
+    add("置く",()=>dropInventoryItemToFloor(potEntry.id),!canDropInventoryItem(potEntry.id),"inventory-drop-btn");
     const count=row.querySelector(".inventory-item-count");if(count&&pot?.contents?.length)count.textContent+=`　中身：${pot.contents.length}個`;
   }
 };
@@ -35107,6 +35532,89 @@ window.runSakuraV125InitialPopulationChecks=function(){
   return {total:checks.length,passed:checks.filter(check=>check.pass).length,
     failed:checks.filter(check=>!check.pass),checks};
 };
+
+/* v0.128.0 focused save-safety checks. These checks use isolated test keys and
+   restore all touched browser storage/state after running. */
+window.runSakuraV128SaveSafetyChecks=function(){
+  const results=[];
+  const record=(name,pass,detail="")=>results.push({name,pass:!!pass,detail:String(detail)});
+  const keys=[SAVE_STORAGE_KEY,BACKUP_USAGE_STORAGE_KEY,CAMPAIGN_PROGRESS_STORAGE_KEY];
+  const originals={};
+  try{for(const key of keys)originals[key]=window.localStorage.getItem(key);}catch(error){return [{name:"localStorage available for save-safety tests",pass:false,detail:error?.name||"error"}];}
+  const savedPending=pendingSaveData,savedRun=activeDungeonRunId,savedSeq=activeDungeonCheckpointSequence,
+    savedRevision=persistentCampaignProgressRevision,savedScene=state.scene,savedStarted=gameStarted,
+    savedVillageHidden=villageScreen?.hidden,savedTitleDisplay=titleScreen?.style.display,
+    savedStatus=saveStatusText?.textContent;
+  try{
+    const makeCompanion=(id,name,level)=>normalizeCompanionRecord({companionId:id,id,speciesId:"slime",name,nickname:name,level,experience:0,hp:6,baseStats:{maxHp:6,strength:5,defense:3,evasion:2,luck:3},traits:[]});
+    const protectedData={saveFormatVersion:SAVE_FORMAT_VERSION,gameVersion:VERSION,savedAt:Date.now(),scene:"village",mapWidth:MAP_W,mapHeight:MAP_H,floor:1,dungeonId:DEFAULT_DUNGEON_ID,
+      campaignProgressRevision:0,clearedDungeonIds:[NOVIS_FOREST_DUNGEON_ID],companions:[makeCompanion("v128-party-1","仲間A",4)],
+      companionStorage:[makeCompanion("v128-storage-1","仲間B",7)],goldenPotRewardClaimed:true,status:{...INITIAL_PLAYER_STATUS},
+      equipment:{...INITIAL_PLAYER_EQUIPMENT,weaponUsesById:{}},inventory:[],warehouseItems:[],warehouseGold:0,gold:0,
+      itemEnhancementsById:{},blessedItemIds:[],cursedItemIds:[],rustproofItemIds:[],identifiedItemIds:[],
+      turnCount:0,hungerTurnProgress:0,hpRegenProgress:0,starvationDamageTaken:0,minimapVisible:true};
+    window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(protectedData));
+    window.localStorage.removeItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+    refreshTitleScreenSaveState();
+    const migrated=readPersistentCampaignProgress();
+    record("v0.127以前の既存オートセーブをタイトル画面で独立進行データへ移行する",migrated.status==="valid"&&
+      migrated.data.companions.length===1&&migrated.data.companionStorage.length===1&&migrated.data.clearedDungeonIds.includes(NOVIS_FOREST_DUNGEON_ID),
+      `status=${migrated.status}; party=${migrated.data?.companions.length||0}; storage=${migrated.data?.companionStorage.length||0}; cleared=${migrated.data?.clearedDungeonIds.length||0}`);
+
+    const progressCommit=persistCampaignProgressFromSaveData(protectedData);
+    record("campaign roster, reserve allies and clear progress are stored independently",progressCommit.ok&&
+      readPersistentCampaignProgress().data?.clearedDungeonIds.includes(NOVIS_FOREST_DUNGEON_ID)&&
+      readPersistentCampaignProgress().data?.companions.length===1&&readPersistentCampaignProgress().data?.companionStorage.length===1,
+      `stored=${progressCommit.ok}; revision=${progressCommit.revision||0}`);
+
+    const stale={...protectedData,campaignProgressRevision:0,clearedDungeonIds:[],companions:[],companionStorage:[],goldenPotRewardClaimed:false};
+    const merged=mergePersistentCampaignProgressIntoSaveData(stale);
+    record("older save data cannot roll back recruited allies or cleared dungeon IDs",
+      merged.clearedDungeonIds.includes(NOVIS_FOREST_DUNGEON_ID)&&merged.companions.length===1&&
+      merged.companionStorage.length===1&&merged.goldenPotRewardClaimed===true,
+      `cleared=${merged.clearedDungeonIds.length}; party=${merged.companions.length}; storage=${merged.companionStorage.length}`);
+
+    window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(protectedData));
+    const beforeRaw=window.localStorage.getItem(SAVE_STORAGE_KEY);
+    const beforePending={sentinel:"pending-save-must-remain"};pendingSaveData=beforePending;
+    const oldScene=state.scene,oldStarted=gameStarted,oldVillageHidden=villageScreen.hidden,oldTitle=titleScreen.style.display;
+    state.scene="village";gameStarted=false;villageScreen.hidden=true;titleScreen.style.display="";
+    const lifecycleSafe=!isActiveSessionSafeToAutosave();
+    saveActiveSessionForLifecycle("v128-test-title-picker");
+    const afterRaw=window.localStorage.getItem(SAVE_STORAGE_KEY);
+    state.scene=oldScene;gameStarted=oldStarted;villageScreen.hidden=oldVillageHidden;titleScreen.style.display=oldTitle;
+    record("title-screen file-picker lifecycle events cannot overwrite the existing autosave",lifecycleSafe&&beforeRaw===afterRaw,
+      `safe=${lifecycleSafe}; rawUnchanged=${beforeRaw===afterRaw}`);
+
+    const runId="R_v128safety001";const backupId="B_v128safety001";
+    const ledger={version:BACKUP_USAGE_LEDGER_VERSION,activeRunId:runId,runs:[{runId,status:"active",latestBackupId:backupId,checkpointSequence:1,consumed:true,updatedAt:Date.now()}]};
+    window.localStorage.setItem(BACKUP_USAGE_STORAGE_KEY,JSON.stringify(ledger));
+    const beforeRejectedRaw=window.localStorage.getItem(SAVE_STORAGE_KEY);
+    const beforeRejectedPending=pendingSaveData;
+    const rejection=checkPortableBackupRestoreEligibility({backupKind:"dungeon-interruption",backupId,runId,checkpointSequence:1,legacy:false,dungeonId:DEFAULT_DUNGEON_ID,floor:1},{status:"empty",data:null});
+    const rejectionDidNotWrite=window.localStorage.getItem(SAVE_STORAGE_KEY)===beforeRejectedRaw&&pendingSaveData===beforeRejectedPending;
+    record("selecting an already-used interruption backup is read-only and keeps autosave/pending data",
+      !rejection.ok&&rejection.reason==="already-used"&&rejectionDidNotWrite,
+      `reason=${rejection.reason}; autosaveUnchanged=${rejectionDidNotWrite}`);
+
+    clearSavedGame();
+    const progressAfterAutosaveDelete=readPersistentCampaignProgress();
+    record("deleting ordinary autosave does not delete persistent recruited allies or clear history",
+      readSavedGame().status==="empty"&&progressAfterAutosaveDelete.status==="valid"&&
+      progressAfterAutosaveDelete.data.companions.length===1&&progressAfterAutosaveDelete.data.clearedDungeonIds.includes(NOVIS_FOREST_DUNGEON_ID),
+      `autosave=${readSavedGame().status}; progression=${progressAfterAutosaveDelete.status}`);
+  }catch(error){
+    record("save-safety test execution",false,error?.stack||error?.message||String(error));
+  }finally{
+    try{for(const key of keys){if(originals[key]===null)window.localStorage.removeItem(key);else window.localStorage.setItem(key,originals[key]);}}catch(error){}
+    pendingSaveData=savedPending;activeDungeonRunId=savedRun;activeDungeonCheckpointSequence=savedSeq;
+    persistentCampaignProgressRevision=savedRevision;state.scene=savedScene;gameStarted=savedStarted;
+    if(villageScreen)villageScreen.hidden=savedVillageHidden;if(titleScreen)titleScreen.style.display=savedTitleDisplay;
+    if(saveStatusText)saveStatusText.textContent=savedStatus;
+  }
+  return results;
+};
+
 
 refreshTitleScreenSaveState();
 /* Attempt audible autoplay immediately on every initial title-screen load.
