@@ -1,5 +1,5 @@
 {
-  "version": "v0.125.0",
+  "version": "v0.126.0",
   "asset_base_path": "assets/audio/",
   "assets": [
     {
@@ -74,33 +74,35 @@
     }
   ],
   "total_audio_bytes": 16948677,
-  "html_bytes": 2451158,
-  "html_sha256": "94a8e5d198f103e64bcb7373f302ce476b62b6f2c93717e115c59374369508f2",
+  "html_bytes": 2474113,
+  "html_sha256": "5cad63f80aa4e3ccf3ce3ec8f4b1d6f7e569c1bdf7ab208f86439da6670ce6f0",
   "save_format_version": 1,
-  "feature": "20-monster natural population cap and shared floor-based initial monster schedule; external audio assets retained",
-  "v124_focused_unit_tests": {
-    "total": 15,
-    "passed": 15,
+  "portable_backup_format_version": 2,
+  "backup_usage_ledger_version": 1,
+  "feature": "Repeatable official village backups; one-time dungeon interruption backups with same-browser usage ledger; stair checkpoints transition to the next floor before export. All previous game systems retained; external BGM assets byte-identical to v0.125.0.",
+  "v125_regression_comparison": {
+    "baseline": {
+      "total": 668,
+      "passed": 644,
+      "failed": 24
+    },
+    "v126": {
+      "total": 668,
+      "passed": 644,
+      "failed": 24
+    },
+    "same_failed_checks": true
+  },
+  "v126_save_integration_tests": {
+    "total": 17,
+    "passed": 17,
     "failed": 0
   },
-  "existing_suite_inline_browser_checks": {
-    "v117": {
-      "total": 7,
-      "passed": 7
-    },
-    "v121": {
-      "total": 10,
-      "passed": 10
-    },
-    "v121_detailed": {
-      "total": 14,
-      "passed": 14
-    },
-    "v123_hp_popup": {
-      "total": 13,
-      "passed": 12,
-      "failed": 1,
-      "same_failure_on_v123_baseline": true
-    }
+  "mobile_browser_viewport_smoke": {
+    "viewport_css_px": "390x844",
+    "horizontal_overflow": false,
+    "stairs_save_download": true,
+    "restore_confirmation": true,
+    "runtime_errors": 0
   }
 }
