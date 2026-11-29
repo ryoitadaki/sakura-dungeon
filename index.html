@@ -998,7 +998,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="title-screen">
   <h1>少女サクラと不思議のダンジョン</h1>
-  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.130.0</p>
+  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.131.0</p>
   <button type="button" id="title-bgm-btn" aria-pressed="false">♪ サクラのテーマを再生</button>
   <p id="save-status" class="save-status" role="status" aria-live="polite">セーブデータを確認しています。</p>
   <button type="button" id="start-btn">▶ 村へ進む</button>
@@ -1121,7 +1121,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.130.0";
+const VERSION = "v0.131.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -3121,6 +3121,36 @@ function isActorVisibleUnderDungeonVision(actor,player=state.player){
   if(playerRoom)return getRoomAtPosition(actor.x,actor.y)===playerRoom;
   const dx=actor.x-player.x,dy=actor.y-player.y;
   return dx*dx+dy*dy<=4;
+}
+/* Message visibility follows the same visual rules as the actual actor sprites:
+   the standard 7x7 camera, the dungeon-specific dark-corridor rule, enemy
+   transparency, and Sakura's ink blindness. Companions use their own sprite
+   path, which does not apply the hostile-monster transparency predicate. */
+function isMonsterVisibleInCurrentPlayerView(actor,player=state.player){
+  if(!actor||!player||!Number.isFinite(actor.hp)||actor.hp<=0||
+     !Number.isInteger(actor.x)||!Number.isInteger(actor.y)||
+     !Number.isInteger(player.x)||!Number.isInteger(player.y))return false;
+  if(Math.abs(actor.x-player.x)>VIEW_RADIUS||Math.abs(actor.y-player.y)>VIEW_RADIUS)return false;
+  if(typeof hasPlayerStatusEffect==="function"&&hasPlayerStatusEffect("ink"))return false;
+  if(!isActorVisibleUnderDungeonVision(actor,player))return false;
+  const isCompanion=Array.isArray(state.companions)&&state.companions.includes(actor);
+  if(!isCompanion&&!isMonsterVisibleToPlayer(actor))return false;
+  return true;
+}
+function isAlwaysHiddenMonsterActionMessage(message){
+  const text=String(message||"");
+  return text.includes("気まぐれ")||/必死.{0,6}逃げ/.test(text);
+}
+function isVisibilityLimitedMonsterIdleMessage(message){
+  const text=String(message||"");
+  return /かおをあら|顔を洗|おえかき|絵を描/.test(text);
+}
+function appendMonsterActionMessage(events,actor,message){
+  if(!Array.isArray(events)||typeof message!=="string"||!message)return false;
+  if(isAlwaysHiddenMonsterActionMessage(message))return false;
+  if(isVisibilityLimitedMonsterIdleMessage(message)&&!isMonsterVisibleInCurrentPlayerView(actor))return false;
+  events.push(message);
+  return true;
 }
 function getCurrentRoomEnemyMonsters(){
   const room=getRoomAtPosition(state.player.x,state.player.y);
@@ -9092,7 +9122,8 @@ function resolveMonsterTraitAction(actor,choice){
     const count=trait==="のろいのささやき"?1:trait==="のろいのつぶやき"?3:5;
     return `${label}は${trait}を使った！ ${applyTraitCurseItems(choice.target,count)}`;
   }
-  if(trait==="おえかき")return `${label}はおえかきを始めた。攻撃せずに隙ができた。`;
+  if(trait==="おえかき")return isMonsterVisibleInCurrentPlayerView(actor)
+    ?`${label}はおえかきを始めた。攻撃せずに隙ができた。`:"";
   return "";
 }
 function getDanceMovementStep(actor,target=state.player){
@@ -9179,7 +9210,7 @@ function prepareEnemyMonsterTurnPlan(){
     if(!monster.motion) monster.motion=createActorMotionState(monster.speciesId || "slime",performance.now());
     startActorStep(monster.motion,performance.now(),monster);
     const wandMessages=tryPickupMonsterWandsAtPosition(monster);if(wandMessages.length)movementEvents.push(...wandMessages);
-    if(typeof message==="string" && message) movementEvents.push(message);
+    if(typeof message==="string" && message) appendMonsterActionMessage(movementEvents,monster,message);
     return true;
   };
 
@@ -9283,7 +9314,7 @@ function prepareEnemyMonsterTurnPlan(){
               attackActions.push({monster,direction,target:target===state.player?undefined:target});budget.consume("attack");
             }
           }else if(intent&&intent.type==="wait"&&typeof intent.message==="string"&&intent.message){
-            movementEvents.push(intent.message);break;
+            appendMonsterActionMessage(movementEvents,monster,intent.message);break;
           }else break;
           if(budget.actionsUsed===before)break;
         }
@@ -9328,10 +9359,10 @@ function prepareEnemyMonsterTurnPlan(){
       continue;
     }
     if(hasMonsterTrait(monster,"かおをあらう")&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.faceWashChance){
-      movementEvents.push(`${monster.name}はかおをあらっている。`);budget.consume("other");continue;
+      appendMonsterActionMessage(movementEvents,monster,`${monster.name}はかおをあらっている。`);budget.consume("other");continue;
     }
     if(hasMonsterTrait(monster,"おえかき")&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.artworkChance){
-      movementEvents.push(`${monster.name}はおえかきを始め、攻撃せずに隙を見せた。`);budget.consume("other");continue;
+      appendMonsterActionMessage(movementEvents,monster,`${monster.name}はおえかきを始め、攻撃せずに隙を見せた。`);budget.consume("other");continue;
     }
     if(hasMonsterTrait(monster,"きまぐれ")){
       if(!Number.isInteger(monster._whimsyCheckedTurn)||monster._whimsyCheckedTurn!==state.turnCount){
@@ -9512,7 +9543,7 @@ function processCompanionMonsterMovementPhase(){
         companion._whimsyMoveResolvedTurn=state.turnCount;
         const randomSteps=Object.values(GRID_DIRECTION_OFFSETS).map(o=>({x:companion.x+o.dx,y:companion.y+o.dy}))
           .filter(step=>isLegalMonsterMoveStep(companion,step,state.player,state.tiles,state.monsters,state.companions)&&!isSanctuaryAt(step.x,step.y));
-        if(randomSteps.length){const step=randomSteps[Math.floor(Math.random()*randomSteps.length)];if(moveOneStep(step))events.push(`${companion.name||"仲間モンスター"}は気まぐれに移動した。`);}
+        if(randomSteps.length){const step=randomSteps[Math.floor(Math.random()*randomSteps.length)];if(moveOneStep(step))appendMonsterActionMessage(events,companion,`${companion.name||"仲間モンスター"}は気まぐれに移動した。`);}
         else companion._whimsyWaitPendingTurn=state.turnCount;
         break;
       }
@@ -9534,9 +9565,9 @@ function processCompanionMonsterMovementPhase(){
         canAttack:()=>budget.can("attack"),canMove:()=>budget.can("move"),
         remainingActions:()=>Math.max(0,budget.maxActions-budget.actionsUsed)
       });
-      if(typeof result==="string"&&result)events.push(result);
-      else if(Array.isArray(result))events.push(...result.filter(value=>typeof value==="string"&&value));
-      else if(result&&typeof result.message==="string"&&result.message)events.push(result.message);
+      if(typeof result==="string"&&result)appendMonsterActionMessage(events,companion,result);
+      else if(Array.isArray(result))for(const value of result)appendMonsterActionMessage(events,companion,value);
+      else if(result&&typeof result.message==="string"&&result.message)appendMonsterActionMessage(events,companion,result.message);
       const moved=companion.x!==before.x||companion.y!==before.y;
       if(moved&&budget.actionsUsed===actionCountBefore)budget.consume("move");
       if(!moved&&budget.actionsUsed===actionCountBefore)break;
@@ -9584,7 +9615,7 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
     while(guard++<budget.maxActions&&budget.actionsUsed<budget.maxActions){
       const before=budget.actionsUsed;
       if(companion._whimsyWaitPendingTurn===state.turnCount){
-        companion._whimsyWaitPendingTurn=-1;events.push(`${companion.name||"仲間モンスター"}は気まぐれに様子を見ている。`);budget.consume("other");continue;
+        companion._whimsyWaitPendingTurn=-1;appendMonsterActionMessage(events,companion,`${companion.name||"仲間モンスター"}は気まぐれに様子を見ている。`);budget.consume("other");continue;
       }
       const heldWandChoice=findMonsterHeldWandAction(companion);
       if(heldWandChoice&&budget.can("attack")){
@@ -9603,31 +9634,31 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
           const legalSteps=Object.values(GRID_DIRECTION_OFFSETS).map(o=>({x:companion.x+o.dx,y:companion.y+o.dy}))
             .filter(step=>isLegalMonsterMoveStep(companion,step,state.player,state.tiles,state.monsters,state.companions));
           companion._whimsyMoveResolvedTurn=state.turnCount;
-          if(legalSteps.length){const step=legalSteps[Math.floor(Math.random()*legalSteps.length)];if(moveOneStep(step)){events.push(`${companion.name||"仲間モンスター"}は気まぐれに移動した。`);continue;}}
-          events.push(`${companion.name||"仲間モンスター"}は気まぐれに様子を見ている。`);budget.consume("other");continue;
+          if(legalSteps.length){const step=legalSteps[Math.floor(Math.random()*legalSteps.length)];if(moveOneStep(step)){appendMonsterActionMessage(events,companion,`${companion.name||"仲間モンスター"}は気まぐれに移動した。`);continue;}}
+          appendMonsterActionMessage(events,companion,`${companion.name||"仲間モンスター"}は気まぐれに様子を見ている。`);budget.consume("other");continue;
         }
         if(hasMonsterTrait(companion,"かおをあらう")&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.faceWashChance){
-          events.push(`${companion.name}はかおをあらっている。`);budget.consume("other");continue;
+          appendMonsterActionMessage(events,companion,`${companion.name}はかおをあらっている。`);budget.consume("other");continue;
         }
         if(hasMonsterTrait(companion,"おえかき")&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.artworkChance){
-          events.push(`${companion.name}はおえかきを始めた。`);budget.consume("other");continue;
+          appendMonsterActionMessage(events,companion,`${companion.name}はおえかきを始めた。`);budget.consume("other");continue;
         }
         const target=findAdjacentPhysicalAttackTarget(companion,state.monsters,m=>m&&m.hp>0&&m.hostile!==false);
         const choice=getDefaultCompanionSpecialChoice(companion);
         if(choice&&budget.can("attack")&&shouldUseMonsterSpecialAttack(companion,choice,target)){
-          const message=resolveMonsterTraitAction(companion,choice);if(message)events.push(message);budget.consume("attack");
-          if(hasMonsterTrait(companion,"じばくのかまえ")&&companion.selfDestructArmed===true){const out=applySelfDestructTurnProgress(companion);if(typeof out==="string")events.push(out);}
+          const message=resolveMonsterTraitAction(companion,choice);if(message)appendMonsterActionMessage(events,companion,message);budget.consume("attack");
+          if(hasMonsterTrait(companion,"じばくのかまえ")&&companion.selfDestructArmed===true){const out=applySelfDestructTurnProgress(companion);if(typeof out==="string")appendMonsterActionMessage(events,companion,out);}
           continue;
         }
-        if(target&&budget.can("attack")){const result=resolveCompanionMonsterAttack(companion,target);if(result.message)events.push(result.message);if(result.acted&&budget.actionsUsed===before)budget.consume("attack");continue;}
+        if(target&&budget.can("attack")){const result=resolveCompanionMonsterAttack(companion,target);if(result.message)appendMonsterActionMessage(events,companion,result.message);if(result.acted&&budget.actionsUsed===before)budget.consume("attack");continue;}
         break;
       }
       const beforePosition={x:companion.x,y:companion.y};
       const result=typeof companion.takeTurn==="function"
         ?companion.takeTurn(context):resolveCompanionMonsterAttack(companion);
-      if(typeof result==="string"&&result)events.push(result);
-      else if(Array.isArray(result))events.push(...result.filter(value=>typeof value==="string"&&value));
-      else if(result&&typeof result.message==="string"&&result.message)events.push(result.message);
+      if(typeof result==="string"&&result)appendMonsterActionMessage(events,companion,result);
+      else if(Array.isArray(result))for(const value of result)appendMonsterActionMessage(events,companion,value);
+      else if(result&&typeof result.message==="string"&&result.message)appendMonsterActionMessage(events,companion,result.message);
       if(budget.actionsUsed===before&&(companion.x!==beforePosition.x||companion.y!==beforePosition.y))budget.consume("move");
       if(budget.actionsUsed===before&&result&&typeof result==="object"&&result.acted===true)
         budget.consume(result.actionType||"other");
@@ -15914,10 +15945,10 @@ function runDungeonTests(){
     const source=prepareEnemyMonsterTurnPlan.toString();
     const applyMoveSource=source.slice(source.indexOf("const applyMoveIntent"),source.indexOf("const makeAttackIntent"));
     const ok=!source.includes("がサクラに向かって近づいてきた。") &&
-      applyMoveSource.includes('if(typeof message===\"string\" && message) movementEvents.push(message)') &&
+      applyMoveSource.includes("appendMonsterActionMessage(movementEvents,monster,message)") &&
       !applyMoveSource.includes('movementEvents.push(typeof message===\"string\" && message ? message :');
-    results.push({name:"TEST-457 通常の敵接近メッセージを削除し、明示的な特殊移動メッセージは維持するか",
-      pass:ok,detail:`automaticApproachLineRemoved=${!source.includes("がサクラに向かって近づいてきた。")}; explicitMessagePath=${applyMoveSource.includes("movementEvents.push(message)")}`});
+    results.push({name:"TEST-457 通常の敵接近メッセージを削除し、可視条件を通した明示的な移動メッセージは維持するか",
+      pass:ok,detail:`automaticApproachLineRemoved=${!source.includes("がサクラに向かって近づいてきた。")}; explicitMessagePath=${applyMoveSource.includes("appendMonsterActionMessage(movementEvents,monster,message)")}`});
   }
 
   // TEST-458: all physical enemy displacement paths pass actor coordinates to
@@ -19524,6 +19555,134 @@ function runDungeonTests(){
     const scaleMatches=!!layout&&Math.abs(scaleX-layout.scale)<0.001&&Math.abs(scaleY-layout.scale)<0.001;
     results.push({name:"TEST-683 拡大ミニマップは画面内に収まり、中央配置と1マス1:1を維持するか",pass:squareTiles&&fits&&centered&&scaleMatches,
       detail:`display=${rect.width.toFixed(1)}x${rect.height.toFixed(1)}; viewport=${wrap.clientWidth}x${wrap.clientHeight}; cell=${(MINIMAP_TILE_SIZE*scaleX).toFixed(2)}x${(MINIMAP_TILE_SIZE*scaleY).toFixed(2)}; fits=${fits}; centered=${centered}`});
+  }
+  // TEST-684: whimsy and the flee trait never create routine narration, while unrelated fear-state narration remains available.
+  {
+    const messages=[];const actor={name:"テストモンスター",x:10,y:10,hp:10,hostile:true,traits:["きまぐれ"]};
+    const whimsyMove=appendMonsterActionMessage(messages,actor,"テストモンスターは気まぐれに移動した。");
+    const whimsyWait=appendMonsterActionMessage(messages,actor,"テストモンスターは気まぐれに様子を見ている。");
+    const flee=appendMonsterActionMessage(messages,{...actor,traits:["ひっしでにげる"]},"テストモンスターは必死で逃げ出した！");
+    const fear=appendMonsterActionMessage(messages,actor,"テストモンスターはおびえて逃げ出した！");
+    const ok=!whimsyMove&&!whimsyWait&&!flee&&fear&&messages.length===1&&messages[0].includes("おびえて逃げ出した");
+    results.push({name:"TEST-684 きまぐれ・必死で逃げるのメッセージを常に抑止し、恐怖状態の別メッセージは維持するか",pass:ok,detail:`whimsyMove=${whimsyMove}; whimsyWait=${whimsyWait}; fleeTrait=${flee}; fearStatus=${fear}; stored=${messages.length}`});
+  }
+  // TEST-685: routine idle actions narrate only inside the standard 7x7 sprite view.
+  {
+    const savedPlayer=state.player,savedDungeon=state.dungeonId,savedRooms=state.rooms,savedCompanions=state.companions,savedEffects=state.playerEffects;
+    let visible=false,hidden=false;
+    try{
+      state.player={x:10,y:10};state.dungeonId=DEFAULT_DUNGEON_ID;state.rooms=[];state.companions=[];state.playerEffects={};
+      const actor={name:"あらいぐま",x:13,y:13,hp:10,hostile:true,traits:["かおをあらう"]};
+      const inside=[],outside=[];
+      visible=appendMonsterActionMessage(inside,actor,"あらいぐまはかおをあらっている.");
+      hidden=appendMonsterActionMessage(outside,{...actor,x:14,y:10},"あらいぐまはかおをあらっている.");
+      visible=visible&&inside.length===1;hidden=!hidden&&outside.length===0;
+    }finally{state.player=savedPlayer;state.dungeonId=savedDungeon;state.rooms=savedRooms;state.companions=savedCompanions;state.playerEffects=savedEffects;}
+    results.push({name:"TEST-685 顔洗いなどの無駄行動は通常ダンジョンの7×7視界内のみ表示するか",pass:visible&&hidden,detail:`insideShown=${visible}; outsideHidden=${hidden}`});
+  }
+  // TEST-686: dark-corridor room visibility is based on the actual visual rule, not ordinary 7x7 coordinates alone.
+  {
+    const savedPlayer=state.player,savedDungeon=state.dungeonId,savedRooms=state.rooms,savedCompanions=state.companions,savedEffects=state.playerEffects;
+    let sameRoom=false,otherRoomHidden=false;
+    try{
+      state.player={x:10,y:10};state.dungeonId=MISTY_VALLEY_DUNGEON_ID;state.rooms=[{x:8,y:8,w:5,h:5}];state.companions=[];state.playerEffects={};
+      const inside=[],outside=[];
+      sameRoom=appendMonsterActionMessage(inside,{x:12,y:12,hp:10,hostile:true},"モンスターはおえかきを始めた。")&&inside.length===1;
+      otherRoomHidden=!appendMonsterActionMessage(outside,{x:15,y:10,hp:10,hostile:true},"モンスターはおえかきを始めた。")&&outside.length===0;
+    }finally{state.player=savedPlayer;state.dungeonId=savedDungeon;state.rooms=savedRooms;state.companions=savedCompanions;state.playerEffects=savedEffects;}
+    results.push({name:"TEST-686 濃霧の渓谷の部屋では同じ部屋の無駄行動だけを表示するか",pass:sameRoom&&otherRoomHidden,detail:`sameRoomShown=${sameRoom}; otherRoomHidden=${otherRoomHidden}`});
+  }
+  // TEST-687: dark-corridor radius is circular and limited to two tiles for idle-action narration.
+  {
+    const savedPlayer=state.player,savedDungeon=state.dungeonId,savedRooms=state.rooms,savedCompanions=state.companions,savedEffects=state.playerEffects;
+    let nearShown=false,farHidden=false;
+    try{
+      state.player={x:20,y:20};state.dungeonId=MISTY_VALLEY_DUNGEON_ID;state.rooms=[];state.companions=[];state.playerEffects={};
+      const near=[],far=[];
+      nearShown=appendMonsterActionMessage(near,{x:22,y:20,hp:10,hostile:true},"モンスターはおえかきを始めた。")&&near.length===1;
+      farHidden=!appendMonsterActionMessage(far,{x:23,y:20,hp:10,hostile:true},"モンスターはおえかきを始めた。")&&far.length===0;
+    }finally{state.player=savedPlayer;state.dungeonId=savedDungeon;state.rooms=savedRooms;state.companions=savedCompanions;state.playerEffects=savedEffects;}
+    results.push({name:"TEST-687 濃霧の渓谷の通路では半径2マスの実視界内だけ無駄行動を表示するか",pass:nearShown&&farHidden,detail:`radius2Shown=${nearShown}; beyondRadiusHidden=${farHidden}`});
+  }
+  // TEST-688: invisibility and companion rendering differences are respected by narration visibility.
+  {
+    const savedPlayer=state.player,savedDungeon=state.dungeonId,savedRooms=state.rooms,savedCompanions=state.companions,savedEffects=state.playerEffects,savedDebug=DEBUG_MODE;
+    let transparentHidden=false,companionVisible=false;
+    try{
+      DEBUG_MODE=false;state.player={x:10,y:10};state.dungeonId=DEFAULT_DUNGEON_ID;state.rooms=[];state.playerEffects={};
+      const invisible={x:11,y:10,hp:10,hostile:true,traits:["とうめい"]};state.companions=[];
+      transparentHidden=!isMonsterVisibleInCurrentPlayerView(invisible);
+      const ally={x:11,y:10,hp:10,hostile:false,faction:"companion",traits:["とうめい"]};state.companions=[ally];
+      companionVisible=isMonsterVisibleInCurrentPlayerView(ally);
+    }finally{DEBUG_MODE=savedDebug;state.player=savedPlayer;state.dungeonId=savedDungeon;state.rooms=savedRooms;state.companions=savedCompanions;state.playerEffects=savedEffects;}
+    results.push({name:"TEST-688 無駄行動の表示判定は透明な敵と描画上の仲間の視認仕様を反映するか",pass:transparentHidden&&companionVisible,detail:`transparentEnemyHidden=${transparentHidden}; companionSpriteVisible=${companionVisible}`});
+  }
+  // TEST-689: ink blindness hides actors and suppresses their routine narration without changing actor state.
+  {
+    const savedPlayer=state.player,savedDungeon=state.dungeonId,savedRooms=state.rooms,savedCompanions=state.companions,savedEffects=state.playerEffects;
+    let hidden=false,actorUnchanged=false;
+    try{
+      state.player={x:10,y:10};state.dungeonId=DEFAULT_DUNGEON_ID;state.rooms=[];state.companions=[];state.playerEffects={ink:{turns:3}};
+      const actor={x:11,y:10,hp:10,hostile:true,traits:["おえかき"]},before={...actor},messages=[];
+      hidden=!appendMonsterActionMessage(messages,actor,"モンスターはおえかきを始めた。")&&messages.length===0;
+      actorUnchanged=actor.x===before.x&&actor.y===before.y&&actor.hp===before.hp&&actor.traits===before.traits;
+    }finally{state.player=savedPlayer;state.dungeonId=savedDungeon;state.rooms=savedRooms;state.companions=savedCompanions;state.playerEffects=savedEffects;}
+    results.push({name:"TEST-689 サクラが目つぶし状態のとき無駄行動テキストを出さず、モンスター状態を変えないか",pass:hidden&&actorUnchanged,detail:`messageHidden=${hidden}; actorUnchanged=${actorUnchanged}`});
+  }
+  // TEST-690: verify the real hostile / companion turn processors gate face-wash and artwork messages by rendered visibility.
+  {
+    const saved={player:state.player,dungeonId:state.dungeonId,rooms:state.rooms,tiles:state.tiles,
+      monsters:state.monsters,companions:state.companions,turnCount:state.turnCount,
+      companionActionBudgetTurn,companionActionBudgets,floorItems:state.floorItems};
+    const oldRandom=Math.random;let enemyFace=false,enemyFaceHidden=false,enemyArt=false,enemyArtHidden=false,allyFace=false,allyFaceHidden=false;
+    try{
+      state.player={x:10,y:10,dir:"down"};state.dungeonId=DEFAULT_DUNGEON_ID;state.rooms=[];
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));state.turnCount=123;
+      state.floorItems=[];state.companions=[];Math.random=()=>0;
+      const face=createMonsterInstance("dq-012",11,10,{traits:[]});state.monsters=[face];
+      enemyFace=prepareEnemyMonsterTurnPlan().movementEvents.some(message=>message.includes("かおをあらっている"));
+      face.x=14;enemyFaceHidden=!prepareEnemyMonsterTurnPlan().movementEvents.some(message=>message.includes("かおをあらっている"));
+      const art=createMonsterInstance("dq-135",11,10,{traits:[]});state.monsters=[art];
+      enemyArt=prepareEnemyMonsterTurnPlan().movementEvents.some(message=>message.includes("おえかき"));
+      art.x=14;enemyArtHidden=!prepareEnemyMonsterTurnPlan().movementEvents.some(message=>message.includes("おえかき"));
+      const ally=createMonsterInstance("dq-012",11,10,{traits:[]});ally.hostile=false;ally.faction="companion";
+      state.monsters=[];state.companions=[ally];companionActionBudgetTurn=-1;companionActionBudgets=new WeakMap();
+      allyFace=processCompanionMonsterTurnPhase(ally).some(message=>message.includes("かおをあらっている"));
+      ally.x=14;companionActionBudgetTurn=-1;companionActionBudgets=new WeakMap();
+      allyFaceHidden=!processCompanionMonsterTurnPhase(ally).some(message=>message.includes("かおをあらっている"));
+    }catch(_error){enemyFace=enemyFaceHidden=enemyArt=enemyArtHidden=allyFace=allyFaceHidden=false;}
+    finally{
+      Math.random=oldRandom;state.player=saved.player;state.dungeonId=saved.dungeonId;state.rooms=saved.rooms;state.tiles=saved.tiles;
+      state.monsters=saved.monsters;state.companions=saved.companions;state.turnCount=saved.turnCount;state.floorItems=saved.floorItems;
+      companionActionBudgetTurn=saved.companionActionBudgetTurn;companionActionBudgets=saved.companionActionBudgets;
+    }
+    const ok=enemyFace&&enemyFaceHidden&&enemyArt&&enemyArtHidden&&allyFace&&allyFaceHidden;
+    results.push({name:"TEST-690 実際の敵・仲間ターン処理でも顔洗い・おえかきは実視界内だけで表示するか",pass:ok,
+      detail:`enemyFace=${enemyFace}/${enemyFaceHidden}; enemyArt=${enemyArt}/${enemyArtHidden}; companionFace=${allyFace}/${allyFaceHidden}`});
+  }
+  // TEST-691: silent narration does not cancel actual whimsy / flee movement.
+  {
+    const saved={player:state.player,dungeonId:state.dungeonId,rooms:state.rooms,tiles:state.tiles,monsters:state.monsters,
+      companions:state.companions,turnCount:state.turnCount,floorItems:state.floorItems};
+    const oldRandom=Math.random;let whimsyMoved=false,whimsySilent=false,fleeMoved=false,fleeSilent=false;
+    try{
+      state.player={x:20,y:20,dir:"down"};state.dungeonId=DEFAULT_DUNGEON_ID;state.rooms=[];
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));state.turnCount=124;
+      state.floorItems=[];state.companions=[];Math.random=()=>0;
+      const whimsy=createMonsterInstance("slime",10,10,{traits:["きまぐれ"]});state.monsters=[whimsy];
+      const beforeWhimsy={x:whimsy.x,y:whimsy.y};const whimsyPlan=prepareEnemyMonsterTurnPlan();
+      whimsyMoved=whimsy.x!==beforeWhimsy.x||whimsy.y!==beforeWhimsy.y;
+      whimsySilent=!whimsyPlan.movementEvents.some(message=>message.includes("気まぐれ"));
+      const fleeing=createMonsterInstance("dq-084",10,10,{traits:[]});state.player={x:11,y:10,dir:"down"};state.monsters=[fleeing];
+      const beforeFlee={x:fleeing.x,y:fleeing.y};const fleePlan=prepareEnemyMonsterTurnPlan();
+      fleeMoved=fleeing.x!==beforeFlee.x||fleeing.y!==beforeFlee.y;
+      fleeSilent=!fleePlan.movementEvents.some(message=>/必死.*逃げ/.test(message));
+    }catch(_error){whimsyMoved=whimsySilent=fleeMoved=fleeSilent=false;}
+    finally{Math.random=oldRandom;state.player=saved.player;state.dungeonId=saved.dungeonId;state.rooms=saved.rooms;state.tiles=saved.tiles;
+      state.monsters=saved.monsters;state.companions=saved.companions;state.turnCount=saved.turnCount;state.floorItems=saved.floorItems;}
+    const ok=whimsyMoved&&whimsySilent&&fleeMoved&&fleeSilent;
+    results.push({name:"TEST-691 きまぐれ・必死で逃げるの実際の移動処理は維持し、対応テキストだけを非表示にするか",pass:ok,
+      detail:`whimsyMoved=${whimsyMoved}; whimsySilent=${whimsySilent}; fleeMoved=${fleeMoved}; fleeSilent=${fleeSilent}`});
   }
   return results;
 }
@@ -36596,10 +36755,11 @@ updateProjectileUseButton();
 // The initial inventory is now reconciled against any current-run data after all wrappers exist.
 v129ReconcileInventoryGearIds();updateProjectileUseButton();
 
-/* End v0.129.0 integration; v0.130.0 adds responsive enlarged minimap sizing. */
+/* End v0.129.0 integration; v0.130.0 adds responsive enlarged minimap sizing.
+   v0.131.0 refines monster routine-action message visibility only. */
 
 
-window.__v129TestAPI={state,runDungeonTests,runDungeonTestsSafely,startDungeonFromVillage,
+window.__v129TestAPI={state,runDungeonTests,runDungeonTestsSafely,isMonsterVisibleInCurrentPlayerView,appendMonsterActionMessage,startDungeonFromVillage,
   v129CreateGearInstance,v129GetGearInstance,v129ReconcileInventoryGearIds,v129GetInventoryGearId,v129GearName,v129StoredGearName,v129InventoryGearName,
   getActorMotionProfile,renderMinimap,v129RevealVisibleTilesBase,v129IdentifyAllOwnedGear,
   createSaveSnapshot,normalizeSaveData,applySavedGame,createFloorItemRecord,tryPickupFloorItemsAtPlayerPosition,dropInventoryItemToFloor,

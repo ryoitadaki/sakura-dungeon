@@ -1,5 +1,5 @@
 {
-  "version": "v0.130.0",
+  "version": "v0.131.0",
   "asset_base_path": "assets/audio/",
   "assets": [
     {
@@ -74,12 +74,12 @@
     }
   ],
   "total_audio_bytes": 16948677,
-  "html_bytes": 2474113,
-  "html_sha256": "5cad63f80aa4e3ccf3ce3ec8f4b1d6f7e569c1bdf7ab208f86439da6670ce6f0",
+  "html_bytes": 2616932,
+  "html_sha256": "c01e264293e500a57fa6f98ae7e48e5ae92a713e2dad62ab652bc1dda43ee3d1",
   "save_format_version": 1,
   "portable_backup_format_version": 2,
   "backup_usage_ledger_version": 1,
-  "feature": "Repeatable official village backups; one-time dungeon interruption backups with same-browser usage ledger; stair checkpoints transition to the next floor before export. All previous game systems retained; external BGM assets byte-identical to v0.125.0.",
+  "feature": "v0.131.0: suppress whimsy/flee narration and gate idle-action narration by actual player-visible monster sprites; all prior game systems retained; external BGM assets unchanged.",
   "v125_regression_comparison": {
     "baseline": {
       "total": 668,
@@ -104,5 +104,34 @@
     "stairs_save_download": true,
     "restore_confirmation": true,
     "runtime_errors": 0
+  },
+  "v131_message_visibility_tests": {
+    "total": 8,
+    "passed": 8,
+    "failed": 0,
+    "test_ids": [
+      "TEST-684",
+      "TEST-685",
+      "TEST-686",
+      "TEST-687",
+      "TEST-688",
+      "TEST-689",
+      "TEST-690",
+      "TEST-691"
+    ]
+  },
+  "v130_regression_comparison": {
+    "baseline": {
+      "total": 683,
+      "passed": 656,
+      "non_passing": 27
+    },
+    "v131": {
+      "total": 691,
+      "passed": 664,
+      "non_passing": 27
+    },
+    "same_preexisting_non_passing_checks": true,
+    "new_regressions": 0
   }
 }
