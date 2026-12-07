@@ -1,12 +1,26 @@
 {
-  "version": "v0.131.0",
+  "version": "v0.133.0",
   "asset_base_path": "assets/audio/",
   "assets": [
+    {
+      "file": "melamela-volcano.mp3",
+      "bytes": 3198684,
+      "sha256": "219751de243fdbb0efec5b3a071f70525752127df832e17de3034dd416ef1cf0",
+      "duration_seconds": 133.250612,
+      "format": "mp3"
+    },
+    {
+      "file": "melamela-volcano.ogg",
+      "bytes": 2885691,
+      "sha256": "b40c9450db1bda5a656d4239d3fec5b028509e0206bb006d1a9a1c7c79b82e35",
+      "duration_seconds": 133.213333,
+      "format": "ogg"
+    },
     {
       "file": "misty-valley.mp3",
       "bytes": 3841923,
       "sha256": "544a4b5cb5d795fc677663f599397bb9598e037d3ed5fb21e0992588174bcc5c",
-      "duration_seconds": 120.033,
+      "duration_seconds": 120.032653,
       "format": "mp3"
     },
     {
@@ -20,7 +34,7 @@
       "file": "mysterious-dungeon.mp3",
       "bytes": 960722,
       "sha256": "ec4c742fd7ebb74c6f57592a6ffd2c99699edda0a5699a19936f9dcbf31619c3",
-      "duration_seconds": 120.059,
+      "duration_seconds": 120.058776,
       "format": "mp3"
     },
     {
@@ -34,7 +48,7 @@
       "file": "novis-forest.mp3",
       "bytes": 960722,
       "sha256": "96992a0e892f10faeac03c837b53bc5489530ac91dec1063b5b882bc189b00f2",
-      "duration_seconds": 120.059,
+      "duration_seconds": 120.058776,
       "format": "mp3"
     },
     {
@@ -48,7 +62,7 @@
       "file": "sakura-theme.mp3",
       "bytes": 1919267,
       "sha256": "3a5687be6f8538a996a57fe80663b4fc9ab95b3fe775804bbc23ce7ff4b75e1a",
-      "duration_seconds": 119.928,
+      "duration_seconds": 119.928163,
       "format": "mp3"
     },
     {
@@ -62,7 +76,7 @@
       "file": "underwater-sewer.mp3",
       "bytes": 1920983,
       "sha256": "cfd443d4bcf03fc3e3735288e7454af64a80eeac4c1e7f76f3dc0de005e17f2d",
-      "duration_seconds": 120.033,
+      "duration_seconds": 120.032653,
       "format": "mp3"
     },
     {
@@ -73,13 +87,13 @@
       "format": "ogg"
     }
   ],
-  "total_audio_bytes": 16948677,
-  "html_bytes": 2616932,
-  "html_sha256": "c01e264293e500a57fa6f98ae7e48e5ae92a713e2dad62ab652bc1dda43ee3d1",
+  "total_audio_bytes": 23033052,
+  "html_bytes": 2650771,
+  "html_sha256": "e545d57522eac38e0bf7c9bdec271f0bc0181684480ca1d72130e3bbae7f6b07",
   "save_format_version": 1,
   "portable_backup_format_version": 2,
   "backup_usage_ledger_version": 1,
-  "feature": "v0.131.0: suppress whimsy/flee narration and gate idle-action narration by actual player-visible monster sprites; all prior game systems retained; external BGM assets unchanged.",
+  "feature": "v0.133.0: mobile-readable BGM theater layout; add 133.213-second Melamela volcano dungeon soundtrack, boldly arranging Sakura theme motif with D major -> E-flat major -> D major modulation; preserve prior systems and all original external audio masters.",
   "v125_regression_comparison": {
     "baseline": {
       "total": 668,
@@ -133,5 +147,145 @@
     },
     "same_preexisting_non_passing_checks": true,
     "new_regressions": 0
+  },
+  "bgm_theater": {
+    "unlocked_from_game_start": true,
+    "track_count": 8,
+    "categories": [
+      "テーマ",
+      "ダンジョン",
+      "ショップ・イベント"
+    ],
+    "tracks": [
+      {
+        "id": "sakura-theme",
+        "title": "サクラのテーマ",
+        "category": "テーマ",
+        "source": "assets/audio/sakura-theme.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 119.88
+      },
+      {
+        "id": "novis-forest",
+        "title": "ノビスの森",
+        "category": "ダンジョン",
+        "source": "assets/audio/novis-forest.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 120.0
+      },
+      {
+        "id": "mysterious-cave",
+        "title": "不気味な洞窟",
+        "category": "ダンジョン",
+        "source": "assets/audio/mysterious-dungeon.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 120.0
+      },
+      {
+        "id": "underwater-sewer",
+        "title": "ウルオッター地下水道",
+        "category": "ダンジョン",
+        "source": "assets/audio/underwater-sewer.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 120.0
+      },
+      {
+        "id": "misty-valley",
+        "title": "濃霧の渓谷",
+        "category": "ダンジョン",
+        "source": "assets/audio/misty-valley.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 120.0
+      },
+      {
+        "id": "melamela-volcano",
+        "title": "メラメラ活火山",
+        "category": "ダンジョン",
+        "source": "assets/audio/melamela-volcano.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 133.213,
+        "base_gain": 0.25,
+        "future_dungeon_id": "melamela-volcano",
+        "composition": {
+          "tempo_bpm": 144,
+          "meter": "4/4",
+          "form_bars": 80,
+          "key_path": "D major -> E-flat major -> D major",
+          "motif": "F#-A-D-C#-E-F#-A-B; A-G-F#-E-D",
+          "loop": "A7 dominant turnaround to D major with 120ms cyclic crossfade"
+        }
+      },
+      {
+        "id": "gargoyle-shop",
+        "title": "ガーゴイルショップ",
+        "category": "ショップ・イベント",
+        "source": "v110BuildSpecialThemeBuffer(context, \"shop\")",
+        "type": "procedural-web-audio",
+        "duration_seconds": 120.0
+      },
+      {
+        "id": "thief",
+        "title": "泥棒状態",
+        "category": "ショップ・イベント",
+        "source": "v110BuildSpecialThemeBuffer(context, \"thief\")",
+        "type": "procedural-web-audio",
+        "duration_seconds": 120.0
+      }
+    ],
+    "controls": [
+      "play-pause",
+      "previous-next",
+      "repeat-one",
+      "repeat-all",
+      "repeat-off",
+      "dedicated-volume",
+      "seek",
+      "elapsed-total-time",
+      "current-track-title"
+    ],
+    "close_behavior": "Stops theater playback and restores the village Sakura theme.",
+    "future_track_registration": "Register external tracks as kind:\"external\" in BGM_THEATER_TRACKS with a stable id/title/category/oggUrl/mp3Url/baseGain/durationSeconds; a future dungeon definition can use the same stable music id without implementing a dungeon now."
+  },
+  "bgm_theater_tests": {
+    "track_count": 8,
+    "external_track_count": 6,
+    "procedural_track_count": 2,
+    "new_external_track": "melamela-volcano",
+    "new_track_ogg_playback": true,
+    "new_track_mp3_fallback": true,
+    "new_track_duration_seconds": 133.213,
+    "new_track_loop_start_seconds": 0.12,
+    "mobile_viewports_css_px": [
+      [
+        390,
+        844
+      ],
+      [
+        360,
+        640
+      ],
+      [
+        320,
+        640
+      ],
+      [
+        844,
+        390
+      ]
+    ],
+    "mobile_horizontal_overflow": false,
+    "track_titles_overflow": false,
+    "repeat_cycle": [
+      "one",
+      "all",
+      "off"
+    ],
+    "seek_test_seconds": 39.985,
+    "dedicated_volume_test_gain": 0.15,
+    "generated_shop_track_started": true,
+    "generated_thief_track_started": true,
+    "close_stop_and_restore_village_theme": true,
+    "runtime_page_errors": 0,
+    "runtime_console_errors": 0
   }
 }
