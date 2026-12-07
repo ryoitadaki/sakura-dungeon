@@ -1,5 +1,5 @@
 {
-  "version": "v0.133.0",
+  "version": "v0.134.0",
   "asset_base_path": "assets/audio/",
   "assets": [
     {
@@ -7,6 +7,20 @@
       "bytes": 3198684,
       "sha256": "219751de243fdbb0efec5b3a071f70525752127df832e17de3034dd416ef1cf0",
       "duration_seconds": 133.250612,
+      "format": "mp3"
+    },
+    {
+      "file": "monster-house.ogg",
+      "bytes": 2877542,
+      "sha256": "51888b4af91d73ce1bf7d972dfc284556ebeaf79a63d2924d5ed66104fa3c78b",
+      "duration_seconds": 145.454535,
+      "format": "ogg"
+    },
+    {
+      "file": "monster-house.mp3",
+      "bytes": 2910607,
+      "sha256": "18c1fcb8f995bd96eb4d984b22a9b0dce4d2ce5e48a737589a6f6c486ee87e82",
+      "duration_seconds": 145.502041,
       "format": "mp3"
     },
     {
@@ -87,13 +101,13 @@
       "format": "ogg"
     }
   ],
-  "total_audio_bytes": 23033052,
-  "html_bytes": 2650771,
-  "html_sha256": "e545d57522eac38e0bf7c9bdec271f0bc0181684480ca1d72130e3bbae7f6b07",
+  "total_audio_bytes": 28821201,
+  "html_bytes": 2659461,
+  "html_sha256": "ee39dde05bffce9c5ec6387848bda2587dc7bcb7c98f0fccb289098e96d681a9",
   "save_format_version": 1,
   "portable_backup_format_version": 2,
   "backup_usage_ledger_version": 1,
-  "feature": "v0.133.0: mobile-readable BGM theater layout; add 133.213-second Melamela volcano dungeon soundtrack, boldly arranging Sakura theme motif with D major -> E-flat major -> D major modulation; preserve prior systems and all original external audio masters.",
+  "feature": "v0.134.0: add fully original 145.4545-second Monster House event soundtrack, event-room music switching bridge, and BGM theater entry; preserve prior game systems, save formats, and original audio.",
   "v125_regression_comparison": {
     "baseline": {
       "total": 668,
@@ -150,7 +164,7 @@
   },
   "bgm_theater": {
     "unlocked_from_game_start": true,
-    "track_count": 8,
+    "track_count": 9,
     "categories": [
       "テーマ",
       "ダンジョン",
@@ -230,6 +244,23 @@
         "source": "v110BuildSpecialThemeBuffer(context, \"thief\")",
         "type": "procedural-web-audio",
         "duration_seconds": 120.0
+      },
+      {
+        "id": "monster-house",
+        "title": "モンスターハウス",
+        "category": "ショップ・イベント",
+        "source": "assets/audio/monster-house.ogg (MP3 fallback)",
+        "type": "external",
+        "duration_seconds": 145.4545,
+        "base_gain": 0.25,
+        "composition": {
+          "tempo_bpm": 132,
+          "meter": "4/4",
+          "form_bars": 80,
+          "key_center": "A minor / A Phrygian chromatic color",
+          "originality": "Fully original; no Sakura-theme motif or arrangement",
+          "loop": "E7 dominant turnaround to A minor with existing 120ms Web Audio crossfade"
+        }
       }
     ],
     "controls": [
@@ -244,17 +275,15 @@
       "current-track-title"
     ],
     "close_behavior": "Stops theater playback and restores the village Sakura theme.",
-    "future_track_registration": "Register external tracks as kind:\"external\" in BGM_THEATER_TRACKS with a stable id/title/category/oggUrl/mp3Url/baseGain/durationSeconds; a future dungeon definition can use the same stable music id without implementing a dungeon now."
+    "future_track_registration": "Register external tracks as kind:\"external\" in BGM_THEATER_TRACKS with a stable id/title/category/oggUrl/mp3Url/baseGain/durationSeconds; a future dungeon definition can use the same stable music id without implementing a dungeon now.",
+    "external_track_count": 7,
+    "new_external_track": "monster-house"
   },
   "bgm_theater_tests": {
-    "track_count": 8,
-    "external_track_count": 6,
+    "track_count": 9,
+    "external_track_count": 7,
     "procedural_track_count": 2,
-    "new_external_track": "melamela-volcano",
-    "new_track_ogg_playback": true,
-    "new_track_mp3_fallback": true,
-    "new_track_duration_seconds": 133.213,
-    "new_track_loop_start_seconds": 0.12,
+    "new_external_track": "monster-house",
     "mobile_viewports_css_px": [
       [
         390,
@@ -286,6 +315,53 @@
     "generated_thief_track_started": true,
     "close_stop_and_restore_village_theme": true,
     "runtime_page_errors": 0,
-    "runtime_console_errors": 0
+    "runtime_console_errors": 0,
+    "new_track_ogg_decode_pass": true,
+    "new_track_mp3_decode_pass": true,
+    "new_track_game_browser_playback": "NOT VERIFIED: Chromium navigation blocked by ERR_BLOCKED_BY_ADMINISTRATOR",
+    "event_room_switch_browser_test": "NOT RUN",
+    "inherited_ui_checks_source_version": "v0.133.0 baseline; v0.134-specific in-game browser checks not run"
+  },
+  "v134_monster_house": {
+    "duration_seconds": 145.454545,
+    "tempo_bpm": 132,
+    "meter": "4/4",
+    "bars": 80,
+    "original_music": true,
+    "sakura_theme_arrangement": false,
+    "ogg": {
+      "duration_seconds": 145.454535,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "integrated_loudness_lufs": -13.78,
+      "true_peak_dbfs": -0.83
+    },
+    "mp3": {
+      "duration_seconds": 145.502041,
+      "format": "mp3",
+      "bitrate": 160000,
+      "sample_rate": 44100,
+      "channels": 2,
+      "integrated_loudness_lufs": -14.29,
+      "true_peak_dbfs": -1.43
+    },
+    "output_gain": 0.25,
+    "category": "ショップ・イベント",
+    "event_detection": "On room entry, checks for living monsters with spawnSource=\"monster-house\" in that room; leaving the room restores the dungeon/shop/thief music.",
+    "room_generation_added": false,
+    "note": "v0.133.0 had the MONSTER_HOUSE spawn-source API but no monster-house room generation. This release adds only the music and its bridge to rooms populated with that existing spawn source."
+  },
+  "source_txt_bytes": 2659461,
+  "source_txt_sha256": "ee39dde05bffce9c5ec6387848bda2587dc7bcb7c98f0fccb289098e96d681a9",
+  "verification_status": {
+    "javascript_syntax": "PASS (Node.js --check)",
+    "room_detection_unit_tests": "4/4 PASS",
+    "existing_audio_sha256": "12/12 unchanged from v0.133.0 package",
+    "generated_audio_decode": "OGG and MP3 both decoded fully with FFmpeg",
+    "manifest_consistency": "HTML byte count and SHA-256 match",
+    "browser_validation": "NOT RUN: Chromium navigation blocked by environment policy (ERR_BLOCKED_BY_ADMINISTRATOR)",
+    "save_format": "SAVE_FORMAT_VERSION=1 unchanged",
+    "portable_backup_format": "PORTABLE_BACKUP_FORMAT_VERSION=2 unchanged"
   }
 }

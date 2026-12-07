@@ -1069,7 +1069,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="title-screen">
   <h1>少女サクラと不思議のダンジョン</h1>
-  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.133.0</p>
+  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.134.0</p>
   <button type="button" id="title-bgm-btn" aria-pressed="false">♪ サクラのテーマを再生</button>
   <p id="save-status" class="save-status" role="status" aria-live="polite">セーブデータを確認しています。</p>
   <button type="button" id="start-btn">▶ 村へ進む</button>
@@ -1192,7 +1192,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.133.0";
+const VERSION = "v0.134.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -29342,6 +29342,11 @@ function movePlayer(dx,dy){
   const previousPlayerPosition={x:state.player.x,y:state.player.y};
   state.player.x=nx;
   state.player.y=ny;
+  /* v0.134.0: a room containing MONSTER_HOUSE-source enemies switches to
+     the dedicated event cue on entry; leaving it restores the current floor BGM. */
+  if(typeof v134SyncMonsterHouseEventMusic==="function"){
+    v134SyncMonsterHouseEventMusic(previousPlayerPosition,{x:nx,y:ny},true);
+  }
   if(blockingCompanion){
     blockingCompanion.x=previousPlayerPosition.x;blockingCompanion.y=previousPlayerPosition.y;
     blockingCompanion.dir=vectorToDir(-dx,-dy);
@@ -36848,6 +36853,7 @@ const BGM_THEATER_TRACKS=Object.freeze([
   {id:"underwater-sewer",title:"ウルオッター地下水道",category:"ダンジョン",kind:"dungeon",musicId:UNDERWATER_SEWER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[UNDERWATER_SEWER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[UNDERWATER_SEWER_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
   {id:"misty-valley",title:"濃霧の渓谷",category:"ダンジョン",kind:"dungeon",musicId:MISTY_VALLEY_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID],baseGain:0.42,durationSeconds:120},
   {id:"melamela-volcano",title:"メラメラ活火山",category:"ダンジョン",kind:"external",futureDungeonId:"melamela-volcano",oggUrl:"assets/audio/melamela-volcano.ogg",mp3Url:"assets/audio/melamela-volcano.mp3",baseGain:0.25,durationSeconds:133.213},
+  {id:"monster-house",title:"モンスターハウス",category:"ショップ・イベント",kind:"external",oggUrl:"assets/audio/monster-house.ogg",mp3Url:"assets/audio/monster-house.mp3",baseGain:0.25,durationSeconds:145.455},
   {id:"gargoyle-shop",title:"ガーゴイルショップ",category:"ショップ・イベント",kind:"generated",specialMode:"shop",baseGain:0.25,durationSeconds:120},
   {id:"thief",title:"泥棒状態",category:"ショップ・イベント",kind:"generated",specialMode:"thief",baseGain:0.25,durationSeconds:120}
 ]);
@@ -37184,6 +37190,170 @@ for(const buttonId of ["village-save-open-btn","village-warehouse-open-btn","vil
 /* The village close button registered its legacy listener before this extension
    replaced closeVillagePanels. Close the theater in capture phase so that the
    already-registered legacy handler cannot leave its panel or audio running. */
+
+/* ---------------------------------------------------------------------
+   v0.134.0 — MONSTER HOUSE EVENT MUSIC
+   The event cue is a wholly original 145.455-second soundtrack.  The v133
+   game has the special spawn-source enum / insertion API for monster-house
+   enemies, but no actual monster-house room generator yet.  This bridge
+   detects such enemies in the player's current room, so the cue becomes
+   active automatically when that room-generation feature uses the existing
+   MONSTER_HOUSE spawn source.  No room generation or spawn rule is invented.
+--------------------------------------------------------------------- */
+const V134_MONSTER_HOUSE_MUSIC_ID="monster-house";
+const V134_MONSTER_HOUSE_OGG_URL="assets/audio/monster-house.ogg";
+const V134_MONSTER_HOUSE_MP3_URL="assets/audio/monster-house.mp3";
+const V134_MONSTER_HOUSE_OUTPUT_GAIN=0.25;
+const V134_MONSTER_HOUSE_DURATION_SECONDS=145.454545;
+const v134LegacyStartDungeonTheme=startDungeonTheme;
+const v134LegacyStopDungeonTheme=stopDungeonTheme;
+let v134MonsterHouseActiveRoom=null;
+let v134MonsterHouseSource=null;
+let v134MonsterHouseGain=null;
+let v134MonsterHouseNativeAudio=null;
+let v134MonsterHouseContext=null;
+let v134MonsterHouseRequestToken=0;
+
+function v134GetMonsterHouseRoomAtPosition(x,y,monsters=state.monsters){
+  const room=getRoomAtPosition(x,y);
+  if(!room||!Array.isArray(monsters))return null;
+  const hasLivingHouseMonster=monsters.some(monster=>monster&&monster.hp>0&&monster.hostile!==false&&
+    monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&getRoomAtPosition(monster.x,monster.y)===room);
+  return hasLivingHouseMonster?room:null;
+}
+function v134StopMonsterHouseEventAudio(){
+  ++v134MonsterHouseRequestToken;
+  const nativeAudio=v134MonsterHouseNativeAudio;v134MonsterHouseNativeAudio=null;
+  if(nativeAudio){try{nativeAudio.pause();nativeAudio.currentTime=0;}catch(_error){}}
+  const source=v134MonsterHouseSource,gain=v134MonsterHouseGain,context=v134MonsterHouseContext;
+  v134MonsterHouseSource=null;v134MonsterHouseGain=null;v134MonsterHouseContext=null;
+  if(source){
+    try{
+      if(context&&context.state!=="closed"&&gain){
+        gain.gain.cancelScheduledValues(context.currentTime);
+        gain.gain.setTargetAtTime(0,context.currentTime,.045);
+        source.stop(context.currentTime+.20);
+      }else source.stop();
+    }catch(_error){try{source.stop();}catch(_ignored){}}
+  }
+  return !!source||!!nativeAudio;
+}
+function v134StartMonsterHouseEventMusic(fromUserGesture=false){
+  if(!gameStarted||state.scene!=="dungeon")return false;
+  if(bgmTheaterState?.open)return false;
+  if(v134MonsterHouseSource&&v134MonsterHouseContext&&v134MonsterHouseContext.state==="running")return true;
+  if(isNativeMusicPlaying(v134MonsterHouseNativeAudio))return true;
+  const track=BGM_THEATER_TRACKS.find(item=>item.id===V134_MONSTER_HOUSE_MUSIC_ID);
+  if(!track)return false;
+  v134StopMonsterHouseEventAudio();
+  const token=++v134MonsterHouseRequestToken;
+  /* Stop the floor / shop / thief music without routing through this wrapper. */
+  v134LegacyStopDungeonTheme();
+  let context=null;
+  try{context=getOrCreateGameAudioContext();}catch(_error){}
+  if(fromUserGesture){sakuraThemeWasUserUnlocked=true;if(context)resumeGameAudioContextFromGesture(context);}
+  const startNativeFallback=()=>{
+    if(token!==v134MonsterHouseRequestToken||!gameStarted||state.scene!=="dungeon")return false;
+    const audio=createExternalMp3Audio(V134_MONSTER_HOUSE_MP3_URL,V134_MONSTER_HOUSE_OUTPUT_GAIN,"モンスターハウスBGM");
+    if(!audio)return false;
+    audio.loop=true;audio.preload="auto";
+    v134MonsterHouseNativeAudio=audio;
+    return requestNativeMusicPlayback(audio,"モンスターハウスBGM");
+  };
+  if(!context||shouldUseNativeMp3Music())return startNativeFallback();
+  v134MonsterHouseContext=context;
+  /* Resume synchronously within the movement gesture; decoding can finish later. */
+  bgmTheaterLoadExternalBuffer(context,track).then(buffer=>{
+    if(token!==v134MonsterHouseRequestToken||!gameStarted||state.scene!=="dungeon")return;
+    if(!buffer){startNativeFallback();return;}
+    try{
+      const source=context.createBufferSource(),gain=context.createGain();
+      source.buffer=buffer;source.loop=true;
+      source.loopStart=v115GetMusicLoopStart(buffer);source.loopEnd=buffer.duration;
+      gain.gain.setValueAtTime(0,context.currentTime);
+      gain.gain.linearRampToValueAtTime(V134_MONSTER_HOUSE_OUTPUT_GAIN,context.currentTime+.28);
+      source.connect(gain);gain.connect(context.destination);
+      source.onended=()=>{
+        if(v134MonsterHouseSource===source){v134MonsterHouseSource=null;v134MonsterHouseGain=null;v134MonsterHouseContext=null;}
+        try{source.disconnect();}catch(_error){}try{gain.disconnect();}catch(_error){}
+      };
+      v134MonsterHouseSource=source;v134MonsterHouseGain=gain;v134MonsterHouseContext=context;
+      source.start(context.currentTime+.02);
+    }catch(error){
+      if(DEBUG_MODE)console.warn("モンスターハウスBGMの再生に失敗しました。",error);
+      startNativeFallback();
+    }
+  }).catch(error=>{
+    if(DEBUG_MODE)console.warn("モンスターハウスBGMの読み込みに失敗しました。",error);
+    startNativeFallback();
+  });
+  return true;
+}
+function v134LeaveMonsterHouseEventMusic(fromUserGesture=false){
+  const wasActive=!!v134MonsterHouseActiveRoom||!!v134MonsterHouseSource||!!v134MonsterHouseNativeAudio;
+  v134MonsterHouseActiveRoom=null;
+  v134StopMonsterHouseEventAudio();
+  if(wasActive&&gameStarted&&state.scene==="dungeon")return v134LegacyStartDungeonTheme(fromUserGesture);
+  return wasActive;
+}
+function v134SyncMonsterHouseEventMusic(previousPosition,nextPosition,fromUserGesture=false){
+  if(!gameStarted||state.scene!=="dungeon"||!nextPosition)return false;
+  const nextRoom=v134GetMonsterHouseRoomAtPosition(nextPosition.x,nextPosition.y);
+  if(nextRoom){
+    if(v134MonsterHouseActiveRoom!==nextRoom){
+      v134MonsterHouseActiveRoom=nextRoom;
+      v134StartMonsterHouseEventMusic(fromUserGesture);
+      return true;
+    }
+    return false;
+  }
+  if(v134MonsterHouseActiveRoom){
+    const leftRoom=v134MonsterHouseActiveRoom;
+    const actualNextRoom=getRoomAtPosition(nextPosition.x,nextPosition.y);
+    if(actualNextRoom!==leftRoom){v134LeaveMonsterHouseEventMusic(fromUserGesture);return true;}
+  }
+  return false;
+}
+
+/* Saved games restored inside a monster house resume the event cue; normal
+   floor music, and existing shop/thief overrides, resume after leaving it. */
+startDungeonTheme=function(fromUserGesture=false){
+  const room=state.scene==="dungeon"?v134GetMonsterHouseRoomAtPosition(state.player.x,state.player.y):null;
+  if(room){v134MonsterHouseActiveRoom=room;return v134StartMonsterHouseEventMusic(fromUserGesture);}
+  if(v134MonsterHouseActiveRoom||v134MonsterHouseSource||v134MonsterHouseNativeAudio){
+    v134MonsterHouseActiveRoom=null;v134StopMonsterHouseEventAudio();
+  }
+  return v134LegacyStartDungeonTheme(fromUserGesture);
+};
+stopDungeonTheme=function(){
+  v134MonsterHouseActiveRoom=null;v134StopMonsterHouseEventAudio();
+  return v134LegacyStopDungeonTheme();
+};
+
+const v134LegacyGetSakuraMusicDiagnostics=getSakuraMusicDiagnostics;
+getSakuraMusicDiagnostics=function(){
+  const diagnostics=v134LegacyGetSakuraMusicDiagnostics();
+  diagnostics.monsterHouse={
+    active:!!v134MonsterHouseActiveRoom,
+    native:isNativeMusicPlaying(v134MonsterHouseNativeAudio),
+    webAudio:!!v134MonsterHouseSource&&!!v134MonsterHouseContext&&v134MonsterHouseContext.state==="running",
+    durationSeconds:V134_MONSTER_HOUSE_DURATION_SECONDS,
+    outputGain:V134_MONSTER_HOUSE_OUTPUT_GAIN
+  };
+  return diagnostics;
+};
+window.__v134MonsterHouseMusicTestAPI={
+  id:V134_MONSTER_HOUSE_MUSIC_ID,
+  durationSeconds:V134_MONSTER_HOUSE_DURATION_SECONDS,
+  outputGain:V134_MONSTER_HOUSE_OUTPUT_GAIN,
+  track:BGM_THEATER_TRACKS.find(item=>item.id===V134_MONSTER_HOUSE_MUSIC_ID),
+  findRoom:v134GetMonsterHouseRoomAtPosition,
+  sync:v134SyncMonsterHouseEventMusic,
+  start:v134StartMonsterHouseEventMusic,
+  stop:v134LeaveMonsterHouseEventMusic,
+  diagnostics:getSakuraMusicDiagnostics
+};
+
 const v132VillagePanelCloseButton=document.getElementById("village-panel-close-btn");
 if(v132VillagePanelCloseButton)v132VillagePanelCloseButton.addEventListener("click",()=>{
   const wasOpen=closeBgmTheaterPanel({restoreVillageMusic:false});
