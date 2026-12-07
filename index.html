@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- v0.140.0: Adds the fully original Moon Palace soundtrack to the existing BGM theater only. The planned 100-floor dungeon, maps, monsters, and floor logic remain unimplemented. -->
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
@@ -1069,7 +1070,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="title-screen">
   <h1>少女サクラと不思議のダンジョン</h1>
-  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.134.0</p>
+  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.140.0</p>
   <button type="button" id="title-bgm-btn" aria-pressed="false">♪ サクラのテーマを再生</button>
   <p id="save-status" class="save-status" role="status" aria-live="polite">セーブデータを確認しています。</p>
   <button type="button" id="start-btn">▶ 村へ進む</button>
@@ -1192,7 +1193,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.134.0";
+const VERSION = "v0.141.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -36840,6 +36841,23 @@ v129ReconcileInventoryGearIds();updateProjectileUseButton();
    v0.132.0 adds the village BGM theater; v0.133.0 improves mobile track-name readability and adds the Melamela volcano BGM. */
 
 
+/* ---------------------------------------------------------------------
+   v0.136.0 — MYSTIC TOWER / DARK RUINS PAIRED DUNGEON MUSIC
+   Adds two independent external tracks for a planned 50-floor dungeon:
+   B1F-B25F uses 神秘の塔; B26F-B50F uses 闇の遺跡. Both are bold
+   arrangements of the Sakura theme and retain the theater's existing
+   OGG/MP3 fallback, caching, and 120ms seamless-loop preparation. The
+   50-floor dungeon and automatic floor-based music switch are not created
+   in this music-only update.
+--------------------------------------------------------------------- */
+
+/* ---------------------------------------------------------------------
+   v0.138.0 — KARAKARA DESERT DUNGEON SOUNDTRACK
+   Adds the 131-second bold Sakura-theme arrangement to the BGM theater.
+   The planned 50-floor desert dungeon and floor-generation systems are not
+   introduced by this soundtrack-only change.
+--------------------------------------------------------------------- */
+
 /* =====================================================================
    v0.133.0 — SOUNDTRACK PLAYER EXTENSION / MELAMELA VOLCANO BGM
    The catalog is the single extension point for future music. File-backed
@@ -36851,8 +36869,27 @@ const BGM_THEATER_TRACKS=Object.freeze([
   {id:"novis-forest",title:"ノビスの森",category:"ダンジョン",kind:"dungeon",musicId:NOVIS_FOREST_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[NOVIS_FOREST_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[NOVIS_FOREST_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
   {id:"mysterious-cave",title:"不気味な洞窟",category:"ダンジョン",kind:"dungeon",musicId:DEFAULT_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[DEFAULT_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[DEFAULT_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
   {id:"underwater-sewer",title:"ウルオッター地下水道",category:"ダンジョン",kind:"dungeon",musicId:UNDERWATER_SEWER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[UNDERWATER_SEWER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[UNDERWATER_SEWER_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
+  {id:"sea-cave",title:"海の洞窟",category:"ダンジョン",kind:"external",futureDungeonId:"sea-cave",futureFloorRange:"B1F-B60F",oggUrl:"assets/audio/sea-cave.ogg",mp3Url:"assets/audio/sea-cave.mp3",baseGain:0.25,durationSeconds:135},
+  /* v0.138.0: future 50-floor Karakara Desert soundtrack. The music is registered now; the dungeon, map generation, and floor logic remain unchanged. */
+  {id:"karakara-desert",title:"カラカラ砂漠",category:"ダンジョン",kind:"external",futureDungeonId:"karakara-desert",futureFloorRange:"B1F-B50F",oggUrl:"assets/audio/karakara-desert.ogg",mp3Url:"assets/audio/karakara-desert.mp3",baseGain:0.25,durationSeconds:130.909091},
+  /* v0.139.0: future 30-floor blue crystal tower soundtrack. The track is registered in the theater; dungeon generation and floor logic remain unchanged. */
+  {id:"crystal-tower",title:"クリスタルタワー",category:"ダンジョン",kind:"external",futureDungeonId:"crystal-tower",futureFloorRange:"B1F-B30F",oggUrl:"assets/audio/crystal-tower.ogg",mp3Url:"assets/audio/crystal-tower.mp3",baseGain:0.25,durationSeconds:132.923077},
   {id:"misty-valley",title:"濃霧の渓谷",category:"ダンジョン",kind:"dungeon",musicId:MISTY_VALLEY_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID],baseGain:0.42,durationSeconds:120},
   {id:"melamela-volcano",title:"メラメラ活火山",category:"ダンジョン",kind:"external",futureDungeonId:"melamela-volcano",oggUrl:"assets/audio/melamela-volcano.ogg",mp3Url:"assets/audio/melamela-volcano.mp3",baseGain:0.25,durationSeconds:133.213},
+  /* v0.135.0: future 40-floor snow mountain / glacier cave soundtrack.
+     This registers the music in the theater now; the dungeon itself and its
+     floor generation remain unimplemented until separately specified. */
+  {id:"hira-hira-snow-glacier-cave",title:"ヒラヒラ大雪道からグレイシャ洞窟",category:"ダンジョン",kind:"external",futureDungeonId:"hira-hira-snow-glacier-cave",oggUrl:"assets/audio/hira-hira-snow-glacier-cave.ogg",mp3Url:"assets/audio/hira-hira-snow-glacier-cave.mp3",baseGain:0.25,durationSeconds:145.454545},
+  /* v0.136.0: paired future-dungeon music for the 50-floor ascent.
+     Track 1 is intended for B1F-B25F (Mystic Tower); track 2 for B26F-B50F
+     (Dark Ruins). These are separate theater cues; the dungeon itself and
+     floor-triggered switching remain future implementation work. */
+  {id:"mystic-tower",title:"神秘の塔",category:"ダンジョン",kind:"external",futureDungeonId:"mystic-tower-dark-ruins",futureFloorRange:"B1F-B25F",oggUrl:"assets/audio/mystic-tower.ogg",mp3Url:"assets/audio/mystic-tower.mp3",baseGain:0.25,durationSeconds:130.706236},
+  {id:"dark-ruins",title:"闇の遺跡",category:"ダンジョン",kind:"external",futureDungeonId:"mystic-tower-dark-ruins",futureFloorRange:"B26F-B50F",oggUrl:"assets/audio/dark-ruins.ogg",mp3Url:"assets/audio/dark-ruins.mp3",baseGain:0.25,durationSeconds:169.209524},
+  /* v0.140.0: fully original 100-floor Moon Palace theme. Only theater registration is added; dungeon generation and floor logic remain unchanged. */
+  {id:"moon-palace",title:"月の宮殿",category:"ダンジョン",kind:"external",futureDungeonId:"moon-palace",futureFloorRange:"B1F-B100F",oggUrl:"assets/audio/moon-palace.ogg",mp3Url:"assets/audio/moon-palace.mp3",baseGain:0.25,durationSeconds:168},
+  /* v0.141.0: 5m20s two-part Eternal Tower soundtrack. Theme arrangement for 0-120s; entirely original futuristic music from 120s onward. The 1000-floor dungeon itself remains unimplemented. */
+  {id:"eternal-tower",title:"エターナルタワー",category:"ダンジョン",kind:"external",futureDungeonId:"eternal-tower",futureFloorRange:"B1F-B1000F",oggUrl:"assets/audio/eternal-tower.ogg",mp3Url:"assets/audio/eternal-tower.mp3",baseGain:0.25,durationSeconds:320},
   {id:"monster-house",title:"モンスターハウス",category:"ショップ・イベント",kind:"external",oggUrl:"assets/audio/monster-house.ogg",mp3Url:"assets/audio/monster-house.mp3",baseGain:0.25,durationSeconds:145.455},
   {id:"gargoyle-shop",title:"ガーゴイルショップ",category:"ショップ・イベント",kind:"generated",specialMode:"shop",baseGain:0.25,durationSeconds:120},
   {id:"thief",title:"泥棒状態",category:"ショップ・イベント",kind:"generated",specialMode:"thief",baseGain:0.25,durationSeconds:120}
@@ -37190,6 +37227,14 @@ for(const buttonId of ["village-save-open-btn","village-warehouse-open-btn","vil
 /* The village close button registered its legacy listener before this extension
    replaced closeVillagePanels. Close the theater in capture phase so that the
    already-registered legacy handler cannot leave its panel or audio running. */
+
+/* ---------------------------------------------------------------------
+   v0.135.0 — HIRA-HIRA SNOW ROAD / GLACIER CAVE MUSIC
+   The 145.455-second external orchestral arrangement is available in the
+   BGM theater as a future-dungeon track. Its first 40 bars portray the
+   outdoor snow ascent; the second 40 bars move into the glacier cave. The
+   actual 40-floor dungeon is not created by this music-only update.
+--------------------------------------------------------------------- */
 
 /* ---------------------------------------------------------------------
    v0.134.0 — MONSTER HOUSE EVENT MUSIC

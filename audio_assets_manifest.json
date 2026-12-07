@@ -1,367 +1,306 @@
 {
-  "version": "v0.134.0",
+  "version": "v0.141.0",
   "asset_base_path": "assets/audio/",
   "assets": [
+    {
+      "file": "crystal-tower.mp3",
+      "bytes": 3191788,
+      "sha256": "146bba0c6d576a273c39b7e7e9543ececf4b18a32d8896d64aba76ba996b3997",
+      "duration_seconds": 132.963265,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "crystal-tower.ogg",
+      "bytes": 3631271,
+      "sha256": "7538d44f9356d5bf154034c027e2a848c2c1e3654d5d3a5e65718281f3c169fb",
+      "duration_seconds": 133.0,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 224000
+    },
+    {
+      "file": "dark-ruins.mp3",
+      "bytes": 3385513,
+      "sha256": "f7dd7525da8af414d6769b6d2a5501552ac62927719324d54891d6a648054f0c",
+      "duration_seconds": 169.247347,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 160000
+    },
+    {
+      "file": "dark-ruins.ogg",
+      "bytes": 3860321,
+      "sha256": "739d20df348c9c5f2550a3464556ff63a9579f69d8b0e2d4356f460162ae24d6",
+      "duration_seconds": 169.209524,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "eternal-tower.mp3",
+      "bytes": 7681296,
+      "sha256": "d1e9197e44fce6279a7d9d5e264f8056c6b422f00a31215731cf8b1c8ba9700c",
+      "duration_seconds": 320.026122,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "eternal-tower.ogg",
+      "bytes": 9029873,
+      "sha256": "b9537f9483af436af543df9a7783e9091f92d5fbe36c206da8942cb9c3bd5a0e",
+      "duration_seconds": 320.0,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 224000
+    },
+    {
+      "file": "hira-hira-snow-glacier-cave.mp3",
+      "bytes": 2910607,
+      "sha256": "0cd5809c7a3d8365814e959e436faca2e85ea6eb89e4fbe4d71f0e4a1d79e31f",
+      "duration_seconds": 145.502041,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 160000
+    },
+    {
+      "file": "hira-hira-snow-glacier-cave.ogg",
+      "bytes": 2694991,
+      "sha256": "111e6a600c68364a4c2ce22f25e258be55872232133e59541c4e72d1493f3bcb",
+      "duration_seconds": 145.454535,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 160000
+    },
+    {
+      "file": "karakara-desert.mp3",
+      "bytes": 3143514,
+      "sha256": "4b6471a41563f11d1302c0a79e4137b8854df9fac6c149394709c81bc02d5ad7",
+      "duration_seconds": 130.951837,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "karakara-desert.ogg",
+      "bytes": 3411842,
+      "sha256": "8cbbd4ec3dbd01256a3c5735b674afd8dd7ab7dd664795c059ecce302d7fc400",
+      "duration_seconds": 130.909093,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
     {
       "file": "melamela-volcano.mp3",
       "bytes": 3198684,
       "sha256": "219751de243fdbb0efec5b3a071f70525752127df832e17de3034dd416ef1cf0",
       "duration_seconds": 133.250612,
-      "format": "mp3"
-    },
-    {
-      "file": "monster-house.ogg",
-      "bytes": 2877542,
-      "sha256": "51888b4af91d73ce1bf7d972dfc284556ebeaf79a63d2924d5ed66104fa3c78b",
-      "duration_seconds": 145.454535,
-      "format": "ogg"
-    },
-    {
-      "file": "monster-house.mp3",
-      "bytes": 2910607,
-      "sha256": "18c1fcb8f995bd96eb4d984b22a9b0dce4d2ce5e48a737589a6f6c486ee87e82",
-      "duration_seconds": 145.502041,
-      "format": "mp3"
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
     },
     {
       "file": "melamela-volcano.ogg",
       "bytes": 2885691,
       "sha256": "b40c9450db1bda5a656d4239d3fec5b028509e0206bb006d1a9a1c7c79b82e35",
       "duration_seconds": 133.213333,
-      "format": "ogg"
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
     },
     {
       "file": "misty-valley.mp3",
       "bytes": 3841923,
       "sha256": "544a4b5cb5d795fc677663f599397bb9598e037d3ed5fb21e0992588174bcc5c",
       "duration_seconds": 120.032653,
-      "format": "mp3"
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 256000
     },
     {
       "file": "misty-valley.ogg",
       "bytes": 2665648,
       "sha256": "6e694733fdb89f9bcfd887cfbd6dba8f6c835a59f9e4837db6ff24879a42824b",
       "duration_seconds": 120.0,
-      "format": "ogg"
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "monster-house.mp3",
+      "bytes": 2910607,
+      "sha256": "18c1fcb8f995bd96eb4d984b22a9b0dce4d2ce5e48a737589a6f6c486ee87e82",
+      "duration_seconds": 145.502041,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 160000
+    },
+    {
+      "file": "monster-house.ogg",
+      "bytes": 2877542,
+      "sha256": "51888b4af91d73ce1bf7d972dfc284556ebeaf79a63d2924d5ed66104fa3c78b",
+      "duration_seconds": 145.454535,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "moon-palace.mp3",
+      "bytes": 4033767,
+      "sha256": "947d9ebafceb5dddede6de92f8f4224fa8aa1b972f502553e625bd6ba33fa684",
+      "duration_seconds": 168.045714,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "moon-palace.ogg",
+      "bytes": 4690623,
+      "sha256": "c2b2296abe0d9a368356f4ff8532e361b1d6d35445f386ec7a958923084cd472",
+      "duration_seconds": 168.0,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 224000
     },
     {
       "file": "mysterious-dungeon.mp3",
       "bytes": 960722,
       "sha256": "ec4c742fd7ebb74c6f57592a6ffd2c99699edda0a5699a19936f9dcbf31619c3",
       "duration_seconds": 120.058776,
-      "format": "mp3"
+      "format": "mp3",
+      "sample_rate": 22050,
+      "channels": 2,
+      "bit_rate": 64000
     },
     {
       "file": "mysterious-dungeon.ogg",
       "bytes": 560743,
       "sha256": "f7dc3017100adffb1f4d8ec7507e593373d85ebc4bcf4389b57b44ba4987dc8a",
       "duration_seconds": 120.0,
-      "format": "ogg"
+      "format": "vorbis",
+      "sample_rate": 22050,
+      "channels": 2,
+      "bit_rate": 88000
+    },
+    {
+      "file": "mystic-tower.mp3",
+      "bytes": 2615423,
+      "sha256": "e8cf538ac23c7bd5737435513cfd18bbe8cd240a808fc6a4478df69439c11d30",
+      "duration_seconds": 130.742857,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 160000
+    },
+    {
+      "file": "mystic-tower.ogg",
+      "bytes": 3059081,
+      "sha256": "71e47344adf139ca85271883ddac127e5c4a05a0ef4ee04893f5df7e00def26a",
+      "duration_seconds": 130.706236,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
     },
     {
       "file": "novis-forest.mp3",
       "bytes": 960722,
       "sha256": "96992a0e892f10faeac03c837b53bc5489530ac91dec1063b5b882bc189b00f2",
       "duration_seconds": 120.058776,
-      "format": "mp3"
+      "format": "mp3",
+      "sample_rate": 22050,
+      "channels": 2,
+      "bit_rate": 64000
     },
     {
       "file": "novis-forest.ogg",
       "bytes": 532703,
       "sha256": "ce872052846551ef09d4a13eab2d0027322fd60d4644c8b983cc051061af7593",
       "duration_seconds": 120.0,
-      "format": "ogg"
+      "format": "vorbis",
+      "sample_rate": 22050,
+      "channels": 2,
+      "bit_rate": 88000
     },
     {
       "file": "sakura-theme.mp3",
       "bytes": 1919267,
       "sha256": "3a5687be6f8538a996a57fe80663b4fc9ab95b3fe775804bbc23ce7ff4b75e1a",
       "duration_seconds": 119.928163,
-      "format": "mp3"
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 128000
     },
     {
       "file": "sakura-theme.ogg",
       "bytes": 2375898,
       "sha256": "ee2da372699e0e05dd73ce319d6771bda31ccab59cbde6bd69fb0e3354796e06",
       "duration_seconds": 119.88,
-      "format": "ogg"
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 224000
+    },
+    {
+      "file": "sea-cave.mp3",
+      "bytes": 3241316,
+      "sha256": "ecf989a07b791c65d132c16998c79eabff5d16f7dd73d5fe0be25c6ec33ec025",
+      "duration_seconds": 135.026939,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "sea-cave.ogg",
+      "bytes": 3565856,
+      "sha256": "10dd565791d3ed8f3d8709928a5334c527bba6d05a59355a3ce1ef6309a6f8f0",
+      "duration_seconds": 135.0,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 224000
     },
     {
       "file": "underwater-sewer.mp3",
       "bytes": 1920983,
       "sha256": "cfd443d4bcf03fc3e3735288e7454af64a80eeac4c1e7f76f3dc0de005e17f2d",
       "duration_seconds": 120.032653,
-      "format": "mp3"
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 128000
     },
     {
       "file": "underwater-sewer.ogg",
       "bytes": 1210068,
       "sha256": "1168741e40e4b3ec245cb44b912b120c93fc5320a2a2f086112b27c6e365874e",
       "duration_seconds": 120.0,
-      "format": "ogg"
-    }
-  ],
-  "total_audio_bytes": 28821201,
-  "html_bytes": 2659461,
-  "html_sha256": "ee39dde05bffce9c5ec6387848bda2587dc7bcb7c98f0fccb289098e96d681a9",
-  "save_format_version": 1,
-  "portable_backup_format_version": 2,
-  "backup_usage_ledger_version": 1,
-  "feature": "v0.134.0: add fully original 145.4545-second Monster House event soundtrack, event-room music switching bridge, and BGM theater entry; preserve prior game systems, save formats, and original audio.",
-  "v125_regression_comparison": {
-    "baseline": {
-      "total": 668,
-      "passed": 644,
-      "failed": 24
-    },
-    "v126": {
-      "total": 668,
-      "passed": 644,
-      "failed": 24
-    },
-    "same_failed_checks": true
-  },
-  "v126_save_integration_tests": {
-    "total": 17,
-    "passed": 17,
-    "failed": 0
-  },
-  "mobile_browser_viewport_smoke": {
-    "viewport_css_px": "390x844",
-    "horizontal_overflow": false,
-    "stairs_save_download": true,
-    "restore_confirmation": true,
-    "runtime_errors": 0
-  },
-  "v131_message_visibility_tests": {
-    "total": 8,
-    "passed": 8,
-    "failed": 0,
-    "test_ids": [
-      "TEST-684",
-      "TEST-685",
-      "TEST-686",
-      "TEST-687",
-      "TEST-688",
-      "TEST-689",
-      "TEST-690",
-      "TEST-691"
-    ]
-  },
-  "v130_regression_comparison": {
-    "baseline": {
-      "total": 683,
-      "passed": 656,
-      "non_passing": 27
-    },
-    "v131": {
-      "total": 691,
-      "passed": 664,
-      "non_passing": 27
-    },
-    "same_preexisting_non_passing_checks": true,
-    "new_regressions": 0
-  },
-  "bgm_theater": {
-    "unlocked_from_game_start": true,
-    "track_count": 9,
-    "categories": [
-      "テーマ",
-      "ダンジョン",
-      "ショップ・イベント"
-    ],
-    "tracks": [
-      {
-        "id": "sakura-theme",
-        "title": "サクラのテーマ",
-        "category": "テーマ",
-        "source": "assets/audio/sakura-theme.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 119.88
-      },
-      {
-        "id": "novis-forest",
-        "title": "ノビスの森",
-        "category": "ダンジョン",
-        "source": "assets/audio/novis-forest.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 120.0
-      },
-      {
-        "id": "mysterious-cave",
-        "title": "不気味な洞窟",
-        "category": "ダンジョン",
-        "source": "assets/audio/mysterious-dungeon.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 120.0
-      },
-      {
-        "id": "underwater-sewer",
-        "title": "ウルオッター地下水道",
-        "category": "ダンジョン",
-        "source": "assets/audio/underwater-sewer.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 120.0
-      },
-      {
-        "id": "misty-valley",
-        "title": "濃霧の渓谷",
-        "category": "ダンジョン",
-        "source": "assets/audio/misty-valley.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 120.0
-      },
-      {
-        "id": "melamela-volcano",
-        "title": "メラメラ活火山",
-        "category": "ダンジョン",
-        "source": "assets/audio/melamela-volcano.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 133.213,
-        "base_gain": 0.25,
-        "future_dungeon_id": "melamela-volcano",
-        "composition": {
-          "tempo_bpm": 144,
-          "meter": "4/4",
-          "form_bars": 80,
-          "key_path": "D major -> E-flat major -> D major",
-          "motif": "F#-A-D-C#-E-F#-A-B; A-G-F#-E-D",
-          "loop": "A7 dominant turnaround to D major with 120ms cyclic crossfade"
-        }
-      },
-      {
-        "id": "gargoyle-shop",
-        "title": "ガーゴイルショップ",
-        "category": "ショップ・イベント",
-        "source": "v110BuildSpecialThemeBuffer(context, \"shop\")",
-        "type": "procedural-web-audio",
-        "duration_seconds": 120.0
-      },
-      {
-        "id": "thief",
-        "title": "泥棒状態",
-        "category": "ショップ・イベント",
-        "source": "v110BuildSpecialThemeBuffer(context, \"thief\")",
-        "type": "procedural-web-audio",
-        "duration_seconds": 120.0
-      },
-      {
-        "id": "monster-house",
-        "title": "モンスターハウス",
-        "category": "ショップ・イベント",
-        "source": "assets/audio/monster-house.ogg (MP3 fallback)",
-        "type": "external",
-        "duration_seconds": 145.4545,
-        "base_gain": 0.25,
-        "composition": {
-          "tempo_bpm": 132,
-          "meter": "4/4",
-          "form_bars": 80,
-          "key_center": "A minor / A Phrygian chromatic color",
-          "originality": "Fully original; no Sakura-theme motif or arrangement",
-          "loop": "E7 dominant turnaround to A minor with existing 120ms Web Audio crossfade"
-        }
-      }
-    ],
-    "controls": [
-      "play-pause",
-      "previous-next",
-      "repeat-one",
-      "repeat-all",
-      "repeat-off",
-      "dedicated-volume",
-      "seek",
-      "elapsed-total-time",
-      "current-track-title"
-    ],
-    "close_behavior": "Stops theater playback and restores the village Sakura theme.",
-    "future_track_registration": "Register external tracks as kind:\"external\" in BGM_THEATER_TRACKS with a stable id/title/category/oggUrl/mp3Url/baseGain/durationSeconds; a future dungeon definition can use the same stable music id without implementing a dungeon now.",
-    "external_track_count": 7,
-    "new_external_track": "monster-house"
-  },
-  "bgm_theater_tests": {
-    "track_count": 9,
-    "external_track_count": 7,
-    "procedural_track_count": 2,
-    "new_external_track": "monster-house",
-    "mobile_viewports_css_px": [
-      [
-        390,
-        844
-      ],
-      [
-        360,
-        640
-      ],
-      [
-        320,
-        640
-      ],
-      [
-        844,
-        390
-      ]
-    ],
-    "mobile_horizontal_overflow": false,
-    "track_titles_overflow": false,
-    "repeat_cycle": [
-      "one",
-      "all",
-      "off"
-    ],
-    "seek_test_seconds": 39.985,
-    "dedicated_volume_test_gain": 0.15,
-    "generated_shop_track_started": true,
-    "generated_thief_track_started": true,
-    "close_stop_and_restore_village_theme": true,
-    "runtime_page_errors": 0,
-    "runtime_console_errors": 0,
-    "new_track_ogg_decode_pass": true,
-    "new_track_mp3_decode_pass": true,
-    "new_track_game_browser_playback": "NOT VERIFIED: Chromium navigation blocked by ERR_BLOCKED_BY_ADMINISTRATOR",
-    "event_room_switch_browser_test": "NOT RUN",
-    "inherited_ui_checks_source_version": "v0.133.0 baseline; v0.134-specific in-game browser checks not run"
-  },
-  "v134_monster_house": {
-    "duration_seconds": 145.454545,
-    "tempo_bpm": 132,
-    "meter": "4/4",
-    "bars": 80,
-    "original_music": true,
-    "sakura_theme_arrangement": false,
-    "ogg": {
-      "duration_seconds": 145.454535,
       "format": "vorbis",
       "sample_rate": 44100,
       "channels": 2,
-      "integrated_loudness_lufs": -13.78,
-      "true_peak_dbfs": -0.83
-    },
-    "mp3": {
-      "duration_seconds": 145.502041,
-      "format": "mp3",
-      "bitrate": 160000,
-      "sample_rate": 44100,
-      "channels": 2,
-      "integrated_loudness_lufs": -14.29,
-      "true_peak_dbfs": -1.43
-    },
-    "output_gain": 0.25,
-    "category": "ショップ・イベント",
-    "event_detection": "On room entry, checks for living monsters with spawnSource=\"monster-house\" in that room; leaving the room restores the dungeon/shop/thief music.",
-    "room_generation_added": false,
-    "note": "v0.133.0 had the MONSTER_HOUSE spawn-source API but no monster-house room generation. This release adds only the music and its bridge to rooms populated with that existing spawn source."
-  },
-  "source_txt_bytes": 2659461,
-  "source_txt_sha256": "ee39dde05bffce9c5ec6387848bda2587dc7bcb7c98f0fccb289098e96d681a9",
-  "verification_status": {
-    "javascript_syntax": "PASS (Node.js --check)",
-    "room_detection_unit_tests": "4/4 PASS",
-    "existing_audio_sha256": "12/12 unchanged from v0.133.0 package",
-    "generated_audio_decode": "OGG and MP3 both decoded fully with FFmpeg",
-    "manifest_consistency": "HTML byte count and SHA-256 match",
-    "browser_validation": "NOT RUN: Chromium navigation blocked by environment policy (ERR_BLOCKED_BY_ADMINISTRATOR)",
-    "save_format": "SAVE_FORMAT_VERSION=1 unchanged",
-    "portable_backup_format": "PORTABLE_BACKUP_FORMAT_VERSION=2 unchanged"
-  }
+      "bit_rate": 128000
+    }
+  ]
 }
