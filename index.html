@@ -585,6 +585,35 @@ html.short-viewport .stairs-choice{min-height:44px; padding:8px 10px; font-size:
 .village-shop-list .village-item-row{min-height:42px;}
 .village-shop-list .village-item-row span{line-height:1.45;}
 .village-shop-list .village-item-row button{min-width:84px;font-weight:bold;}
+/* v0.132.0: responsive soundtrack browser and dedicated player controls. */
+.bgm-theater-panel{padding:12px;}
+.bgm-theater-caption{text-align:center;}
+.bgm-theater-category-label{display:block;margin:10px 0 5px;color:#f2d58a;font-size:12px;font-weight:bold;}
+.bgm-theater-category{width:100%;min-height:42px;padding:7px 9px;border:1px solid #a28b58;border-radius:4px;background:#111a13;color:#fff3d8;font:inherit;font-size:13px;}
+.bgm-theater-track-list{display:flex;flex-direction:column;gap:6px;max-height:min(32vh,250px);overflow-y:auto;margin:9px 0;padding:2px 3px 2px 0;overscroll-behavior:contain;}
+.bgm-theater-track{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;min-height:44px;padding:7px 10px;border:1px solid #59664a;border-radius:4px;background:#19251b;color:#f4ead2;text-align:left;font:inherit;font-size:12px;touch-action:manipulation;}
+.bgm-theater-track strong{display:block;color:#ffe3a0;font-size:13px;}
+.bgm-theater-track small{display:block;margin-top:2px;color:#c7cbb8;font-size:10px;}
+.bgm-theater-track .bgm-theater-track-play{color:#e6d49e;font-size:17px;}
+.bgm-theater-track[aria-selected="true"]{border-color:#e0bd69;background:linear-gradient(90deg,#4b472d,#263527);box-shadow:inset 3px 0 #e5c477;}
+.bgm-theater-player{margin-top:10px;padding:12px;border:1px solid #9a8456;border-radius:5px;background:linear-gradient(160deg,#202a20,#101710);text-align:center;}
+.bgm-theater-now-label{margin:0!important;color:#c6a96e!important;font-size:9px!important;letter-spacing:.18em;font-weight:bold;}
+.bgm-theater-current-title{display:block;min-height:1.5em;margin:4px 0;color:#ffe5a5;font-size:16px;overflow-wrap:anywhere;}
+.bgm-theater-playback-status{min-height:1.4em;margin:2px 0 7px!important;color:#c8cbbd!important;font-size:11px!important;}
+.bgm-theater-progress{display:block;width:100%;height:24px;margin:5px 0;accent-color:#d5b56d;touch-action:pan-y;}
+.bgm-theater-time-row{display:flex;justify-content:space-between;color:#d9d0b8;font-size:10px;font-variant-numeric:tabular-nums;}
+.bgm-theater-controls{display:grid;grid-template-columns:54px minmax(110px,1fr) 54px;gap:9px;max-width:330px;margin:10px auto 7px;}
+.bgm-theater-controls button,.bgm-theater-options button{min-height:44px;padding:7px 9px;border:1px solid #b39a62;border-radius:5px;background:linear-gradient(#4a5038,#252d22);color:#fff0ca;font:inherit;font-size:13px;font-weight:bold;touch-action:manipulation;}
+.bgm-theater-controls button:active,.bgm-theater-options button:active{filter:brightness(1.2);}
+.bgm-theater-controls .bgm-theater-play-button{border-color:#e1c477;background:linear-gradient(#806238,#49331d);font-size:14px;}
+.bgm-theater-options{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;margin-top:8px;}
+.bgm-theater-options button{grid-row:1 / span 2;min-width:112px;font-size:11px;}
+.bgm-theater-volume-label{display:flex;justify-content:space-between;gap:8px;color:#e6d8b8;font-size:11px;}
+.bgm-theater-volume-label output{color:#ffe3a0;font-variant-numeric:tabular-nums;}
+.bgm-theater-volume{width:100%;height:22px;margin:0;accent-color:#d5b56d;}
+.bgm-theater-footnote{margin-top:9px!important;text-align:center;color:#c6bea9!important;font-size:10px!important;}
+@media(max-width:420px){.bgm-theater-panel{padding:10px;}.bgm-theater-track-list{max-height:28vh;}.bgm-theater-options{gap:7px;}.bgm-theater-options button{min-width:100px;padding:6px;}}
+
 #companion-name-dialog{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.82);touch-action:manipulation;}
 #companion-name-dialog[hidden]{display:none;}
 #companion-name-panel{width:min(100%,340px);padding:18px;border:3px solid var(--window-border);background:var(--window-bg);box-shadow:0 0 0 3px var(--window-outline);color:#fff;text-align:center;}
@@ -930,6 +959,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       <button type="button" class="village-command" id="village-warehouse-open-btn">倉庫</button>
       <button type="button" class="village-command" id="village-companion-open-btn">モンスター預り所</button>
       <button type="button" class="village-command" id="village-item-shop-open-btn">道具屋（メイ）</button>
+      <button type="button" class="village-command" id="village-bgm-theater-open-btn">♪ BGMシアター</button>
       <button type="button" class="village-command" disabled>鍛冶屋（準備中）</button>
       <button type="button" class="village-command primary" id="village-dungeon-btn">ダンジョンへ向かう</button>
     </div>
@@ -975,6 +1005,36 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       <p><strong>倉庫のアイテムを売る</strong></p>
       <div id="village-shop-warehouse" class="village-companion-list village-shop-list"></div>
     </section>
+    <section id="village-bgm-theater-panel" class="village-panel-section bgm-theater-panel" hidden aria-labelledby="village-bgm-theater-title">
+      <h2 id="village-bgm-theater-title">BGMシアター</h2>
+      <p class="bgm-theater-caption">サクラの冒険を彩る音楽を、いつでも自由に楽しめます。</p>
+      <label class="bgm-theater-category-label" for="bgm-theater-category">カテゴリー</label>
+      <select id="bgm-theater-category" class="bgm-theater-category">
+        <option value="all">すべての曲</option>
+        <option value="テーマ">サクラのテーマ</option>
+        <option value="ダンジョン">ダンジョン</option>
+        <option value="ショップ・イベント">ショップ・イベント</option>
+      </select>
+      <div id="bgm-theater-track-list" class="bgm-theater-track-list" role="listbox" aria-label="収録曲"></div>
+      <div class="bgm-theater-player" aria-label="音楽プレイヤー">
+        <p class="bgm-theater-now-label">NOW PLAYING</p>
+        <strong id="bgm-theater-current-title" class="bgm-theater-current-title">曲を選択してください</strong>
+        <p id="bgm-theater-playback-status" class="bgm-theater-playback-status" role="status" aria-live="polite">停止中</p>
+        <input id="bgm-theater-progress" class="bgm-theater-progress" type="range" min="0" max="1000" step="1" value="0" aria-label="再生位置" disabled>
+        <div class="bgm-theater-time-row"><span id="bgm-theater-current-time">00:00</span><span id="bgm-theater-total-time">--:--</span></div>
+        <div class="bgm-theater-controls">
+          <button type="button" id="bgm-theater-previous" aria-label="前の曲">|◀</button>
+          <button type="button" id="bgm-theater-play-pause" class="bgm-theater-play-button" aria-label="再生">▶ 再生</button>
+          <button type="button" id="bgm-theater-next" aria-label="次の曲">▶|</button>
+        </div>
+        <div class="bgm-theater-options">
+          <button type="button" id="bgm-theater-repeat" aria-label="リピート設定">リピート：オフ</button>
+          <label class="bgm-theater-volume-label" for="bgm-theater-volume">音量 <output id="bgm-theater-volume-value" for="bgm-theater-volume">80%</output></label>
+          <input id="bgm-theater-volume" class="bgm-theater-volume" type="range" min="0" max="100" step="1" value="80" aria-label="BGMシアターの音量">
+        </div>
+      </div>
+      <p class="bgm-theater-footnote">BGMシアターを終了すると再生を停止し、村のBGMに戻ります。</p>
+    </section>
     <section id="village-warehouse-panel" class="village-panel-section" hidden>
       <h2>倉庫</h2>
       <p id="village-warehouse-summary"></p>
@@ -998,7 +1058,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="title-screen">
   <h1>少女サクラと不思議のダンジョン</h1>
-  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.131.0</p>
+  <p>SAKURA'S MYSTERIOUS DUNGEON &nbsp;v0.132.0</p>
   <button type="button" id="title-bgm-btn" aria-pressed="false">♪ サクラのテーマを再生</button>
   <p id="save-status" class="save-status" role="status" aria-live="polite">セーブデータを確認しています。</p>
   <button type="button" id="start-btn">▶ 村へ進む</button>
@@ -1121,7 +1181,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.131.0";
+const VERSION = "v0.132.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -28893,6 +28953,7 @@ function primeGameAudioFromPlayerInput(){
    to find or press the music control. Pointer Events cover modern phones;
    legacy touch/mouse and keyboard events are retained as fallbacks. */
 function unlockTitleThemeFromUserGesture(event){
+  if(typeof bgmTheaterState!=="undefined"&&bgmTheaterState.open)return false;
   const target=event&&event.target;
   if(target&&typeof target.closest==="function"&&target.closest("#title-bgm-btn"))return false;
   const titleOrVillageVisible=isTitleThemeSceneVisible();
@@ -31993,14 +32054,18 @@ document.addEventListener("visibilitychange",()=>{
     startSceneAnimationLoop();
     const villageIsVisible=state.scene==="village"&&villageScreen&&!villageScreen.hidden;
     const titleIsVisible=!gameStarted&&titleScreen&&titleScreen.style.display!=="none";
-    if(state.scene==="dungeon"&&gameStarted)startDungeonTheme(sakuraThemeWasUserUnlocked);
+    if(typeof bgmTheaterState!=="undefined"&&bgmTheaterState.open){
+      /* The dedicated theater listener below resumes its own player. */
+    }else if(state.scene==="dungeon"&&gameStarted)startDungeonTheme(sakuraThemeWasUserUnlocked);
     else if(villageIsVisible||titleIsVisible)startTitleTheme(sakuraThemeWasUserUnlocked);
   }
 });
 window.addEventListener("pageshow",()=>{
   const villageIsVisible=state.scene==="village"&&villageScreen&&!villageScreen.hidden;
   const titleIsVisible=!gameStarted&&titleScreen&&titleScreen.style.display!=="none";
-  if(state.scene==="dungeon"&&gameStarted)startDungeonTheme(sakuraThemeWasUserUnlocked);
+  if(typeof bgmTheaterState!=="undefined"&&bgmTheaterState.open){
+    /* The dedicated theater listener below restores its previous playback. */
+  }else if(state.scene==="dungeon"&&gameStarted)startDungeonTheme(sakuraThemeWasUserUnlocked);
   else if(villageIsVisible||titleIsVisible)startTitleTheme(sakuraThemeWasUserUnlocked);
 });
 
@@ -36756,8 +36821,342 @@ updateProjectileUseButton();
 v129ReconcileInventoryGearIds();updateProjectileUseButton();
 
 /* End v0.129.0 integration; v0.130.0 adds responsive enlarged minimap sizing.
-   v0.131.0 refines monster routine-action message visibility only. */
+   v0.131.0 refines monster routine-action message visibility; v0.132.0 adds the village BGM theater. */
 
+
+/* =====================================================================
+   v0.132.0 — VILLAGE BGM THEATER / ORIGINAL SOUNDTRACK PLAYER
+   The catalog is the single extension point for future music. File-backed
+   entries reuse the existing OGG/MP3 masters and seamless decoded buffers;
+   the shop and thief themes reuse the original procedural Web Audio buffers.
+===================================================================== */
+const BGM_THEATER_TRACKS=Object.freeze([
+  {id:"sakura-theme",title:"サクラのテーマ",category:"テーマ",kind:"title",oggUrl:SAKURA_THEME_OGG_URL,mp3Url:SAKURA_THEME_MP3_URL,baseGain:0.25,durationSeconds:119.88},
+  {id:"novis-forest",title:"ノビスの森",category:"ダンジョン",kind:"dungeon",musicId:NOVIS_FOREST_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[NOVIS_FOREST_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[NOVIS_FOREST_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
+  {id:"mysterious-cave",title:"不気味な洞窟",category:"ダンジョン",kind:"dungeon",musicId:DEFAULT_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[DEFAULT_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[DEFAULT_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
+  {id:"underwater-sewer",title:"ウルオッター地下水道",category:"ダンジョン",kind:"dungeon",musicId:UNDERWATER_SEWER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[UNDERWATER_SEWER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[UNDERWATER_SEWER_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
+  {id:"misty-valley",title:"濃霧の渓谷",category:"ダンジョン",kind:"dungeon",musicId:MISTY_VALLEY_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID],baseGain:0.42,durationSeconds:120},
+  {id:"gargoyle-shop",title:"ガーゴイルショップ",category:"ショップ・イベント",kind:"generated",specialMode:"shop",baseGain:0.25,durationSeconds:120},
+  {id:"thief",title:"泥棒状態",category:"ショップ・イベント",kind:"generated",specialMode:"thief",baseGain:0.25,durationSeconds:120}
+]);
+const bgmTheaterPanel=document.getElementById("village-bgm-theater-panel");
+const bgmTheaterCategory=document.getElementById("bgm-theater-category");
+const bgmTheaterTrackList=document.getElementById("bgm-theater-track-list");
+const bgmTheaterCurrentTitle=document.getElementById("bgm-theater-current-title");
+const bgmTheaterPlaybackStatus=document.getElementById("bgm-theater-playback-status");
+const bgmTheaterProgress=document.getElementById("bgm-theater-progress");
+const bgmTheaterCurrentTime=document.getElementById("bgm-theater-current-time");
+const bgmTheaterTotalTime=document.getElementById("bgm-theater-total-time");
+const bgmTheaterPreviousButton=document.getElementById("bgm-theater-previous");
+const bgmTheaterPlayPauseButton=document.getElementById("bgm-theater-play-pause");
+const bgmTheaterNextButton=document.getElementById("bgm-theater-next");
+const bgmTheaterRepeatButton=document.getElementById("bgm-theater-repeat");
+const bgmTheaterVolume=document.getElementById("bgm-theater-volume");
+const bgmTheaterVolumeValue=document.getElementById("bgm-theater-volume-value");
+const bgmTheaterState={open:false,currentIndex:-1,repeatMode:"off",volume:0.8,nativeAudio:null,source:null,gain:null,context:null,
+  buffer:null,startedAt:0,offset:0,playing:false,loading:false,requestToken:0,tickTimer:null,resumeAfterVisibility:false,wasPlayingBeforeHidden:false,lastError:""};
+function bgmTheaterFormatTime(seconds){
+  const value=Number.isFinite(seconds)&&seconds>=0?Math.floor(seconds):0;
+  return `${String(Math.floor(value/60)).padStart(2,"0")}:${String(value%60).padStart(2,"0")}`;
+}
+function bgmTheaterTrackAt(index){return BGM_THEATER_TRACKS[Number.isInteger(index)?index:-1]||null;}
+function bgmTheaterIsNativeTrack(track){return !!track&&track.kind!=="generated"&&shouldUseNativeMp3Music()&&!!track.mp3Url;}
+function bgmTheaterGetBuffer(context,track){
+  if(!context||!track)return Promise.resolve(null);
+  if(track.kind==="title")return loadSakuraThemeAudioBuffer(context);
+  if(track.kind==="dungeon")return loadDungeonThemeAudioBuffer(context,track.musicId);
+  if(track.kind==="generated"){
+    try{return Promise.resolve(v110BuildSpecialThemeBuffer(context,track.specialMode));}
+    catch(error){return Promise.reject(error);}
+  }
+  return Promise.resolve(null);
+}
+function bgmTheaterCurrentPosition(){
+  const audio=bgmTheaterState.nativeAudio;
+  if(audio){const current=Number(audio.currentTime);return Number.isFinite(current)?Math.max(0,current):0;}
+  const buffer=bgmTheaterState.buffer;
+  if(bgmTheaterState.playing&&bgmTheaterState.source&&bgmTheaterState.context&&buffer){
+    const raw=bgmTheaterState.offset+Math.max(0,bgmTheaterState.context.currentTime-bgmTheaterState.startedAt);
+    if(bgmTheaterState.repeatMode==="one"&&buffer.duration>0&&raw>=buffer.duration){
+      const loopStart=Math.min(v115GetMusicLoopStart(buffer),buffer.duration-.01);
+      const loopLength=Math.max(.01,buffer.duration-loopStart);
+      return loopStart+((raw-loopStart)%loopLength);
+    }
+    return Math.min(buffer.duration,raw);
+  }
+  return Math.max(0,bgmTheaterState.offset||0);
+}
+function bgmTheaterDuration(){
+  const audio=bgmTheaterState.nativeAudio;
+  if(audio&&Number.isFinite(audio.duration)&&audio.duration>0)return audio.duration;
+  if(bgmTheaterState.buffer&&Number.isFinite(bgmTheaterState.buffer.duration))return bgmTheaterState.buffer.duration;
+  return bgmTheaterTrackAt(bgmTheaterState.currentIndex)?.durationSeconds||0;
+}
+function bgmTheaterSetStatus(message){if(bgmTheaterPlaybackStatus)bgmTheaterPlaybackStatus.textContent=message||"";}
+function bgmTheaterUpdateUi(){
+  if(!bgmTheaterPanel)return;
+  const track=bgmTheaterTrackAt(bgmTheaterState.currentIndex);
+  if(bgmTheaterCurrentTitle)bgmTheaterCurrentTitle.textContent=track?track.title:"曲を選択してください";
+  if(bgmTheaterPlayPauseButton){
+    bgmTheaterPlayPauseButton.textContent=bgmTheaterState.playing?"Ⅱ 一時停止":"▶ 再生";
+    bgmTheaterPlayPauseButton.setAttribute("aria-label",bgmTheaterState.playing?"一時停止":"再生");
+    bgmTheaterPlayPauseButton.disabled=!track||bgmTheaterState.loading;
+  }
+  if(bgmTheaterPreviousButton)bgmTheaterPreviousButton.disabled=BGM_THEATER_TRACKS.length<2;
+  if(bgmTheaterNextButton)bgmTheaterNextButton.disabled=BGM_THEATER_TRACKS.length<2;
+  if(bgmTheaterRepeatButton){
+    const labels={off:"リピート：オフ",one:"リピート：1曲",all:"リピート：全曲"};
+    bgmTheaterRepeatButton.textContent=labels[bgmTheaterState.repeatMode]||labels.off;
+    bgmTheaterRepeatButton.setAttribute("aria-label",`リピート設定。現在${labels[bgmTheaterState.repeatMode]||labels.off}`);
+  }
+  if(bgmTheaterVolumeValue)bgmTheaterVolumeValue.textContent=`${Math.round(bgmTheaterState.volume*100)}%`;
+  if(bgmTheaterVolume&&document.activeElement!==bgmTheaterVolume)bgmTheaterVolume.value=String(Math.round(bgmTheaterState.volume*100));
+  const duration=bgmTheaterDuration(),position=Math.min(duration||0,bgmTheaterCurrentPosition());
+  if(bgmTheaterProgress){
+    bgmTheaterProgress.disabled=!track||!duration||bgmTheaterState.loading;
+    if(document.activeElement!==bgmTheaterProgress)bgmTheaterProgress.value=String(duration?Math.round(position/duration*1000):0);
+  }
+  if(bgmTheaterCurrentTime)bgmTheaterCurrentTime.textContent=bgmTheaterFormatTime(position);
+  if(bgmTheaterTotalTime)bgmTheaterTotalTime.textContent=duration?bgmTheaterFormatTime(duration):"--:--";
+  if(bgmTheaterTrackList){
+    for(const button of bgmTheaterTrackList.querySelectorAll("button[data-track-index]")){
+      const selected=Number(button.dataset.trackIndex)===bgmTheaterState.currentIndex;
+      button.setAttribute("aria-selected",selected?"true":"false");
+    }
+  }
+}
+function bgmTheaterRenderTrackList(){
+  if(!bgmTheaterTrackList)return;
+  bgmTheaterTrackList.replaceChildren();
+  const filter=bgmTheaterCategory?.value||"all";
+  const tracks=BGM_THEATER_TRACKS.map((track,index)=>({track,index})).filter(entry=>filter==="all"||entry.track.category===filter);
+  for(const {track,index} of tracks){
+    const button=document.createElement("button");button.type="button";button.className="bgm-theater-track";button.dataset.trackIndex=String(index);
+    button.setAttribute("role","option");button.setAttribute("aria-selected",index===bgmTheaterState.currentIndex?"true":"false");
+    const textWrap=document.createElement("span"),title=document.createElement("strong"),meta=document.createElement("small"),icon=document.createElement("span");
+    title.textContent=track.title;meta.textContent=`${track.category}　約${Math.round(track.durationSeconds/60)}分`;
+    icon.className="bgm-theater-track-play";icon.setAttribute("aria-hidden","true");icon.textContent=index===bgmTheaterState.currentIndex&&bgmTheaterState.playing?"Ⅱ":"♪";
+    textWrap.append(title,meta);button.append(textWrap,icon);
+    button.addEventListener("click",()=>bgmTheaterStartTrack(index,{fromUserGesture:true,offset:0}));
+    bgmTheaterTrackList.appendChild(button);
+  }
+  if(!tracks.length){const empty=document.createElement("p");empty.textContent="このカテゴリーに曲はありません。";bgmTheaterTrackList.appendChild(empty);}
+  bgmTheaterUpdateUi();
+}
+function bgmTheaterStopMedia(resetOffset=true){
+  const audio=bgmTheaterState.nativeAudio;bgmTheaterState.nativeAudio=null;
+  if(audio){try{audio.pause();audio.removeAttribute("src");audio.load();}catch(_error){}}
+  const source=bgmTheaterState.source,gain=bgmTheaterState.gain;
+  bgmTheaterState.source=null;bgmTheaterState.gain=null;
+  if(source){source.onended=null;try{source.stop();}catch(_error){}try{source.disconnect();}catch(_error){}}
+  if(gain){try{gain.disconnect();}catch(_error){}}
+  bgmTheaterState.playing=false;bgmTheaterState.loading=false;
+  if(resetOffset)bgmTheaterState.offset=0;
+}
+function bgmTheaterStopAllGameMusic(){
+  stopTitleTheme();stopDungeonTheme();
+  try{v110StopSpecialTheme();}catch(_error){}
+}
+function bgmTheaterStartTick(){
+  if(bgmTheaterState.tickTimer!==null)return;
+  bgmTheaterState.tickTimer=window.setInterval(()=>{
+    if(!bgmTheaterState.open)return;
+    const position=bgmTheaterCurrentPosition(),duration=bgmTheaterDuration();
+    if(bgmTheaterProgress&&document.activeElement!==bgmTheaterProgress&&duration)bgmTheaterProgress.value=String(Math.round(Math.min(1,position/duration)*1000));
+    if(bgmTheaterCurrentTime)bgmTheaterCurrentTime.textContent=bgmTheaterFormatTime(position);
+    if(bgmTheaterTotalTime)bgmTheaterTotalTime.textContent=duration?bgmTheaterFormatTime(duration):"--:--";
+  },250);
+}
+function bgmTheaterStopTick(){if(bgmTheaterState.tickTimer!==null){clearInterval(bgmTheaterState.tickTimer);bgmTheaterState.tickTimer=null;}}
+function bgmTheaterHandleNaturalEnd(sourceOrAudio){
+  /* A manually stopped source has its onended callback removed before stop().
+     A remaining callback is therefore a genuine natural end. */
+  if(bgmTheaterState.repeatMode==="all"){
+    const next=(bgmTheaterState.currentIndex+1)%BGM_THEATER_TRACKS.length;
+    bgmTheaterStartTrack(next,{fromUserGesture:false,offset:0});
+    return;
+  }
+  bgmTheaterStopMedia(false);bgmTheaterState.offset=bgmTheaterDuration();
+  bgmTheaterSetStatus("再生終了");bgmTheaterUpdateUi();
+  if(bgmTheaterTrackList)bgmTheaterRenderTrackList();
+}
+async function bgmTheaterStartTrack(index,options={}){
+  const track=bgmTheaterTrackAt(index);if(!track||!bgmTheaterState.open)return false;
+  const offset=Math.max(0,Number(options.offset)||0);
+  const token=++bgmTheaterState.requestToken;
+  bgmTheaterStopMedia(false);bgmTheaterState.currentIndex=index;bgmTheaterState.offset=offset;
+  bgmTheaterState.buffer=null;bgmTheaterState.lastError="";bgmTheaterState.loading=true;
+  bgmTheaterStopAllGameMusic();bgmTheaterSetStatus("音源を準備しています…");bgmTheaterRenderTrackList();
+  let context=null;
+  const needsWebAudio=track.kind==="generated"||!bgmTheaterIsNativeTrack(track);
+  /* Unlock the shared AudioContext from any direct theater control gesture,
+     including native-MP3 tracks. This allows a later generated shop/thief
+     track to continue during playlist repeat without a second tap. */
+  if(options.fromUserGesture){
+    try{context=getOrCreateGameAudioContext();}catch(_error){context=null;}
+    if(context)resumeGameAudioContextFromGesture(context);
+  }else if(needsWebAudio){
+    try{context=getOrCreateGameAudioContext();}catch(_error){context=null;}
+  }
+  if(needsWebAudio&&!context){
+    try{context=getOrCreateGameAudioContext();}catch(_error){context=null;}
+  }
+  if(!needsWebAudio){
+    try{
+      const audio=new window.Audio();audio.preload="auto";audio.loop=bgmTheaterState.repeatMode==="one";audio.volume=Math.max(0,Math.min(1,track.baseGain*bgmTheaterState.volume));
+      audio.playsInline=true;audio.setAttribute("playsinline","");audio.setAttribute("webkit-playsinline","");audio.src=track.mp3Url;
+      audio.addEventListener("loadedmetadata",bgmTheaterUpdateUi);audio.addEventListener("durationchange",bgmTheaterUpdateUi);
+      audio.addEventListener("ended",()=>bgmTheaterHandleNaturalEnd(audio));
+      audio.addEventListener("error",()=>{if(bgmTheaterState.nativeAudio===audio){bgmTheaterState.loading=false;bgmTheaterState.playing=false;bgmTheaterSetStatus("音源を読み込めませんでした。");bgmTheaterUpdateUi();}});
+      bgmTheaterState.nativeAudio=audio;bgmTheaterState.loading=false;
+      const playResult=audio.play();
+      if(playResult&&typeof playResult.catch==="function")playResult.catch(error=>{
+        if(bgmTheaterState.nativeAudio!==audio)return;
+        bgmTheaterState.playing=false;bgmTheaterSetStatus("再生できませんでした。もう一度再生ボタンを押してください。");
+        if(DEBUG_MODE)console.warn("BGMシアターの再生が保留されました。",error);bgmTheaterUpdateUi();
+      });
+      bgmTheaterState.playing=true;bgmTheaterState.offset=0;bgmTheaterSetStatus("再生中");bgmTheaterUpdateUi();bgmTheaterRenderTrackList();return true;
+    }catch(error){bgmTheaterState.loading=false;bgmTheaterSetStatus("音源プレイヤーを作成できませんでした。");bgmTheaterState.lastError=error?.message||String(error);bgmTheaterUpdateUi();return false;}
+  }
+  if(!context){
+    bgmTheaterState.loading=false;bgmTheaterSetStatus(track.kind==="generated"?"この端末ではショップ曲の再生にWeb Audio APIが必要です。":"この端末では音楽を再生できません。");bgmTheaterUpdateUi();return false;
+  }
+  bgmTheaterState.context=context;
+  try{
+    const buffer=await bgmTheaterGetBuffer(context,track);
+    if(token!==bgmTheaterState.requestToken||!bgmTheaterState.open)return false;
+    if(!buffer)throw new Error("BGM buffer unavailable");
+    const source=context.createBufferSource(),gain=context.createGain();source.buffer=buffer;
+    source.loop=bgmTheaterState.repeatMode==="one";source.loopStart=v115GetMusicLoopStart(buffer);source.loopEnd=buffer.duration;
+    gain.gain.setValueAtTime(track.baseGain*bgmTheaterState.volume,context.currentTime);
+    source.connect(gain);gain.connect(context.destination);
+    source.onended=()=>{if(bgmTheaterState.source!==source)return;bgmTheaterState.source=null;bgmTheaterState.gain=null;try{source.disconnect();}catch(_error){}try{gain.disconnect();}catch(_error){}bgmTheaterHandleNaturalEnd(source);};
+    bgmTheaterState.source=source;bgmTheaterState.gain=gain;bgmTheaterState.buffer=buffer;bgmTheaterState.startedAt=context.currentTime;bgmTheaterState.offset=Math.min(offset,Math.max(0,buffer.duration-.02));
+    source.start(context.currentTime+.01,bgmTheaterState.offset);bgmTheaterState.playing=true;bgmTheaterState.loading=false;
+    bgmTheaterSetStatus("再生中");bgmTheaterUpdateUi();bgmTheaterRenderTrackList();return true;
+  }catch(error){
+    if(token!==bgmTheaterState.requestToken)return false;
+    bgmTheaterState.loading=false;bgmTheaterState.playing=false;bgmTheaterState.lastError=error?.message||String(error);
+    bgmTheaterSetStatus("音源を読み込めませんでした。");if(DEBUG_MODE)console.warn("BGMシアターの音源読み込みに失敗しました。",error);
+    bgmTheaterUpdateUi();return false;
+  }
+}
+function bgmTheaterPause(){
+  if(!bgmTheaterState.playing)return false;
+  const position=bgmTheaterCurrentPosition();++bgmTheaterState.requestToken;
+  bgmTheaterStopMedia(false);bgmTheaterState.offset=position;bgmTheaterSetStatus("一時停止中");bgmTheaterUpdateUi();bgmTheaterRenderTrackList();return true;
+}
+function bgmTheaterResume(){
+  if(bgmTheaterState.currentIndex<0)return false;
+  const duration=bgmTheaterDuration();
+  const offset=duration>0&&bgmTheaterState.offset>=duration-.05?0:bgmTheaterState.offset;
+  return bgmTheaterStartTrack(bgmTheaterState.currentIndex,{fromUserGesture:true,offset});
+}
+function bgmTheaterTogglePlayback(){
+  if(bgmTheaterState.loading)return false;
+  if(bgmTheaterState.playing)return bgmTheaterPause();
+  return bgmTheaterResume();
+}
+function bgmTheaterStepTrack(delta){
+  if(!BGM_THEATER_TRACKS.length)return false;
+  const base=bgmTheaterState.currentIndex<0?0:bgmTheaterState.currentIndex;
+  const next=(base+delta+BGM_THEATER_TRACKS.length)%BGM_THEATER_TRACKS.length;
+  return bgmTheaterStartTrack(next,{fromUserGesture:true,offset:0});
+}
+function bgmTheaterSetRepeatMode(){
+  const order=["off","one","all"],current=order.indexOf(bgmTheaterState.repeatMode);
+  bgmTheaterState.repeatMode=order[(current+1)%order.length];
+  if(bgmTheaterState.nativeAudio)bgmTheaterState.nativeAudio.loop=bgmTheaterState.repeatMode==="one";
+  if(bgmTheaterState.source)bgmTheaterState.source.loop=bgmTheaterState.repeatMode==="one";
+  bgmTheaterUpdateUi();return bgmTheaterState.repeatMode;
+}
+function bgmTheaterSetVolume(value){
+  const numeric=Math.max(0,Math.min(1,Number(value)||0));bgmTheaterState.volume=numeric;
+  if(bgmTheaterState.nativeAudio){const track=bgmTheaterTrackAt(bgmTheaterState.currentIndex);bgmTheaterState.nativeAudio.volume=(track?.baseGain||0.25)*numeric;}
+  if(bgmTheaterState.gain){const track=bgmTheaterTrackAt(bgmTheaterState.currentIndex);bgmTheaterState.gain.gain.setTargetAtTime((track?.baseGain||0.25)*numeric,bgmTheaterState.context.currentTime,.025);}
+  bgmTheaterUpdateUi();return numeric;
+}
+function bgmTheaterSeek(value){
+  const duration=bgmTheaterDuration();if(!duration)return false;
+  const target=Math.max(0,Math.min(duration,Number(value)||0));
+  if(bgmTheaterState.nativeAudio){try{bgmTheaterState.nativeAudio.currentTime=target;bgmTheaterState.offset=target;bgmTheaterUpdateUi();return true;}catch(_error){return false;}}
+  if(bgmTheaterState.playing)return bgmTheaterStartTrack(bgmTheaterState.currentIndex,{fromUserGesture:true,offset:target});
+  bgmTheaterState.offset=target;bgmTheaterUpdateUi();return true;
+}
+function openBgmTheaterPanel(){
+  if(!bgmTheaterPanel)return false;
+  bgmTheaterStopAllGameMusic();bgmTheaterState.open=true;
+  villageSavePanel.hidden=true;villageWarehousePanel.hidden=true;villageDungeonPanel.hidden=true;
+  if(villageCompanionPanel)villageCompanionPanel.hidden=true;if(villageItemShopPanel)villageItemShopPanel.hidden=true;
+  bgmTheaterPanel.hidden=false;bgmTheaterRenderTrackList();bgmTheaterStartTick();
+  /* Keep the player immediately reachable on short smartphone viewports. */
+  try{bgmTheaterPanel.scrollIntoView({block:"start",behavior:"smooth"});}catch(_error){}
+  setVillageNotice("聴きたい曲を選んでください。すべての曲を最初から聴けます。");
+  return true;
+}
+function closeBgmTheaterPanel(options={}){
+  const wasOpen=bgmTheaterState.open;
+  bgmTheaterState.open=false;++bgmTheaterState.requestToken;bgmTheaterStopMedia(true);bgmTheaterStopTick();
+  bgmTheaterState.resumeAfterVisibility=false;bgmTheaterState.wasPlayingBeforeHidden=false;
+  if(bgmTheaterPanel)bgmTheaterPanel.hidden=true;
+  bgmTheaterSetStatus("停止中");bgmTheaterUpdateUi();
+  if(wasOpen&&options.restoreVillageMusic!==false&&state.scene==="village"&&villageScreen&&!villageScreen.hidden)startTitleTheme(true);
+  return wasOpen;
+}
+function bgmTheaterSuspendForVisibility(){
+  if(!bgmTheaterState.open)return;
+  bgmTheaterState.wasPlayingBeforeHidden=bgmTheaterState.playing;
+  if(bgmTheaterState.playing){const position=bgmTheaterCurrentPosition();++bgmTheaterState.requestToken;bgmTheaterStopMedia(false);bgmTheaterState.offset=position;bgmTheaterState.resumeAfterVisibility=true;bgmTheaterSetStatus("一時停止中（画面復帰時に再開）");bgmTheaterUpdateUi();}
+}
+function bgmTheaterResumeAfterVisibility(){
+  if(!bgmTheaterState.open)return;
+  stopTitleTheme();stopDungeonTheme();
+  if(bgmTheaterState.resumeAfterVisibility&&bgmTheaterState.wasPlayingBeforeHidden){bgmTheaterState.resumeAfterVisibility=false;bgmTheaterState.wasPlayingBeforeHidden=false;bgmTheaterStartTrack(bgmTheaterState.currentIndex,{fromUserGesture:false,offset:bgmTheaterState.offset});}
+}
+
+const v132LegacyOpenVillageScreen=openVillageScreen;
+openVillageScreen=function(...args){closeBgmTheaterPanel({restoreVillageMusic:false});return v132LegacyOpenVillageScreen(...args);};
+const v132LegacyHideVillageScreen=hideVillageScreen;
+hideVillageScreen=function(...args){closeBgmTheaterPanel({restoreVillageMusic:false});return v132LegacyHideVillageScreen(...args);};
+const v132LegacyCloseVillagePanels=closeVillagePanels;
+closeVillagePanels=function(...args){const wasOpen=closeBgmTheaterPanel({restoreVillageMusic:false});const result=v132LegacyCloseVillagePanels(...args);if(wasOpen&&state.scene==="village"&&villageScreen&&!villageScreen.hidden)startTitleTheme(true);return result;};
+
+const v132BgmTheaterOpenButton=document.getElementById("village-bgm-theater-open-btn");
+if(v132BgmTheaterOpenButton)v132BgmTheaterOpenButton.addEventListener("click",openBgmTheaterPanel);
+if(bgmTheaterCategory)bgmTheaterCategory.addEventListener("change",bgmTheaterRenderTrackList);
+if(bgmTheaterPlayPauseButton)bgmTheaterPlayPauseButton.addEventListener("click",bgmTheaterTogglePlayback);
+if(bgmTheaterPreviousButton)bgmTheaterPreviousButton.addEventListener("click",()=>bgmTheaterStepTrack(-1));
+if(bgmTheaterNextButton)bgmTheaterNextButton.addEventListener("click",()=>bgmTheaterStepTrack(1));
+if(bgmTheaterRepeatButton)bgmTheaterRepeatButton.addEventListener("click",bgmTheaterSetRepeatMode);
+if(bgmTheaterVolume)bgmTheaterVolume.addEventListener("input",()=>bgmTheaterSetVolume(Number(bgmTheaterVolume.value)/100));
+if(bgmTheaterProgress){
+  bgmTheaterProgress.addEventListener("input",()=>{const duration=bgmTheaterDuration();const position=duration*Number(bgmTheaterProgress.value)/1000;if(bgmTheaterCurrentTime)bgmTheaterCurrentTime.textContent=bgmTheaterFormatTime(position);});
+  bgmTheaterProgress.addEventListener("change",()=>bgmTheaterSeek(bgmTheaterDuration()*Number(bgmTheaterProgress.value)/1000));
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)bgmTheaterSuspendForVisibility();else bgmTheaterResumeAfterVisibility();});
+window.addEventListener("pagehide",bgmTheaterSuspendForVisibility);
+window.addEventListener("pageshow",()=>{if(!document.hidden)bgmTheaterResumeAfterVisibility();});
+function bgmTheaterCloseBeforeOtherVillagePanel(){
+  const wasOpen=closeBgmTheaterPanel({restoreVillageMusic:false});
+  if(wasOpen&&state.scene==="village"&&villageScreen&&!villageScreen.hidden)startTitleTheme(true);
+}
+for(const buttonId of ["village-save-open-btn","village-warehouse-open-btn","village-dungeon-btn","village-item-shop-open-btn","village-companion-open-btn"]){
+  const button=document.getElementById(buttonId);
+  if(button)button.addEventListener("click",bgmTheaterCloseBeforeOtherVillagePanel,true);
+}
+/* The village close button registered its legacy listener before this extension
+   replaced closeVillagePanels. Close the theater in capture phase so that the
+   already-registered legacy handler cannot leave its panel or audio running. */
+const v132VillagePanelCloseButton=document.getElementById("village-panel-close-btn");
+if(v132VillagePanelCloseButton)v132VillagePanelCloseButton.addEventListener("click",()=>{
+  const wasOpen=closeBgmTheaterPanel({restoreVillageMusic:false});
+  if(wasOpen&&state.scene==="village"&&villageScreen&&!villageScreen.hidden)startTitleTheme(true);
+},true);
+
+window.__v132BgmTheaterTestAPI={tracks:BGM_THEATER_TRACKS,state:bgmTheaterState,open:openBgmTheaterPanel,close:closeBgmTheaterPanel,
+  start:bgmTheaterStartTrack,pause:bgmTheaterPause,resume:bgmTheaterResume,step:bgmTheaterStepTrack,setRepeat:bgmTheaterSetRepeatMode,
+  setVolume:bgmTheaterSetVolume,seek:bgmTheaterSeek,render:bgmTheaterRenderTrackList,formatTime:bgmTheaterFormatTime,
+  getPosition:bgmTheaterCurrentPosition,getDuration:bgmTheaterDuration,updateUi:bgmTheaterUpdateUi,playbackMode:getMusicPlaybackMode(),getMode:()=>getMusicPlaybackMode(),shouldNative:()=>shouldUseNativeMp3Music(),getCapabilities:getMusicPlaybackCapabilities,isNativeTrack:bgmTheaterIsNativeTrack,getBuffer:bgmTheaterGetBuffer};
 
 window.__v129TestAPI={state,runDungeonTests,runDungeonTestsSafely,isMonsterVisibleInCurrentPlayerView,appendMonsterActionMessage,startDungeonFromVillage,
   v129CreateGearInstance,v129GetGearInstance,v129ReconcileInventoryGearIds,v129GetInventoryGearId,v129GearName,v129StoredGearName,v129InventoryGearName,
