@@ -1194,7 +1194,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.144.0";
+const VERSION = "v0.145.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1517,7 +1517,7 @@ function getMonsterExperienceReward(monster){
    Corner attack and wall passage are intentionally separate capabilities:
    角抜け affects diagonal physical attacks only; 壁抜け also permits movement
    through wall tiles and attacks from / into walls. */
-const INNATE_MONSTER_TRAITS_BY_SPECIES_ID = Object.freeze({"dq-004":["ふゆう"],"dq-008":["ふゆう"],"dq-010":["ふゆう"],"dq-006":["ふゆう"],"dq-034":["ふゆう","きまぐれ"],"dq-036":["ふゆう","きまぐれ"],"dq-040":["ふゆう","きまぐれ"],"dq-043":["ふゆう","きまぐれ"],"dq-035":["ふゆう"],"dq-038":["ふゆう"],"dq-039":["ふゆう","こごえるふぶき","そよかぜのかご"],"dq-042":["ふゆう"],"dq-037":["ふゆう","ほのおむこう"],"dq-041":["ふゆう","こおりむこう"],"dq-044":["ふゆう"],"dq-046":["ふゆう","迅速"],"dq-047":["ふゆう","迅速"],"dq-071":["ふゆう","ひのいき","そよかぜのかご"],"dq-072":["ふゆう","ひのいき","そよかぜのかご"],"dq-077":["ふゆう","こおりのいき","そよかぜのかご"],"dq-078":["ふゆう","つめたいいき"],"dq-114":["ふゆう"],"dq-115":["ふゆう","きまぐれ","壁抜け"],"dq-117":["ふゆう"],"dq-125":["ふゆう"],"dq-123":["ふゆう"],"dq-122":["ふゆう","きまぐれ","とうめい"],"dq-144":["ふゆう"],"dq-141":["ふゆう"],"dq-142":["ふゆう"],"dq-027":["ふゆう","ようすをみる","木の矢うち"],"dq-165":["ふゆう"],"dq-174":["ふゆう","俊足"],"dq-184":["ふゆう","かえんのいき","そよかぜのかご"],"dq-183":["ふゆう","こおりのいき","そよかぜのかご"],"dq-178":["ふゆう"],"dq-205":["ふゆう","きまぐれ","すいちゅういどう","しびれムチ"],"dq-159":["ふゆう"],"dq-161":["ふゆう","俊足","まだんはんしゃ"],"dq-146":["ふゆう","ひのいき"],"dq-216":["ふゆう","つめたいいき"],"dq-199":["ふゆう"],"dq-203":["ふゆう"],"dq-200":["ふゆう","俊足","きまぐれ","とうめい"],"dq-204":["ふゆう","迅速","きまぐれ","とうめい"],"dq-045":["ふゆう","かがやくいき","つむじかぜのかご"],"dq-007":["俊足","ひっしでにげる"],"dq-162":["俊足","ひっしでにげる"],"dq-014":["俊足","ようすをみる"],"dq-017":["俊足","ようすをみる"],"dq-021":["俊足"],"dq-022":["俊足"],"dq-024":["俊足","ようすをみる"],"dq-030":["俊足","ようすをみる","銀の矢うち"],"dq-031":["俊足"],"dq-058":["俊足"],"dq-074":["俊足"],"dq-079":["俊足","こおりのいき"],"dq-181":["俊足","こおりのいき","そよかぜのかご"],"dq-131":["俊足","きまぐれ","とうめい"],"dq-156":["俊足","まだんはんしゃ"],"dq-009":["迅速","ひっしでにげる"],"dq-127":["迅速","きまぐれ","壁抜け"],"dq-221":["迅速","まだんはんしゃ"],"dq-084":["ひっしでにげる"],"dq-091":["ひっしでにげる"],"dq-097":["ひっしでにげる"],"dq-029":["ようすをみる"],"dq-148":["ようすをみる","ふういんむこう"],"dq-158":["ようすをみる"],"dq-218":["ようすをみる"],"dq-012":["かおをあらう"],"dq-018":["かおをあらう"],"dq-023":["かおをあらう","しびれムチ"],"dq-132":["角抜け","ジャンプ","すいちゅういどう"],"dq-209":["角抜け","ジャンプ","すいちゅういどう","かえんのいき"],"dq-211":["角抜け","ジャンプ","すいちゅういどう"],"dq-149":["ふんばる"],"dq-157":["ふんばる"],"dq-185":["ふんばる","レーザー"],"dq-133":["すいちゅういどう"],"dq-134":["すいちゅういどう"],"dq-135":["すいちゅういどう","てっぽうみず","イカスミ","おえかき"],"dq-136":["すいちゅういどう","鈍足"],"dq-137":["すいちゅういどう"],"dq-138":["すいちゅういどう"],"dq-101":["すいちゅういどう"],"dq-215":["すいちゅういどう"],"dq-206":["すいちゅういどう"],"dq-207":["すいちゅういどう"],"dq-208":["すいちゅういどう","てっぽうみず","イカスミ"],"dq-210":["すいちゅういどう"],"dq-212":["すいちゅういどう","鈍足"],"dq-213":["すいちゅういどう"],"dq-214":["すいちゅういどう","鈍足"],"dq-003":["どくむこう"],"dq-089":["どくむこう"],"dq-108":["まひむこう"],"dq-104":["すいみんむこう"],"dq-094":["すいみんむこう"],"dq-120":["ふういんむこう"],"dq-102":["おどりむこう","あつあつキッス"],"dq-119":["おどりむこう","のろいのささやき"],"dq-128":["おどりむこう","のろいのつぶやき"],"dq-147":["ほのおむこう","ほのおでぶんれつ","ひのいき"],"dq-150":["こおりむこう","こおりでぶんれつ"],"dq-143":["まだんはんしゃ"],"dq-098":["ぶんれつ"],"dq-124":["ぶんれつ"],"dq-116":["ぶんれつ"],"dq-090":["どくでぶんれつ"],"dq-092":["どくでぶんれつ"],"dq-095":["どくでぶんれつ"],"dq-139":["ゆうばく"],"dq-145":["ゆうばく","じばくのかまえ"],"dq-154":["ゆうばく"],"dq-105":["ひのいき","そよかぜのかご"],"dq-076":["かえんのいき","つむじかぜのかご"],"dq-073":["かえんのいき"],"dq-080":["はげしいほのお"],"dq-081":["はげしいほのお","おいかぜのかご"],"dq-179":["はげしいほのお"],"dq-182":["しゃくねつ"],"dq-187":["しゃくねつ","かみかぜのかご"],"dq-050":["木の矢うち"],"dq-048":["鉄の矢うち"],"dq-167":["毒の矢うち"],"dq-075":["スクリュー"],"dq-082":["スクリュー"],"dq-186":["スクリュー"],"dq-188":["レーザー"],"dq-129":["くさったえき"],"dq-197":["くさったえき"],"dq-198":["くさったえき"],"dq-011":["さそうおどり","ふしぎなおどり"],"dq-016":["さそうおどり","ハッスルダンス"],"dq-052":["さそうおどり"],"dq-067":["さそうおどり"],"dq-166":["さそうおどり"],"dq-193":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-093":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-113":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-153":["さそうおどり"],"dq-083":["ふしぎなおどり","ハッスルダンス"],"dq-103":["ふしぎなおどり","ハッスルダンス"],"dq-096":["ふしぎなおどり","ハッスルダンス"],"dq-155":["ふしぎなおどり","あやしいおどり","ハッスルダンス"],"dq-140":["あやしいおどり"],"dq-055":["にらみつけ"],"dq-066":["にらみつけ"],"dq-111":["じょうねつキッス"],"dq-195":["しゃくねつキッス"],"dq-025":["とうぞくのはな"],"dq-026":["みみうち"],"dq-051":["つえひろい","つえをふる"],"dq-061":["つえひろい","つえをふる"],"dq-064":["つえひろい","つえをふる"],"dq-202":["のろいのことだま"],"dq-190":["ミナデイン","こうげきしっぱい","まほうしっぱい"],"dq-085":["こうげきしっぱい","まほうしっぱい"],"dq-086":["こうげきしっぱい","まほうしっぱい"],"dq-087":["こうげきしっぱい","まほうしっぱい"],"dq-088":["こうげきしっぱい","まほうしっぱい"],"dq-189":["こうげきしっぱい","まほうしっぱい"],"dq-191":["こうげきしっぱい","まほうしっぱい"],"dq-192":["こうげきしっぱい","まほうしっぱい"],"dq-057":["威圧感"],"dq-171":["威圧感"],"dq-177":["威圧感"]});
+const INNATE_MONSTER_TRAITS_BY_SPECIES_ID = Object.freeze({"dq-004":["ふゆう"],"dq-008":["ふゆう"],"dq-010":["ふゆう"],"dq-006":["ふゆう"],"dq-034":["ふゆう","きまぐれ"],"dq-036":["ふゆう","きまぐれ"],"dq-040":["ふゆう","きまぐれ"],"dq-043":["ふゆう","きまぐれ"],"dq-035":["ふゆう"],"dq-038":["ふゆう"],"dq-039":["ふゆう","こごえるふぶき","そよかぜのかご"],"dq-042":["ふゆう"],"dq-037":["ふゆう","ほのおむこう"],"dq-041":["ふゆう","こおりむこう"],"dq-044":["ふゆう"],"dq-046":["ふゆう","迅速"],"dq-047":["ふゆう","迅速"],"dq-071":["ふゆう","ひのいき","そよかぜのかご"],"dq-072":["ふゆう","ひのいき","そよかぜのかご"],"dq-077":["ふゆう","こおりのいき","そよかぜのかご"],"dq-078":["ふゆう","つめたいいき"],"dq-114":["ふゆう"],"dq-115":["ふゆう","きまぐれ","壁抜け"],"dq-117":["ふゆう"],"dq-125":["ふゆう"],"dq-123":["ふゆう"],"dq-122":["ふゆう","きまぐれ","とうめい"],"dq-144":["ふゆう"],"dq-141":["ふゆう"],"dq-142":["ふゆう"],"dq-027":["ふゆう","ようすをみる","木の矢うち"],"dq-165":["ふゆう"],"dq-174":["ふゆう","俊足"],"dq-184":["ふゆう","かえんのいき","そよかぜのかご"],"dq-183":["ふゆう","こおりのいき","そよかぜのかご"],"dq-178":["ふゆう"],"dq-205":["ふゆう","きまぐれ","すいちゅういどう","しびれムチ"],"dq-159":["ふゆう"],"dq-161":["ふゆう","俊足","まだんはんしゃ"],"dq-146":["ふゆう","ひのいき"],"dq-216":["ふゆう","つめたいいき"],"dq-199":["ふゆう"],"dq-203":["ふゆう"],"dq-200":["ふゆう","俊足","きまぐれ","とうめい"],"dq-204":["ふゆう","迅速","きまぐれ","とうめい"],"dq-045":["ふゆう","かがやくいき","つむじかぜのかご"],"dq-007":["俊足","ひっしでにげる"],"dq-162":["俊足","ひっしでにげる"],"dq-014":["俊足","ようすをみる"],"dq-017":["俊足","ようすをみる"],"dq-021":["俊足"],"dq-022":["俊足"],"dq-024":["俊足","ようすをみる"],"dq-030":["俊足","ようすをみる","銀の矢うち"],"dq-031":["俊足"],"dq-058":["俊足"],"dq-074":["俊足"],"dq-079":["俊足","こおりのいき"],"dq-181":["俊足","こおりのいき","そよかぜのかご"],"dq-131":["俊足","きまぐれ","とうめい"],"dq-156":["俊足","まだんはんしゃ"],"dq-009":["迅速","ひっしでにげる"],"dq-127":["迅速","きまぐれ","壁抜け"],"dq-221":["迅速","まだんはんしゃ"],"dq-084":["ひっしでにげる"],"dq-091":["ひっしでにげる"],"dq-097":["ひっしでにげる"],"dq-029":["ようすをみる"],"dq-148":["ようすをみる","ふういんむこう"],"dq-158":["ようすをみる"],"dq-218":["ようすをみる"],"dq-012":["かおをあらう"],"dq-018":["かおをあらう"],"dq-023":["かおをあらう","しびれムチ"],"dq-132":["角抜け","ジャンプ","すいちゅういどう"],"dq-209":["角抜け","ジャンプ","すいちゅういどう","かえんのいき"],"dq-211":["角抜け","ジャンプ","すいちゅういどう"],"dq-149":["ふんばる"],"dq-157":["ふんばる"],"dq-185":["ふんばる","レーザー"],"dq-133":["すいちゅういどう"],"dq-134":["すいちゅういどう"],"dq-135":["すいちゅういどう","てっぽうみず","イカスミ","おえかき"],"dq-136":["すいちゅういどう","鈍足"],"dq-137":["すいちゅういどう"],"dq-138":["すいちゅういどう"],"dq-101":["すいちゅういどう"],"dq-215":["すいちゅういどう"],"dq-206":["すいちゅういどう"],"dq-207":["すいちゅういどう"],"dq-208":["すいちゅういどう","てっぽうみず","イカスミ"],"dq-210":["すいちゅういどう"],"dq-212":["すいちゅういどう","鈍足"],"dq-213":["すいちゅういどう"],"dq-214":["すいちゅういどう","鈍足"],"dq-003":["どくむこう"],"dq-089":["どくむこう"],"dq-108":["まひむこう"],"dq-104":["すいみんむこう"],"dq-094":["すいみんむこう"],"dq-120":["ふういんむこう"],"dq-102":["おどりむこう","あつあつキッス"],"dq-119":["おどりむこう","のろいのささやき"],"dq-128":["おどりむこう","のろいのつぶやき"],"dq-147":["ほのおむこう","ほのおでぶんれつ","ひのいき"],"dq-150":["こおりむこう","こおりでぶんれつ"],"dq-143":["まだんはんしゃ"],"dq-098":["ぶんれつ"],"dq-124":["ぶんれつ"],"dq-116":["ぶんれつ"],"dq-090":["どくでぶんれつ"],"dq-092":["どくでぶんれつ"],"dq-095":["どくでぶんれつ"],"dq-139":["ゆうばく"],"dq-145":["ゆうばく","じばくのかまえ"],"dq-154":["ゆうばく"],"dq-105":["ひのいき","そよかぜのかご"],"dq-076":["かえんのいき","つむじかぜのかご"],"dq-073":["かえんのいき"],"dq-080":["はげしいほのお"],"dq-081":["はげしいほのお","おいかぜのかご"],"dq-179":["はげしいほのお"],"dq-182":["しゃくねつ"],"dq-187":["しゃくねつ","かみかぜのかご"],"dq-050":["木の矢うち"],"dq-048":["鉄の矢うち"],"dq-167":["毒の矢うち"],"dq-075":["スクリュー"],"dq-082":["スクリュー"],"dq-186":["スクリュー"],"dq-188":["レーザー"],"dq-129":["くさったえき"],"dq-197":["くさったえき"],"dq-198":["くさったえき"],"dq-011":["ふしぎなおどり"],"dq-016":["ハッスルダンス"],"dq-052":["さそうおどり"],"dq-067":["さそうおどり"],"dq-166":["さそうおどり"],"dq-193":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-093":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-113":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-153":["さそうおどり"],"dq-083":["ふしぎなおどり","ハッスルダンス"],"dq-103":["ふしぎなおどり","ハッスルダンス"],"dq-096":["ふしぎなおどり","ハッスルダンス"],"dq-155":["ふしぎなおどり","あやしいおどり","ハッスルダンス"],"dq-140":["あやしいおどり"],"dq-055":["にらみつけ"],"dq-066":["にらみつけ"],"dq-111":["じょうねつキッス"],"dq-195":["しゃくねつキッス"],"dq-025":["とうぞくのはな"],"dq-026":["みみうち"],"dq-051":["つえひろい","つえをふる"],"dq-061":["つえひろい","つえをふる"],"dq-064":["つえひろい","つえをふる"],"dq-202":["のろいのことだま"],"dq-190":["ミナデイン","こうげきしっぱい","まほうしっぱい"],"dq-085":["こうげきしっぱい","まほうしっぱい"],"dq-086":["こうげきしっぱい","まほうしっぱい"],"dq-087":["こうげきしっぱい","まほうしっぱい"],"dq-088":["こうげきしっぱい","まほうしっぱい"],"dq-189":["こうげきしっぱい","まほうしっぱい"],"dq-191":["こうげきしっぱい","まほうしっぱい"],"dq-192":["こうげきしっぱい","まほうしっぱい"],"dq-057":["威圧感"],"dq-171":["威圧感"],"dq-177":["威圧感"]});
 const INNATE_MONSTER_TRAITS_BY_NAME = Object.freeze({"WORLD":Object.freeze(["そくしむこう","威圧感"] )});
 const MONSTER_TRAIT_DISTANCE_BY_SPECIES_ID = Object.freeze({
   "dq-014":2,"dq-017":2,"dq-024":2,"dq-027":2,"dq-030":2,"dq-029":2,
@@ -1658,7 +1658,7 @@ function addCompanionExperience(companion,amount,sourceLabel="敵を倒した"){
   while(nextLevel<COMPANION_MONSTER_STAT_CAPS.level&&companion.experience>=getCompanionCumulativeExperienceThreshold(growthType,nextLevel+1))nextLevel++;
   if(nextLevel>oldLevel){
     const previousMaxHp=companion.maxHp;
-    companion.level=nextLevel;applyCompanionGrowthStats(companion,previousMaxHp);
+    companion.level=nextLevel;applyCompanionGrowthStats(companion,previousMaxHp);companion.hp=companion.maxHp;
     const notice=announceCompanionMonsterLevelUp(companion,oldLevel,nextLevel);
     return {gained:amount,levels:notice.levels,message:`${companion.name||"仲間モンスター"}は${sourceLabel}経験値${amount.toLocaleString("ja-JP")}を獲得し、レベル${nextLevel}になった。`};
   }
@@ -8005,7 +8005,10 @@ function getMonsterEffectiveTraits(actor){
   const merged=[...new Set([...speciesTraits,...runtimeTraits,...nameTraits,...saved,...learnedTraits].filter(trait=>typeof trait==="string"&&trait.trim().length>0))];
   /* Shadow no longer splits. Filter stale saved trait arrays as well as the
      current species master so older save files cannot retain the old behavior. */
-  return speciesId==="dq-122"?merged.filter(trait=>trait!=="ぶんれつ"):merged;
+  const shadowSafe=speciesId==="dq-122"?merged.filter(trait=>trait!=="ぶんれつ"):merged;
+  /* v0.145.0: Momonga and Daxbill have permanently forgotten さそうおどり.
+     Filter stale actor traits as well as current master data so existing saves migrate. */
+  return speciesId==="dq-011"||speciesId==="dq-016"?shadowSafe.filter(trait=>trait!=="さそうおどり"):shadowSafe;
 }
 function hasMonsterTrait(actor,traitId){
   return typeof traitId==="string"&&getMonsterEffectiveTraits(actor).includes(traitId);
@@ -8589,9 +8592,13 @@ function resolveCompanionMonsterAttackSingle(companion,target=null,options={}){
     if(!hasMonsterStatusEffect(companion,"confusion"))return {acted:false,hit:false,defeated:false,damage:0,message:""};
     /* Confused allies can hit another ally or Sakura; this branch deliberately
        reuses the enemy attack resolver so target HP remains authoritative. */
-    const pseudo={...companion,name:companion.name||"仲間モンスター"};
+    const pseudo={...companion,name:companion.name||"仲間モンスター",hostile:true,faction:"enemy"};
+    const targetHpBefore=target===state.player?state.status.hp:target.hp;
     const result=resolveEnemyMonsterAttack(pseudo,target);
-    return {acted:true,hit:true,defeated:target.hp<=0,damage:0,target,direction,message:result};
+    const targetHpAfter=target===state.player?state.status.hp:target.hp;
+    const actualDamage=Math.max(0,targetHpBefore-targetHpAfter);
+    const targetDefeated=target===state.player?state.status.hp<=0:target.hp<=0;
+    return {acted:true,hit:actualDamage>0,defeated:targetDefeated,damage:actualDamage,target,direction,message:result};
   }
   const hpBeforeStrike=target.hp;
   const weapon=getActorEquippedWeaponDefinition(companion);
@@ -8795,8 +8802,8 @@ function findFirstMonsterProjectileCollision(actor,intendedTarget){
   return hits[0]?.target||intendedTarget;
 }
 function getBreathDamage(trait){
-  return ({"ひのいき":15,"かえんのいき":30,"はげしいほのお":50,"しゃくねつ":80,
-    "つめたいいき":10,"こおりのいき":20,"こごえるふぶき":30,"かがやくいき":40})[trait]||0;
+  return ({"ひのいき":10,"かえんのいき":20,"はげしいほのお":30,"しゃくねつ":40,
+    "つめたいいき":5,"こおりのいき":10,"こごえるふぶき":15,"かがやくいき":20})[trait]||0;
 }
 function isFireBreathTrait(trait){return ["ひのいき","かえんのいき","はげしいほのお","しゃくねつ"].includes(trait);}
 function applyMonsterTraitDamage(target,damage,damageType="physical",sourceActor=null,sourceLabel="特殊攻撃"){
@@ -9027,9 +9034,12 @@ function getTraitSpecialAttackChoice(actor,targets=getMonsterTargetCandidates(ac
   for(const skill of skillTraits){
     if(!hasMonsterTrait(actor,skill))continue;
     if(skill==="ハッスルダンス"){
-      const allies=(actor.faction==="companion"||actor.hostile===false?state.companions:state.monsters)
-        .filter(a=>a&&a!==actor&&a.hp>0&&canMonsterPerceiveActor(actor,a)&&Math.max(Math.abs(a.x-actor.x),Math.abs(a.y-actor.y))===1&&a.hp<a.maxHp);
-      if(allies.length)skillChoices.push({trait:skill,targets:allies,kind:"support"});
+      const companionFaction=actor.faction==="companion"||actor.hostile===false||(state.companions||[]).includes(actor);
+      const allies=companionFaction?[state.player,...(state.companions||[])]:[...(state.monsters||[])];
+      const injured=allies.filter(a=>a&&a.hp!==0&&(a===state.player?state.status.hp<getPlayerEffectiveMaxHp():a.hp>0&&a.hp<a.maxHp)&&
+        (a===actor||canMonsterPerceiveActor(actor,a))&&Math.max(Math.abs(a.x-actor.x),Math.abs(a.y-actor.y))<=1);
+      if(actor.hp>0&&actor.hp<actor.maxHp&&!injured.includes(actor))injured.unshift(actor);
+      if(injured.length&&!(typeof v145HasHealingBeenUsed==="function"&&v145HasHealingBeenUsed(actor)))skillChoices.push({trait:skill,targets:injured,kind:"support",_v145HealingAction:true});
       continue;
     }
     if(skill==="ミナデイン"){
@@ -9047,6 +9057,8 @@ function getTraitSpecialAttackChoice(actor,targets=getMonsterTargetCandidates(ac
     const d=Math.max(Math.abs(target.x-actor.x),Math.abs(target.y-actor.y));
     if(d<=1&&canPerformPhysicalMeleeAttack(actor,target))skillChoices.push({trait:skill,target,kind:"status"});
   }
+  const healingDanceChoice=skillChoices.find(choice=>choice&&choice.trait==="ハッスルダンス");
+  if(healingDanceChoice)return healingDanceChoice;
   if(!skillChoices.length)return null;
   if(skillChoices.length===1)return skillChoices[0];
   const roll=Math.random();
@@ -9106,13 +9118,16 @@ function resolveMonsterTraitAction(actor,choice){
     const amount=Number.isFinite(choice.healAmount)?choice.healAmount:(MONSTER_HEALING_SPELLS[trait]||0);
     const healed=[];
     for(const target of targets){
-      if(!target||target.hp<=0||!Number.isFinite(target.maxHp)||target.maxHp<=0)continue;
-      const before=target.hp;target.hp=Math.min(target.maxHp,target.hp+amount);
-      if(target.hp>before){
-        healed.push(`${target===actor?"自分":(target.name||"味方")}のHPが${target.hp-before}回復した`);
-        if(target===state.player)renderStatusPanel();
-        else if(state.companions.includes(target))startCompanionHitMotion(target,0,0);
-      }
+      if(!target)continue;
+      const isPlayer=target===state.player;
+      const currentHp=isPlayer?state.status.hp:target.hp;
+      const maximumHp=isPlayer?getPlayerEffectiveMaxHp():target.maxHp;
+      if(!Number.isFinite(currentHp)||currentHp<=0||!Number.isFinite(maximumHp)||maximumHp<=0)continue;
+      const after=Math.min(maximumHp,currentHp+amount);
+      if(after<=currentHp)continue;
+      if(isPlayer){state.status.hp=after;renderStatusPanel();}
+      else{target.hp=after;if(state.companions.includes(target))startCompanionHitMotion(target,0,0);}
+      healed.push(`${target===actor?"自分":(target.name||"味方")}のHPが${after-currentHp}回復した`);
     }
     return `${label}は${trait}を唱えた！ ${healed.length?healed.join("。")+"。":"しかしHPは回復しなかった。"}`;
   }
@@ -9153,8 +9168,13 @@ function resolveMonsterTraitAction(actor,choice){
     return `${label}は死のムチを振り回した！ ${messages.filter(Boolean).join(" ")}`;
   }
   if(trait==="ハッスルダンス"){
-    for(const ally of targets)ally.hp=Math.min(ally.maxHp||ally.hp,ally.hp+50);
-    return `${label}はハッスルダンスを踊った！ 仲間${targets.length}体のHPが50回復した。`;
+    let healedCount=0;
+    for(const ally of targets){
+      if(!ally)continue;
+      if(ally===state.player){const before=state.status.hp;state.status.hp=Math.min(getPlayerEffectiveMaxHp(),state.status.hp+50);if(state.status.hp>before){healedCount++;renderStatusPanel();}}
+      else if(Number.isFinite(ally.hp)&&Number.isFinite(ally.maxHp)){const before=ally.hp;ally.hp=Math.min(ally.maxHp,ally.hp+50);if(ally.hp>before)healedCount++;}
+    }
+    return `${label}はハッスルダンスを踊った！ 仲間${healedCount}体のHPが50回復した。`;
   }
   if(trait==="ミナデイン"){
     const party=(actor.faction==="companion"||actor.hostile===false?state.companions:state.monsters);
@@ -9326,6 +9346,30 @@ function prepareEnemyMonsterTurnPlan(){
     const budget=createMonsterTurnActionBudget(monster);
 
     if(isMonsterMovementBlockedByStatus(monster))continue;
+    /* v0.145.0: confusion takes priority over deliberate AI, skills, dance and fleeing.
+       A confused enemy may strike Sakura, companions, or another enemy monster. */
+    if(hasMonsterStatusEffect(monster,"confusion")){
+      while(budget.actionsUsed<budget.maxActions&&state.monsters.includes(monster)){
+        const possibleTargets=[state.player,...(state.monsters||[]).filter(actor=>actor&&actor!==monster&&!actor.isShopkeeper&&actor.hp>0),
+          ...(state.companions||[]).filter(actor=>actor&&actor.hp>0)];
+        const adjacentTargets=possibleTargets.filter(target=>target&&target!==monster&&
+          (target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0)&&
+          budget.can("attack")&&canPerformPhysicalMeleeAttack(monster,target));
+        if(adjacentTargets.length){
+          const target=adjacentTargets[Math.floor(Math.random()*adjacentTargets.length)];
+          const intent=makeAttackIntent(monster,target);
+          if(intent){attackActions.push(intent);budget.consume("attack");continue;}
+        }
+        if(hasMonsterStatusEffect(monster,"pinned")||!budget.can("move"))break;
+        const randomSteps=Object.values(GRID_DIRECTION_OFFSETS).map(offset=>({x:monster.x+offset.dx,y:monster.y+offset.dy}))
+          .filter(step=>isLegalMonsterMoveStep(monster,step,state.player,state.tiles,state.monsters,state.companions)&&!isSanctuaryAt(step.x,step.y));
+        if(!randomSteps.length)break;
+        const step=randomSteps[Math.floor(Math.random()*randomSteps.length)];
+        if(!applyMoveIntent(monster,step,`${monster.name}は混乱している！`))break;
+        budget.consume("move");
+      }
+      continue;
+    }
     if(hasMonsterStatusEffect(monster,"fear")){
       while(budget.can("move")&&state.monsters.includes(monster)){
         const currentDistance=Math.max(Math.abs(monster.x-state.player.x),Math.abs(monster.y-state.player.y));
@@ -9594,7 +9638,7 @@ function processEnemyMonsterTurnPhase(){
    contract before the first recruitable monster is added. */
 function processCompanionMonsterMovementPhase(){
   const events=[];
-  for(const companion of state.companions){
+  for(const companion of (typeof v145GetCompanionExecutionOrder==="function"?v145GetCompanionExecutionOrder():state.companions)){
     if(!companion||isMonsterMovementBlockedByStatus(companion)||hasMonsterStatusEffect(companion,"pinned")||
        !isMonsterActionReadyThisTurn(companion))continue;
     updateMonsterTraitKnowledge(companion);
@@ -9613,6 +9657,18 @@ function processCompanionMonsterMovementPhase(){
         const wandMessages=tryPickupMonsterWandsAtPosition(companion);if(wandMessages.length)events.push(...wandMessages);
         return true;
       };
+      if(hasMonsterStatusEffect(companion,"confusion")){
+        const adjacent=[state.player,...(state.monsters||[]).filter(actor=>actor&&actor.hp>0&&!actor.isShopkeeper),
+          ...(state.companions||[]).filter(actor=>actor&&actor!==companion&&actor.hp>0)]
+          .filter(target=>target&&target!==companion&&(target===state.player?state.status.hp>0:target.hp>0)&&canPerformPhysicalMeleeAttack(companion,target));
+        if(!adjacent.length&&!hasMonsterStatusEffect(companion,"pinned")&&budget.can("move")){
+          const randomSteps=Object.values(GRID_DIRECTION_OFFSETS).map(offset=>({x:companion.x+offset.dx,y:companion.y+offset.dy}))
+            .filter(step=>isLegalMonsterMoveStep(companion,step,state.player,state.tiles,state.monsters,state.companions)&&!isSanctuaryAt(step.x,step.y));
+          if(randomSteps.length){const step=randomSteps[Math.floor(Math.random()*randomSteps.length)];
+            if(moveOneStep(step))events.push(`${companion.name||"仲間モンスター"}は混乱している！`);}
+        }
+        break;
+      }
       if(hasMonsterStatusEffect(companion,"fear")){
         const threat=getNearestMonsterTarget(companion,v142GetCompanionTargetMonsters(companion).filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m)));
         if(threat){
@@ -9704,6 +9760,20 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
     let guard=0;
     while(guard++<budget.maxActions&&budget.actionsUsed<budget.maxActions){
       const before=budget.actionsUsed;
+      if(hasMonsterStatusEffect(companion,"confusion")){
+        if(!budget.can("attack"))break;
+        const strikeCount=getMonsterNormalAttackStrikeCount(companion);
+        let acted=false;
+        for(let strike=0;strike<strikeCount;strike++){
+          const result=resolveCompanionMonsterAttackSingle(companion,null,{skipActionBudget:strike>0});
+          if(!result?.acted){if(strike===0)break;else break;}
+          acted=true;
+          if(result.message)appendMonsterActionMessage(events,companion,strikeCount>1?`${strike+1}撃目：${result.message}`:result.message);
+          if(result.target&&(result.target===state.player?state.status.hp<=0:result.target.hp<=0))break;
+        }
+        if(!acted||budget.actionsUsed===before)break;
+        continue;
+      }
       if(companion._whimsyWaitPendingTurn===state.turnCount){
         companion._whimsyWaitPendingTurn=-1;appendMonsterActionMessage(events,companion,`${companion.name||"仲間モンスター"}は気まぐれに様子を見ている。`);budget.consume("other");continue;
       }
@@ -17201,7 +17271,7 @@ function runDungeonTests(){
       const target={x:12,y:12,hp:100};
       const breath=findTraitBreathTarget(owner,null,[target]);
       const ok=hasMonsterTrait(owner,"はげしいほのお")&&hasMonsterTrait(owner,"おいかぜのかご")&&
-        breath&&breath.scope==="room"&&breath.target===target&&getBreathDamage("はげしいほのお")===50;
+        breath&&breath.scope==="room"&&breath.target===target&&getBreathDamage("はげしいほのお")===30;
       results.push({name:"TEST-536 ブレスは持ち主本人の加護範囲で対象1匹を選び、設定ダメージを使うか",pass:!!ok,detail:`scope=${breath?.scope||"none"}; oneTarget=${breath?.target===target}; damage=${getBreathDamage("はげしいほのお")}`});
     }finally{state.rooms=savedRooms;}
   }
@@ -17854,8 +17924,8 @@ function runDungeonTests(){
     }catch(error){actions.push(`ERROR:${error?.message||"exception"}`);}
     finally{state.tiles=old.tiles;state.player=old.player;state.status=old.status;state.monsters=old.monsters;
       state.companions=old.companions;state.turnCount=old.turn;Math.random=old.random;}
-    const ok=actions.includes("さそうおどり")&&actions.includes("ふしぎなおどり")&&actions.includes("通常攻撃");
-    results.push({name:"TEST-589 ももんじゃがさそうおどり・ふしぎなおどり・通常攻撃をそれぞれ選択できる",pass:ok,detail:`actions=${actions.join(" → ")}`});
+    const ok=!actions.includes("さそうおどり")&&actions.includes("ふしぎなおどり")&&actions.includes("通常攻撃");
+    results.push({name:"TEST-589 ももんじゃはさそうおどりを使わず、ふしぎなおどり・通常攻撃は維持する",pass:ok,detail:`actions=${actions.join(" → ")}`});
   }
 
   // TEST-590: an enemy produced by split is inert for its appearance turn,
@@ -27420,6 +27490,7 @@ function awardPlayerExperience(amount,source="経験値"){
   const result=calculateExperienceAward(state.status,amount);
   if(!result || result.gainedExperience<=0) return {gainedExperience:0,levelUps:[],status:state.status};
   state.status={...result.status};
+  if(Array.isArray(result.levelUps)&&result.levelUps.length>0){const levelUpMaxHp=getPlayerEffectiveMaxHp(state.status,state.equipment);if(Number.isFinite(levelUpMaxHp))state.status.hp=levelUpMaxHp;}
   renderStatusPanel();
   const messages=[`${PLAYER_NAME}は経験値を${formatExperience(result.gainedExperience)}ポイント獲得した！`];
   if(result.levelUps.length>0){
@@ -35404,15 +35475,15 @@ window.runSakuraV121DetailedChecks=function(){
     state.turnCount++;const ready=getTraitSpecialAttackChoice(gaze,[])?.kind==="v121-gaze";
     record("⑨ gaze area, transparency, 6-8 turn duration and 12-turn cooldown",gazeTargets&&gazeEffect&&blocked&&ready,`durations=${confusionDurations.join(",")}; cooldown=${gaze.v121GazeCooldownUntilTurn}`);
 
-    /* ⑩ / ⑪ Heal skills are available at exact thresholds, include self and heal no more than max. */
+    /* ⑩ / ⑪ Healing now uses a 25% roll and any missing HP point; effects remain capped. */
     state.rooms=[{x:1,y:1,w:10,h:10}];state.companions=[];
     const emperor=makeActor("dq-006",3,3);emperor.hp=80;const allyHeal=makeActor("dq-020",4,4);allyHeal.hp=20;state.monsters=[emperor,allyHeal];
-    Math.random=()=>.3329;const healChoice=getTraitSpecialAttackChoice(emperor,[]);
+    Math.random=()=>.2499;const healChoice=getTraitSpecialAttackChoice(emperor,[]);
     const oldSkillSounds=v112PlaySkillSound;v112PlaySkillSound=name=>callSound.push(name);
     const oldAura=v112QueueAuraEffect;v112QueueAuraEffect=()=>{};const oldCombat=v112QueueCombatEffect;v112QueueCombatEffect=()=>{};render=()=>{};renderStatusPanel=()=>{};
     const healText=resolveMonsterTraitAction(emperor,healChoice);
     const healOk=healChoice?.kind==="v121-heal50"&&emperor.hp===100&&allyHeal.hp===70&&healText.includes("ベホマラー");
-    const emperorNoNeed=makeActor("dq-006",3,3);emperorNoNeed.hp=80;const healthyAlly=makeActor("dq-020",4,4);healthyAlly.hp=60;state.monsters=[emperorNoNeed,healthyAlly];Math.random=()=>0;
+    const emperorNoNeed=makeActor("dq-006",3,3);emperorNoNeed.hp=emperorNoNeed.maxHp;const healthyAlly=makeActor("dq-020",4,4);healthyAlly.hp=healthyAlly.maxHp;state.monsters=[emperorNoNeed,healthyAlly];Math.random=()=>0;
     const noUnneededHeal=getTraitSpecialAttackChoice(emperorNoNeed,[])?.kind!=="v121-heal50";
     const king=makeActor("dq-160",3,3);king.hp=10;const kingAlly=makeActor("dq-020",4,4);kingAlly.hp=40;state.monsters=[king,kingAlly];Math.random=()=>.2499;
     const fullChoice=getTraitSpecialAttackChoice(king,[]);const fullText=resolveMonsterTraitAction(king,fullChoice);
@@ -38446,6 +38517,364 @@ window.runSakuraV144MonsterHouseMusicTouchChecks=function(){
   return {version:VERSION,total:checks.length,passed:checks.filter(check=>check.pass).length,
     failed:checks.filter(check=>!check.pass),checks};
 };
+
+
+/* =====================================================================
+   v0.145.0 COMPANION FOLLOW / HEALING / BREATH / CONFUSION INTEGRATION
+   ===================================================================== */
+const v145ActorTurnMemory=new WeakMap();
+function v145GetActorTurnMemory(actor){
+  if(!actor||typeof actor!=="object")return null;
+  let memory=v145ActorTurnMemory.get(actor);
+  if(!memory||memory.turn!==state.turnCount){memory={turn:state.turnCount,rolls:Object.create(null),healingUsed:false};v145ActorTurnMemory.set(actor,memory);}
+  return memory;
+}
+function v145RollActorChance(actor,key,chance,randomFn=Math.random){
+  const memory=v145GetActorTurnMemory(actor);if(!memory)return false;
+  if(Object.prototype.hasOwnProperty.call(memory.rolls,key))return memory.rolls[key];
+  const roll=typeof randomFn==="function"?randomFn():NaN;
+  const passed=Number.isFinite(roll)&&roll>=0&&roll<1&&roll<chance;
+  memory.rolls[key]=passed;return passed;
+}
+function v145HasHealingBeenUsed(actor){return v145GetActorTurnMemory(actor)?.healingUsed===true;}
+function v145MarkHealingUsed(actor){const memory=v145GetActorTurnMemory(actor);if(memory)memory.healingUsed=true;}
+function v145CurrentHp(target){return target===state.player?state.status.hp:target?.hp;}
+function v145MaximumHp(target){return target===state.player?getPlayerEffectiveMaxHp():target?.maxHp;}
+function v145IsAlive(target){return target===state.player?state.status.hp>0:!!target&&Number.isFinite(target.hp)&&target.hp>0;}
+function v145IsInjured(target){
+  const current=v145CurrentHp(target),maximum=v145MaximumHp(target);
+  return v145IsAlive(target)&&Number.isFinite(current)&&Number.isFinite(maximum)&&maximum>0&&current<maximum;
+}
+function v145AreFriendlyTargetsInHealingRange(actor){
+  const companionFaction=actor?.faction==="companion"||actor?.hostile===false||(state.companions||[]).includes(actor);
+  const candidates=companionFaction?[state.player,...(state.companions||[])]:
+    (state.monsters||[]).filter(member=>member&&member.hostile!==false&&!member.isShopkeeper);
+  return [...new Set([actor,...candidates])].filter(target=>target&&
+    (target===actor||canMonsterPerceiveActor(actor,target))&&
+    Math.max(Math.abs(target.x-actor.x),Math.abs(target.y-actor.y))<=1&&v145IsInjured(target));
+}
+
+/* Every listed healing spell now sees any missing HP (including 1 point) in
+   its existing adjacent effect range. Sakura is a party member of companions. */
+const v145LegacyGetMonsterHealingSpellChoice=getMonsterHealingSpellChoice;
+getMonsterHealingSpellChoice=function(actor,randomFn=Math.random){
+  if(!actor||actor.hp<=0||v145HasHealingBeenUsed(actor))return null;
+  const spell=["ベホマ","ベホイミ","ホイミ"].find(id=>hasMonsterTrait(actor,id));
+  if(!spell)return null;
+  const targets=v145AreFriendlyTargetsInHealingRange(actor);
+  if(!targets.length||!v145RollActorChance(actor,"healing-spell",.25,randomFn))return null;
+  return {trait:spell,targets,kind:"healing",healAmount:V110_HEALING_AMOUNTS[spell],_v145HealingChancePassed:true};
+};
+
+/* Slime Emperor / Slime Beho-masuzun use their bespoke room / adjacent range,
+   but now check actual current HP for Sakura and all party members, and use 25%. */
+const v145LegacyGetTraitSpecialAttackChoice=getTraitSpecialAttackChoice;
+getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+  if(!actor)return null;
+  if(hasMonsterStatusEffect(actor,"confusion"))return null;
+  if(actor.speciesId==="dq-006"||actor.speciesId==="dq-160"){
+    const allies=typeof v121GetAlliesInArea==="function"?v121GetAlliesInArea(actor):v145AreFriendlyTargetsInHealingRange(actor);
+    const injured=allies.filter(v145IsInjured);
+    if(injured.length&&!v145HasHealingBeenUsed(actor)){
+      const key=actor.speciesId==="dq-006"?"slime-emperor-heal":"slime-behomazun-heal";
+      if(v145RollActorChance(actor,key,.25)){
+        return {trait:actor.speciesId==="dq-006"?"ベホマラー":"ベホマズン",
+          kind:actor.speciesId==="dq-006"?"v121-heal50":"v121-healfull",targets:allies,_v121ForceUse:true,_v145HealingChancePassed:true};
+      }
+    }
+    /* Skip the older 33.3% / half-HP branch; retain unrelated traits. */
+    return v121LegacyGetTraitSpecialAttackChoice(actor,targets);
+  }
+  if(v145HasHealingBeenUsed(actor)){
+    /* The base chooser will see no generic spell; preserve other available traits. */
+  }
+  const choice=v145LegacyGetTraitSpecialAttackChoice(actor,targets);
+  if(choice?.kind==="breath"){
+    /* Dars's long-range branch already completed a 25% roll when selected. */
+    choice._v145BreathChancePassed=choice._v121KamikazeFar===true
+      ?true:v145RollActorChance(actor,"breath",.25);
+  }
+  if(choice?.trait==="ハッスルダンス")choice._v145HealingAction=true;
+  return choice;
+};
+
+/* Make sure the AI does not reinterpret a failed breath roll as a guaranteed
+   skill use when no normal attack target exists. Haste does not add extra rolls. */
+const v145LegacyShouldUseMonsterSpecialAttack=shouldUseMonsterSpecialAttack;
+shouldUseMonsterSpecialAttack=function(actor,choice,normalTarget,randomFn=Math.random){
+  if(!actor||!choice)return false;
+  if(choice.kind==="breath")return choice._v145BreathChancePassed===true;
+  if(choice.trait==="ハッスルダンス"||choice._v145HealingAction===true){
+    if(v145HasHealingBeenUsed(actor))return false;
+    return v145RollActorChance(actor,"healing-dance",.25,randomFn);
+  }
+  if(choice.kind==="healing"||choice.kind==="v121-heal50"||choice.kind==="v121-healfull")
+    return choice._v145HealingChancePassed===true||choice._v121ForceUse===true;
+  return v145LegacyShouldUseMonsterSpecialAttack(actor,choice,normalTarget,randomFn);
+};
+
+/* A healing action is once per actor per turn, even for multi-action species. */
+const v145LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  const isHealing=!!choice&&(choice.kind==="healing"||choice.kind==="v121-heal50"||choice.kind==="v121-healfull"||
+    choice.trait==="ハッスルダンス");
+  const result=v145LegacyResolveMonsterTraitAction(actor,choice);
+  if(isHealing)v145MarkHealingUsed(actor);
+  return result;
+};
+
+/* Corridor slots follow the party roster order. Actual movement is processed
+   front-to-back by current distance so a leader can vacate a tile before the
+   followers behind it attempt to advance. In rooms, roster order maps to empty
+   cardinal spaces around Sakura first, then diagonal spaces. */
+function v145GetCompanionFollowOrder(){
+  return (Array.isArray(state.companions)?state.companions:[]).filter(actor=>actor&&actor.hp>0);
+}
+function v145GetCompanionExecutionOrder(){
+  const original=(Array.isArray(state.companions)?state.companions:[]).filter(actor=>actor&&actor.hp>0);
+  const player=state.player||{x:0,y:0};
+  return original.map((actor,index)=>({actor,index,d:actor&&actor.hp>0?Math.max(Math.abs(actor.x-player.x),Math.abs(actor.y-player.y)):Infinity}))
+    .filter(entry=>!!entry.actor)
+    .sort((a,b)=>a.d-b.d||a.index-b.index).map(entry=>entry.actor);
+}
+function v145GetPlayerCorridorTrailDirection(companion){
+  const player=state.player,tiles=state.tiles;
+  if(!player||!tiles||!tiles[player.y])return null;
+  const currentType=tiles[player.y][player.x];
+  const cardinal=["up","right","down","left"];
+  const open=cardinal.filter(name=>{
+    const offset=GRID_DIRECTION_OFFSETS[name];
+    const x=player.x+offset.dx,y=player.y+offset.dy;
+    return x>=0&&x<MAP_W&&y>=0&&y<MAP_H&&canActorStandOnTile(companion,tiles[y][x]);
+  });
+  const narrow=(currentType===TILE.CORRIDOR&&open.length<=2&&open.length>=1)||
+    (open.length===2&&((open.includes("up")&&open.includes("down"))||(open.includes("left")&&open.includes("right"))));
+  if(!narrow)return null;
+  let facing=GRID_DIRECTION_OFFSETS[player.dir]||GRID_DIRECTION_OFFSETS.down;
+  const forward={x:player.x+facing.dx,y:player.y+facing.dy};
+  const backward={x:player.x-facing.dx,y:player.y-facing.dy};
+  const isOpen=(point)=>point.x>=0&&point.x<MAP_W&&point.y>=0&&point.y<MAP_H&&canActorStandOnTile(companion,tiles[point.y][point.x]);
+  if(!isOpen(forward)&&isOpen(backward))facing={dx:-facing.dx,dy:-facing.dy};
+  if(!isOpen({x:player.x+facing.dx,y:player.y+facing.dy})&&!isOpen({x:player.x-facing.dx,y:player.y-facing.dy})){
+    if(open.length===2){
+      const a=GRID_DIRECTION_OFFSETS[open[0]],b=GRID_DIRECTION_OFFSETS[open[1]];
+      if(a.dx===-b.dx&&a.dy===-b.dy)facing=a;
+    }
+  }
+  return {dx:facing.dx,dy:facing.dy};
+}
+function v145IsEnemyOccupied(x,y,companion){
+  return (state.monsters||[]).some(other=>other&&other!==companion&&other.hp>0&&other.x===x&&other.y===y);
+}
+function v145FindCompanionFollowPath(companion,goals){
+  const player=state.player,tiles=state.tiles;
+  if(!companion||!player||!tiles||!canMonsterMove(companion)||!Array.isArray(goals)||!goals.length)return null;
+  const goalSet=new Set(goals.map(point=>`${point.x},${point.y}`));
+  if(goalSet.has(`${companion.x},${companion.y}`))return null;
+  const visited=Array.from({length:MAP_H},()=>new Uint8Array(MAP_W));
+  if(companion.x<0||companion.x>=MAP_W||companion.y<0||companion.y>=MAP_H)return null;
+  const queue=[{x:companion.x,y:companion.y,first:null}];visited[companion.y][companion.x]=1;
+  const directions=[[0,-1],[1,0],[0,1],[-1,0],[1,-1],[1,1],[-1,1],[-1,-1]];
+  for(let head=0;head<queue.length;head++){
+    const current=queue[head];
+    for(const [dx,dy] of directions){
+      const nx=current.x+dx,ny=current.y+dy;
+      if(nx<0||nx>=MAP_W||ny<0||ny>=MAP_H||visited[ny][nx])continue;
+      if(nx===player.x&&ny===player.y)continue;
+      if(!canActorStandOnTile(companion,tiles[ny][nx])||!canActorMoveDiagonally(companion,current.x,current.y,dx,dy,tiles))continue;
+      if(isSanctuaryAt(nx,ny)||v145IsEnemyOccupied(nx,ny,companion))continue;
+      const first=current.first||{x:nx,y:ny};
+      const companionOccupied=(state.companions||[]).some(other=>other&&other!==companion&&other.hp>0&&other.x===nx&&other.y===ny);
+      if(!current.first&&companionOccupied)continue; /* First actual move must be empty. */
+      if(goalSet.has(`${nx},${ny}`)){
+        if(!companionOccupied)return first;
+        continue;
+      }
+      visited[ny][nx]=1;queue.push({x:nx,y:ny,first});
+    }
+  }
+  return null;
+}
+function v145FindCompanionFollowStep(companion){
+  if(!companion||!state.player||!state.tiles||!canMonsterMove(companion))return null;
+  const order=v145GetCompanionFollowOrder(),index=order.indexOf(companion);
+  if(index<0)return null;
+  const trail=v145GetPlayerCorridorTrailDirection(companion);
+  if(trail){
+    const goal={x:state.player.x-trail.dx*(index+1),y:state.player.y-trail.dy*(index+1)};
+    if(goal.x>=0&&goal.x<MAP_W&&goal.y>=0&&goal.y<MAP_H&&
+       canActorStandOnTile(companion,state.tiles[goal.y][goal.x])&&!v145IsEnemyOccupied(goal.x,goal.y,companion)){
+      return v145FindCompanionFollowPath(companion,[goal]);
+    }
+  }
+  const offsets=[[0,-1],[1,0],[0,1],[-1,0],[1,-1],[1,1],[-1,1],[-1,-1]];
+  const goals=offsets.map(([dx,dy])=>({x:state.player.x+dx,y:state.player.y+dy}))
+    .filter(point=>point.x>=0&&point.x<MAP_W&&point.y>=0&&point.y<MAP_H&&
+      !(point.x===state.player.x&&point.y===state.player.y)&&canActorStandOnTile(companion,state.tiles[point.y][point.x])&&
+      !isSanctuaryAt(point.x,point.y)&&!v145IsEnemyOccupied(point.x,point.y,companion));
+  const target=goals[index];
+  return target?v145FindCompanionFollowPath(companion,[target]):
+    findMonsterNextStepTowardPlayer(companion,state.player,state.tiles,state.monsters,state.companions);
+}
+v113FindCompanionFollowStep=v145FindCompanionFollowStep;
+
+/* v0.145.0 QA hooks intentionally avoid mutating persistent save data. */
+window.runSakuraV145QualityChecks=function(){
+  const checks=[];
+  const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const saved={tiles:state.tiles,player:state.player,status:state.status,monsters:state.monsters,
+    companions:state.companions,floorItems:state.floorItems,floorGold:state.floorGold,floorTraps:state.floorTraps,
+    inventory:state.inventory,turn:state.turnCount,rooms:state.rooms,random:Math.random,version:VERSION,gameStarted};
+  try{
+    state.floorItems=[];state.floorGold=[];state.floorTraps=[];state.inventory=[...(state.inventory||[])];
+    add("version is v0.145.0",VERSION==="v0.145.0",VERSION);
+    add("Momonga no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-011",traits:["さそうおどり"]},"さそうおどり"));
+    add("Daxbill no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-016",traits:["さそうおどり"]},"さそうおどり"));
+    const breathExpected={"ひのいき":10,"かえんのいき":20,"はげしいほのお":30,"しゃくねつ":40,
+      "つめたいいき":5,"こおりのいき":10,"こごえるふぶき":15,"かがやくいき":20};
+    add("all eight breath base damage values updated",Object.entries(breathExpected).every(([trait,value])=>getBreathDamage(trait)===value),JSON.stringify(breathExpected));
+    const levelCompanion=createMonsterInstance("dq-011",4,4,{hostile:false});
+    levelCompanion.faction="companion";levelCompanion.level=1;levelCompanion.hp=1;
+    const companionGrowthType=levelCompanion.growthType||getCompanionGrowthType(levelCompanion.speciesId);
+    levelCompanion.experience=getCompanionCumulativeExperienceThreshold(companionGrowthType,2)-1;
+    state.companions=[levelCompanion];
+    const companionLevelResult=addCompanionExperience(levelCompanion,1,"test");
+    add("companion level-up restores HP to the new maximum",companionLevelResult.levels.length>0&&levelCompanion.hp===levelCompanion.maxHp,`hp=${levelCompanion.hp}/${levelCompanion.maxHp}; level=${levelCompanion.level}`);
+    const oldGameStarted=gameStarted;gameStarted=false;
+    state.status={...saved.status,level:1,experience:CUMULATIVE_EXP_BY_LEVEL[1]-1,hp:1,maxHp:20};
+    const playerLevelResult=awardPlayerExperience(1,"test");
+    add("Sakura level-up restores HP to effective maximum",playerLevelResult.levelUps.length>0&&state.status.hp===getPlayerEffectiveMaxHp(),`hp=${state.status.hp}/${getPlayerEffectiveMaxHp()}; level=${state.status.level}`);
+    gameStarted=oldGameStarted;
+    state.turnCount=710;
+    const breathActor={speciesId:"dq-071",name:"メラリザード",faction:"enemy",hostile:true,hp:10,maxHp:10,x:10,y:10,traits:["ひのいき"]};
+    const breathTarget={name:"test target",hp:10,maxHp:10,x:10,y:11};
+    state.player={x:40,y:25,dir:"up"};state.status={...state.status,hp:100,maxHp:100};
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));state.rooms=[];state.monsters=[breathActor];state.companions=[];
+    let rollCalls=0;Math.random=()=>{rollCalls++;return .24;};
+    const breathChoice=getTraitSpecialAttackChoice(breathActor,[breathTarget]);
+    const breathRoll1=shouldUseMonsterSpecialAttack(breathActor,breathChoice,breathTarget,()=>{rollCalls++;return .99;});
+    const breathRoll2=shouldUseMonsterSpecialAttack(breathActor,breathChoice,breathTarget,()=>{rollCalls++;return .99;});
+    add("breath probability is cached once per actor-turn at 25%",breathChoice?.kind==="breath"&&breathRoll1===true&&breathRoll2===true&&rollCalls===1,`calls=${rollCalls}`);
+    const breathActorFail={...breathActor};state.turnCount++;Math.random=()=>.25;
+    const breathFailChoice=getTraitSpecialAttackChoice(breathActorFail,[breathTarget]);
+    const breathFail=shouldUseMonsterSpecialAttack(breathActorFail,breathFailChoice,breathTarget);
+    add("breath chance fails at exactly 25% roll boundary",breathFailChoice?.kind==="breath"&&breathFail===false);
+    state.turnCount++;
+    const healer={speciesId:"dq-004",name:"ホイミスライム",faction:"enemy",hostile:true,hp:20,maxHp:30,x:10,y:10,traits:["ホイミ"]};
+    const ally={speciesId:"dq-011",name:"味方モンスター",faction:"enemy",hostile:true,hp:29,maxHp:30,x:11,y:10,traits:[]};
+    state.monsters=[healer,ally];
+    const healChoice=getMonsterHealingSpellChoice(healer,()=>0.24);
+    add("a single missing HP point triggers 25% healing eligibility",!!healChoice&&healChoice.trait==="ホイミ"&&healChoice.targets.includes(ally),JSON.stringify(healChoice?{trait:healChoice.trait,targets:healChoice.targets.length}:null));
+    let healingRollCalls=0;
+    const healChoiceTwice=getMonsterHealingSpellChoice(healer,()=>{healingRollCalls++;return 0.0;});
+    add("healing chance is not rerolled within the same actor-turn",!!healChoiceTwice&&healingRollCalls===0,`randomCalls=${healingRollCalls}`);
+    state.turnCount++;healer.hp=healer.maxHp;ally.hp=ally.maxHp;
+    const noDamageHeal=getMonsterHealingSpellChoice(healer,()=>0);
+    add("healing is not selected when all in-range allies are at full HP",noDamageHeal===null);
+    state.turnCount++;
+    const companionHealer={speciesId:"dq-004",name:"仲間ホイミスライム",faction:"companion",hostile:false,hp:10,maxHp:30,x:10,y:10,traits:["ホイミ"]};
+    state.companions=[companionHealer];state.monsters=[];state.player={x:11,y:10,dir:"left"};state.status={...state.status,hp:99,maxHp:100};Math.random=()=>.24;
+    const companionHealingChoice=getMonsterHealingSpellChoice(companionHealer);
+    const companionHealingMessage=resolveMonsterTraitAction(companionHealer,companionHealingChoice);
+    add("a companion's ordinary healing spell restores both Sakura and the caster",!!companionHealingChoice&&companionHealingChoice.targets.includes(state.player)&&
+      state.status.hp===100&&companionHealer.hp===30&&companionHealingMessage.includes("HPが1回復"),
+      `Sakura=${state.status.hp}; healer=${companionHealer.hp}/${companionHealer.maxHp}`);
+    state.turnCount++;
+    const emperor={speciesId:"dq-006",name:"スライムエンペラー",faction:"companion",hostile:false,hp:100,maxHp:100,x:10,y:10,traits:["ベホマラー"]};
+    state.player={x:11,y:10,dir:"left"};state.status={...state.status,hp:99,maxHp:100};state.companions=[emperor];state.monsters=[];state.rooms=[];Math.random=()=>.1;
+    const emperorChoice=getTraitSpecialAttackChoice(emperor,[]);
+    add("Slime Emperor recognizes Sakura missing one HP and selects 25% Beho-mara",emperorChoice?.kind==="v121-heal50"&&emperorChoice.trait==="ベホマラー"&&emperorChoice.targets.includes(state.player),emperorChoice?.kind||"no choice");
+    const emperorRollCached=shouldUseMonsterSpecialAttack(emperor,emperorChoice,null);
+    add("Slime Emperor's successful healing roll is not checked a second time",emperorRollCached===true);
+    const hussle={speciesId:"dq-016",name:"ダックスビル",faction:"companion",hostile:false,hp:20,maxHp:30,x:10,y:10,traits:["ハッスルダンス"]};
+    const hussleAlly={speciesId:"dq-011",name:"仲間",faction:"companion",hp:29,maxHp:30,x:11,y:10};
+    state.player={x:9,y:10,dir:"right"};state.status={...state.status,hp:100,maxHp:100};state.companions=[hussle,hussleAlly];
+    state.status={...state.status,hp:99,maxHp:100};
+    const hussleChoice=getTraitSpecialAttackChoice(hussle,[]);
+    const hussleTargets=hussleChoice?.targets||[];
+    const hussleTargetOk=hussleChoice?.trait==="ハッスルダンス"&&hussleTargets.includes(hussle)&&hussleTargets.includes(hussleAlly)&&hussleTargets.includes(state.player);
+    Math.random=()=>.2499;
+    const hussle25=shouldUseMonsterSpecialAttack(hussle,hussleChoice,null);
+    const hussleText=hussle25?resolveMonsterTraitAction(hussle,hussleChoice):"";
+    const hussleApplied=hussle.hp===hussle.maxHp&&hussleAlly.hp===hussleAlly.maxHp&&state.status.hp===getPlayerEffectiveMaxHp()&&hussleText.includes("ハッスルダンス");
+    state.turnCount++;const hussleBoundaryActor={...hussle,hp:20,x:10,y:10};
+    state.companions=[hussleBoundaryActor,hussleAlly];state.status={...state.status,hp:99,maxHp:100};Math.random=()=>.25;
+    const hussleBoundaryChoice=getTraitSpecialAttackChoice(hussleBoundaryActor,[]);
+    const hussleBoundary=!shouldUseMonsterSpecialAttack(hussleBoundaryActor,hussleBoundaryChoice,null);
+    add("Hustle Dance uses a strict 25% roll and heals user, ally and Sakura",hussleTargetOk&&hussle25&&hussleApplied&&hussleBoundary,JSON.stringify({targets:hussleTargets.length,roll:hussle25,applied:hussleApplied,boundary:hussleBoundary,playerHp:state.status.hp}));
+    state.turnCount++;
+    const confusedCompanion={speciesId:"dq-011",name:"混乱した仲間",faction:"companion",hostile:false,hp:30,maxHp:30,strength:30,defense:1,evasion:0,luck:0,x:10,y:10,dir:"right",traits:[],statusEffects:["confusion"]};
+    const confusedFriend={speciesId:"dq-016",name:"味方",faction:"companion",hostile:false,hp:100,maxHp:100,strength:10,defense:1,evasion:0,luck:0,x:11,y:10,traits:[],statusEffects:[]};
+    state.player={x:40,y:25,dir:"up"};state.status={...state.status,hp:100,maxHp:100};state.companions=[confusedCompanion,confusedFriend];state.monsters=[];
+    const confusedFriendHpBefore=confusedFriend.hp;
+    const companionAttack=resolveCompanionMonsterAttackSingle(confusedCompanion,null,{skipActionBudget:true});
+    add("a confused companion can attack another companion and apply damage",companionAttack.acted&&companionAttack.target===confusedFriend&&companionAttack.damage>0&&confusedFriend.hp<confusedFriendHpBefore,`${companionAttack.target?.name||"no target"}; damage=${companionAttack.damage}; hp=${confusedFriend.hp}/${confusedFriendHpBefore}`);
+    const confusedEnemy={speciesId:"dq-020",name:"混乱した敵",faction:"enemy",hostile:true,hp:30,maxHp:30,strength:30,defense:1,evasion:0,luck:0,x:10,y:10,dir:"right",traits:[],statusEffects:["confusion"]};
+    const enemyAlly={speciesId:"dq-021",name:"敵側の仲間",faction:"enemy",hostile:true,hp:100,maxHp:100,strength:10,defense:1,evasion:0,luck:0,x:11,y:10,traits:[],statusEffects:["pinned"]};
+    state.companions=[];state.monsters=[confusedEnemy,enemyAlly];
+    const enemyPlan=prepareEnemyMonsterTurnPlan();
+    const enemyAllyHpBefore=enemyAlly.hp;Math.random=()=>0;
+    const enemyFriendlyFireMessage=resolveEnemyMonsterAttack(confusedEnemy,enemyAlly);
+    add("a confused enemy can attack another enemy and apply damage",enemyPlan.attackActions.some(a=>a.monster===confusedEnemy&&a.target===enemyAlly)&&enemyAlly.hp<enemyAllyHpBefore,`${enemyFriendlyFireMessage}; hp=${enemyAlly.hp}/${enemyAllyHpBefore}`);
+    state.turnCount++;
+    const confusedCompanionVsSakura={...confusedCompanion,x:10,y:10};
+    state.companions=[confusedCompanionVsSakura];state.monsters=[];state.player={x:11,y:10,dir:"left"};state.status={...state.status,hp:80,maxHp:100};Math.random=()=>0;
+    const sakuraHpBeforeCompanionAttack=state.status.hp;
+    const companionSakuraAttack=resolveCompanionMonsterAttackSingle(confusedCompanionVsSakura,null,{skipActionBudget:true});
+    add("a confused companion can physically attack Sakura and apply damage",companionSakuraAttack.acted&&companionSakuraAttack.target===state.player&&companionSakuraAttack.damage>0&&state.status.hp<sakuraHpBeforeCompanionAttack,`damage=${companionSakuraAttack.damage}; Sakura HP=${state.status.hp}/${sakuraHpBeforeCompanionAttack}`);
+    const enemyVsCompanion={...confusedEnemy,x:10,y:10};const companionTarget={...confusedFriend,x:11,y:10};
+    state.companions=[companionTarget];state.monsters=[enemyVsCompanion];state.player={x:40,y:25,dir:"up"};
+    const confusedEnemyVsCompanionPlan=prepareEnemyMonsterTurnPlan();
+    const companionHpBeforeEnemyAttack=companionTarget.hp;Math.random=()=>0;
+    const enemyCompanionAttackMessage=resolveEnemyMonsterAttack(enemyVsCompanion,companionTarget);
+    add("a confused enemy can attack a companion and apply damage",confusedEnemyVsCompanionPlan.attackActions.some(a=>a.monster===enemyVsCompanion&&a.target===companionTarget)&&companionTarget.hp<companionHpBeforeEnemyAttack,`${enemyCompanionAttackMessage}; hp=${companionTarget.hp}/${companionHpBeforeEnemyAttack}`);
+    const enemyVsSakura={...confusedEnemy,x:10,y:10};state.companions=[];state.monsters=[enemyVsSakura];state.player={x:11,y:10,dir:"left"};state.status={...state.status,hp:80,maxHp:100};
+    const confusedEnemyVsSakuraPlan=prepareEnemyMonsterTurnPlan();const sakuraHpBeforeEnemyAttack=state.status.hp;Math.random=()=>0;
+    const enemySakuraAttackMessage=resolveEnemyMonsterAttack(enemyVsSakura,state.player);
+    add("a confused enemy can attack Sakura and apply damage",confusedEnemyVsSakuraPlan.attackActions.some(a=>a.monster===enemyVsSakura&&a.target===state.player)&&state.status.hp<sakuraHpBeforeEnemyAttack,`${enemySakuraAttackMessage}; Sakura HP=${state.status.hp}/${sakuraHpBeforeEnemyAttack}`);
+    /* Follow formation fixture: four actors are placed behind Sakura in a
+       one-wide vertical corridor and each should hold its assigned trail slot. */
+    state.turnCount++;
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+    for(let y=4;y<=15;y++)state.tiles[y][20]=TILE.CORRIDOR;
+    state.player={x:20,y:10,dir:"down"};state.rooms=[];state.monsters=[];
+    const followers=[0,1,2,3].map((n)=>({speciesId:"dq-011",name:`仲間${n+1}`,faction:"companion",hostile:false,hp:20,maxHp:20,x:20,y:9-n,traits:[],dir:"down"}));
+    state.companions=followers;
+    const corridorSteps=followers.map((actor)=>v113FindCompanionFollowStep(actor));
+    add("four companions are assigned successive queue cells in a narrow corridor",corridorSteps.every((step,index)=>{
+      const wanted={x:20,y:10-(index+1)};return actorAtPositionOrStepMatches(followers[index],step,wanted);
+    }),JSON.stringify(corridorSteps));
+    /* Room fixture: each member is assigned a distinct adjacent cardinal tile. */
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+    state.player={x:20,y:10,dir:"down"};
+    const roomOffsets=[[0,-1],[1,0],[0,1],[-1,0],[1,-1],[1,1],[-1,1],[-1,-1]];
+    const roomOrder=v145GetCompanionFollowOrder();
+    const roomGoals=roomOrder.slice(0,4).map((actor,index)=>({x:20+roomOffsets[index][0],y:10+roomOffsets[index][1]}));
+    const roomPaths=roomOrder.slice(0,4).map((actor,index)=>v145FindCompanionFollowPath(actor,[roomGoals[index]]));
+    const roomReachable=roomOrder.slice(0,4).every((actor,index)=>(actor.x===roomGoals[index].x&&actor.y===roomGoals[index].y)||!!roomPaths[index]);
+    add("room following assigns four distinct reachable spaces around Sakura",new Set(roomGoals.map(p=>`${p.x},${p.y}`)).size===4&&roomReachable&&roomGoals.every(p=>Math.max(Math.abs(p.x-20),Math.abs(p.y-10))===1),JSON.stringify({roomGoals,roomPaths}));
+    /* Run one live movement phase after Sakura advances one cell: the queue
+       should close up one space behind her without overlaps. */
+    const liveFollowers=[0,1,2,3].map((n)=>{
+      const actor=createMonsterInstance("dq-011",20,9-n,{hostile:false});actor.faction="companion";actor.motion=createActorMotionState(actor.speciesId,performance.now());return actor;
+    });
+    state.companions=liveFollowers;state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+    for(let y=4;y<=16;y++)state.tiles[y][20]=TILE.CORRIDOR;
+    state.player={x:20,y:11,dir:"down"};state.monsters=[];state.turnCount++;
+    processCompanionMonsterMovementPhase();
+    add("all four companions move one queue slot after Sakura advances",liveFollowers.every((actor,index)=>actor.x===20&&actor.y===10-index),JSON.stringify(liveFollowers.map(actor=>({x:actor.x,y:actor.y}))));
+  }catch(error){add("quality-check runner did not throw",false,error?.stack||error?.message||String(error));}
+  finally{
+    state.tiles=saved.tiles;state.player=saved.player;state.status=saved.status;state.monsters=saved.monsters;
+    state.companions=saved.companions;state.floorItems=saved.floorItems;state.floorGold=saved.floorGold;state.floorTraps=saved.floorTraps;
+    state.inventory=saved.inventory;state.turnCount=saved.turn;state.rooms=saved.rooms;Math.random=saved.random;gameStarted=saved.gameStarted;
+  }
+  const passed=checks.filter(check=>check.pass).length;
+  return {version:VERSION,total:checks.length,passed,failed:checks.filter(check=>!check.pass),checks};
+};
+function actorAtPositionOrStepMatches(actor,step,wanted){
+  return (actor.x===wanted.x&&actor.y===wanted.y)||!!step&&step.x===wanted.x&&step.y===wanted.y;
+}
 
 })();
 </script>
