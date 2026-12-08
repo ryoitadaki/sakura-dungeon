@@ -1194,7 +1194,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.143.0";
+const VERSION = "v0.144.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -28993,6 +28993,13 @@ function primeGameAudioFromPlayerInput(){
   try{
     const context=getOrCreateGameAudioContext();
     const resumed=resumeGameAudioContextFromGesture(context);
+    /* A discovered Monster House owns the dungeon music until the floor
+       changes or Sakura returns to the village. Do not mistake its separate
+       player for a stopped floor theme and restart it from the beginning. */
+    if(typeof v134IsMonsterHouseMusicSessionActive==="function"&&v134IsMonsterHouseMusicSessionActive()){
+      v134StartMonsterHouseEventMusic(true);
+      return resumed;
+    }
     if(gameStarted&&state.scene==="dungeon"&&
        !isNativeMusicPlaying(dungeonThemeNativeAudio)&&!(dungeonThemeSource&&context&&context.state==="running")){
       startDungeonTheme(true);
@@ -29019,6 +29026,13 @@ function unlockTitleThemeFromUserGesture(event){
     return startTitleTheme(true);
   }
   if(gameStarted&&state.scene==="dungeon"){
+    /* Monster House music is a separate persistent event track, not the
+       ordinary floor theme. Reuse/resume that same player on touch; never
+       route a touch through the floor-theme restart path. */
+    if(typeof v134IsMonsterHouseMusicSessionActive==="function"&&v134IsMonsterHouseMusicSessionActive()){
+      v134StartMonsterHouseEventMusic(true);
+      return true;
+    }
     const context=gameAudioContext;
     const audible=isNativeMusicPlaying(dungeonThemeNativeAudio)||
       (!!dungeonThemeSource&&!!context&&context.state==="running");
@@ -37314,7 +37328,12 @@ let v134MonsterHouseGain=null;
 let v134MonsterHouseNativeAudio=null;
 let v134MonsterHouseContext=null;
 let v134MonsterHouseRequestToken=0;
+let v134MonsterHouseStartPending=false;
 
+function v134IsMonsterHouseMusicSessionActive(){
+  return gameStarted&&state.scene==="dungeon"&&state.monsterHouse?.discovered===true&&
+    state.monsterHouse?.bgmStarted===true;
+}
 function v134GetMonsterHouseRoomAtPosition(x,y,monsters=state.monsters){
   const room=getRoomAtPosition(x,y);
   if(!room||!Array.isArray(monsters))return null;
@@ -37324,6 +37343,7 @@ function v134GetMonsterHouseRoomAtPosition(x,y,monsters=state.monsters){
 }
 function v134StopMonsterHouseEventAudio(){
   ++v134MonsterHouseRequestToken;
+  v134MonsterHouseStartPending=false;
   const nativeAudio=v134MonsterHouseNativeAudio;v134MonsterHouseNativeAudio=null;
   if(nativeAudio){try{nativeAudio.pause();nativeAudio.currentTime=0;}catch(_error){}}
   const source=v134MonsterHouseSource,gain=v134MonsterHouseGain,context=v134MonsterHouseContext;
@@ -37342,19 +37362,38 @@ function v134StopMonsterHouseEventAudio(){
 function v134StartMonsterHouseEventMusic(fromUserGesture=false){
   if(!gameStarted||state.scene!=="dungeon")return false;
   if(bgmTheaterState?.open)return false;
-  if(v134MonsterHouseSource&&v134MonsterHouseContext&&v134MonsterHouseContext.state==="running")return true;
-  if(isNativeMusicPlaying(v134MonsterHouseNativeAudio))return true;
+  /* Keep the same Web Audio source alive across all touches. If the browser
+     suspended its context, resume the context instead of recreating the
+     BufferSource (which would restart the composition at 0:00). */
+  if(v134MonsterHouseSource&&v134MonsterHouseContext&&v134MonsterHouseContext.state!=="closed"){
+    if(fromUserGesture)resumeGameAudioContextFromGesture(v134MonsterHouseContext);
+    return true;
+  }
+  /* Native MP3 may be paused by the mobile OS. Reuse the existing element and
+     its currentTime; calling play() resumes it without resetting the track. */
+  if(v134MonsterHouseNativeAudio&&!v134MonsterHouseNativeAudio.ended){
+    if(fromUserGesture&&v134MonsterHouseNativeAudio.paused)
+      requestNativeMusicPlayback(v134MonsterHouseNativeAudio,"モンスターハウスBGM");
+    return true;
+  }
+  /* OGG loading/decode is asynchronous. Further taps while it is pending must
+     not cancel that request and issue another one. */
+  if(v134MonsterHouseStartPending){
+    if(fromUserGesture&&v134MonsterHouseContext)resumeGameAudioContextFromGesture(v134MonsterHouseContext);
+    return true;
+  }
   const track=BGM_THEATER_TRACKS.find(item=>item.id===V134_MONSTER_HOUSE_MUSIC_ID);
   if(!track)return false;
   v134StopMonsterHouseEventAudio();
   const token=++v134MonsterHouseRequestToken;
+  v134MonsterHouseStartPending=true;
   /* Stop the floor / shop / thief music without routing through this wrapper. */
   v134LegacyStopDungeonTheme();
-  let context=null;
-  try{context=getOrCreateGameAudioContext();}catch(_error){}
+  let context=null;try{context=getOrCreateGameAudioContext();}catch(_error){}
   if(fromUserGesture){sakuraThemeWasUserUnlocked=true;if(context)resumeGameAudioContextFromGesture(context);}
   const startNativeFallback=()=>{
     if(token!==v134MonsterHouseRequestToken||!gameStarted||state.scene!=="dungeon")return false;
+    v134MonsterHouseStartPending=false;
     const audio=createExternalMp3Audio(V134_MONSTER_HOUSE_MP3_URL,V134_MONSTER_HOUSE_OUTPUT_GAIN,"モンスターハウスBGM");
     if(!audio)return false;
     audio.loop=true;audio.preload="auto";
@@ -37379,12 +37418,16 @@ function v134StartMonsterHouseEventMusic(fromUserGesture=false){
         try{source.disconnect();}catch(_error){}try{gain.disconnect();}catch(_error){}
       };
       v134MonsterHouseSource=source;v134MonsterHouseGain=gain;v134MonsterHouseContext=context;
+      v134MonsterHouseStartPending=false;
       source.start(context.currentTime+.02);
     }catch(error){
+      v134MonsterHouseStartPending=false;
       if(DEBUG_MODE)console.warn("モンスターハウスBGMの再生に失敗しました。",error);
       startNativeFallback();
     }
   }).catch(error=>{
+    if(token!==v134MonsterHouseRequestToken)return;
+    v134MonsterHouseStartPending=false;
     if(DEBUG_MODE)console.warn("モンスターハウスBGMの読み込みに失敗しました。",error);
     startNativeFallback();
   });
@@ -37438,6 +37481,7 @@ getSakuraMusicDiagnostics=function(){
     active:!!v134MonsterHouseActiveRoom,
     native:isNativeMusicPlaying(v134MonsterHouseNativeAudio),
     webAudio:!!v134MonsterHouseSource&&!!v134MonsterHouseContext&&v134MonsterHouseContext.state==="running",
+    startPending:v134MonsterHouseStartPending,
     durationSeconds:V134_MONSTER_HOUSE_DURATION_SECONDS,
     outputGain:V134_MONSTER_HOUSE_OUTPUT_GAIN
   };
@@ -38025,7 +38069,9 @@ startDungeonTheme=function(fromUserGesture=false){
   if(state.scene==="dungeon"&&house){
     if(house.discovered){
       v134MonsterHouseActiveRoom=v142GetHouseRoom(house.roomId);
-      v142LegacyStopDungeonTheme();
+      /* Discovery already stopped the ordinary floor theme. Once the event
+         BGM has started, repeated input must reuse it instead of invoking the
+         stop wrapper (which resets currentTime to zero). */
       if(house.bgmStarted)return v134StartMonsterHouseEventMusic(fromUserGesture);
       return true;
     }
@@ -38351,6 +38397,55 @@ window.__v143MelamelaAPI={getConfig:()=>DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON
   getMonsterHouseChance:floor=>v142GetMonsterHouseChancePercent(floor,MELAMELA_VOLCANO_DUNGEON_ID),runChecks:window.runSakuraV143MelamelaChecks,
   terrain:applyConfiguredDungeonTerrainGeneration,shouldSuppressShop:v143ShouldSuppressGargoyleShop,generateFloor:()=>generateDungeon(),moveStairs:()=>descendStairs(),getPitfallLandingFloor,getPitfallTransition:()=>resolvePitfallFallTransition()};
 
+/* v0.144.0 — Monster House BGM must be touch-stable on mobile. */
+window.runSakuraV144MonsterHouseMusicTouchChecks=function(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const startSource=v134StartMonsterHouseEventMusic.toString();
+  const wrapperSource=startDungeonTheme.toString();
+  const primeSource=primeGameAudioFromPlayerInput.toString();
+  const gestureSource=unlockTitleThemeFromUserGesture.toString();
+  add("touch handlers recognize the persistent Monster House music session",
+    primeSource.includes("v134IsMonsterHouseMusicSessionActive")&&gestureSource.includes("v134IsMonsterHouseMusicSessionActive"));
+  add("discovered-house dungeon-theme wrapper no longer stops the event track before reusing it",
+    wrapperSource.includes("if(house.bgmStarted)return v134StartMonsterHouseEventMusic(fromUserGesture)")&&
+    !wrapperSource.slice(wrapperSource.indexOf("if(house.discovered)"),wrapperSource.indexOf("if(v142IsPlayerInsideHouseRoom" )).includes("v142LegacyStopDungeonTheme()"));
+  add("event start protects active sources, paused native playback and pending decode requests",
+    startSource.includes("v134MonsterHouseSource&&v134MonsterHouseContext")&&
+    startSource.includes("v134MonsterHouseNativeAudio&&!v134MonsterHouseNativeAudio.ended")&&
+    startSource.includes("v134MonsterHouseStartPending"));
+  const saved={scene:state.scene,monsterHouse:state.monsterHouse,rooms:state.rooms,gameStarted,
+    activeRoom:v134MonsterHouseActiveRoom,source:v134MonsterHouseSource,gain:v134MonsterHouseGain,
+    native:v134MonsterHouseNativeAudio,context:v134MonsterHouseContext,pending:v134MonsterHouseStartPending,
+    requestToken:v134MonsterHouseRequestToken};
+  let repeatedTouchStable=false,resumeStable=false;
+  try{
+    const room={id:987654,x:1,y:1,w:4,h:4};
+    const audio={paused:false,ended:false,currentTime:83.25,pauseCalls:0,playCalls:0,
+      pause(){this.pauseCalls++;this.paused=true;},
+      play(){this.playCalls++;this.paused=false;return {catch(){}};}};
+    state.scene="dungeon";state.rooms=[room];state.monsterHouse={discovered:true,bgmStarted:true,roomId:room.id};gameStarted=true;
+    v134MonsterHouseActiveRoom=room;v134MonsterHouseSource=null;v134MonsterHouseGain=null;
+    v134MonsterHouseContext=null;v134MonsterHouseNativeAudio=audio;v134MonsterHouseStartPending=false;
+    const initialTime=audio.currentTime;
+    for(let i=0;i<5;i++)unlockTitleThemeFromUserGesture({target:{closest:()=>null}});
+    repeatedTouchStable=v134MonsterHouseNativeAudio===audio&&audio.currentTime===initialTime&&audio.pauseCalls===0&&audio.playCalls===0;
+    audio.paused=true;
+    startDungeonTheme(true);
+    resumeStable=v134MonsterHouseNativeAudio===audio&&audio.currentTime===initialTime&&audio.pauseCalls===0&&audio.playCalls===1&&!audio.paused;
+  }catch(error){
+    repeatedTouchStable=false;resumeStable=false;
+    add("native MP3 touch-stability fixture execution",false,error?.message||String(error));
+  }finally{
+    state.scene=saved.scene;state.monsterHouse=saved.monsterHouse;state.rooms=saved.rooms;gameStarted=saved.gameStarted;
+    v134MonsterHouseActiveRoom=saved.activeRoom;v134MonsterHouseSource=saved.source;v134MonsterHouseGain=saved.gain;
+    v134MonsterHouseNativeAudio=saved.native;v134MonsterHouseContext=saved.context;v134MonsterHouseStartPending=saved.pending;
+    v134MonsterHouseRequestToken=saved.requestToken;
+  }
+  add("five mobile-style touches do not stop, recreate or rewind Monster House MP3",repeatedTouchStable);
+  add("a paused native player resumes the same element at the existing playback position",resumeStable);
+  return {version:VERSION,total:checks.length,passed:checks.filter(check=>check.pass).length,
+    failed:checks.filter(check=>!check.pass),checks};
+};
 
 })();
 </script>
