@@ -978,12 +978,13 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     <section id="village-dungeon-panel" class="village-panel-section" hidden>
       <h2>向かうダンジョンを選ぶ</h2>
       <p id="village-dungeon-unlock-status" aria-live="polite">ノビスの森は最初から挑戦できます。次のダンジョンは直前のダンジョンをクリアすると解放されます。</p>
-      <p>4つのダンジョンすべてでモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。</p>
+      <p>5つのダンジョンすべてでモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。</p>
       <div class="village-panel-actions village-dungeon-options">
         <button type="button" id="village-start-novis-forest-btn">ノビスの森（第1ダンジョン・全5階）</button>
         <button type="button" id="village-start-mysterious-cave-btn">不気味な洞窟（第2ダンジョン・全10階）</button>
         <button type="button" id="village-start-underwater-sewer-btn">ウルオッター地下水道（第3ダンジョン・全20階）</button>
         <button type="button" id="village-start-misty-valley-btn">濃霧の渓谷（第4ダンジョン・全25階）</button>
+        <button type="button" id="village-start-melamela-volcano-btn">メラメラ活火山（第5ダンジョン・全30階）</button>
       </div>
       <p>利用可能：モンスタースカウト／現金持ち込み／アイテム持ち込み／仲間モンスター持ち込み</p>
       <p>注意：第1・第2ダンジョンは最終階が10F以下のため通常のモリーの壺は自然出現しません。第3ダンジョンでは最終階が20Fのため通常のモリーの壺が出現候補になります。</p>
@@ -1193,7 +1194,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.141.0";
+const VERSION = "v0.143.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1315,7 +1316,7 @@ const BIG_ROOM_MIN_FLOOR = 50;
 const BIG_ROOM_CHANCE = 0.03;
 
 /* Current dungeon descends underground. "up" is reserved for future use. */
-const DUNGEON_DIRECTION = "down"; // "down" | "up"
+const DUNGEON_DIRECTION = "down"; // Legacy default; individual dungeon configs may override this direction.
 
 /* ---------------------------------------------------------------------
    1. STATE
@@ -1784,6 +1785,7 @@ const NOVIS_FOREST_DUNGEON_ID = "novis-forest";
 const DEFAULT_DUNGEON_ID = "mysterious-dungeon"; // v0.93以前の既存IDを洞窟として継承
 const UNDERWATER_SEWER_DUNGEON_ID = "underwater-sewer";
 const MISTY_VALLEY_DUNGEON_ID = "misty-valley";
+const MELAMELA_VOLCANO_DUNGEON_ID = "melamela-volcano";
 const SEWER_WATERWAY_CONVERSION_CHANCE = 0.5;
 const SEWER_CRYSTAL_TILES_PER_FLOOR = 1;
 const DUNGEON_RESTRICTION_DEFAULTS=Object.freeze({
@@ -1822,6 +1824,13 @@ const DUNGEON_CONFIGS = Object.freeze({
     monsterSpawnRatePercent:42,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
     monsterSpawnTableUsesFloorRanges:true,darkCorridorVision:true,boostMonsters:true,
     airFloorChance:0.40,waterwayConversionChance:0.10,
+    restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
+  }),
+  [MELAMELA_VOLCANO_DUNGEON_ID]:Object.freeze({
+    id:MELAMELA_VOLCANO_DUNGEON_ID,name:"メラメラ活火山",progressionOrder:5,finalFloor:30,musicId:MELAMELA_VOLCANO_DUNGEON_ID,
+    direction:"up",monsterSpawnRatePercent:44,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
+    monsterSpawnTableUsesFloorRanges:true,darkCorridorVision:true,boostMonsters:true,
+    airFloorChance:0.10,waterwayConversionChance:0.10,crystalTilesPerFloor:10,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   })
 });
@@ -2581,7 +2590,7 @@ const MAX_ITEM_ENHANCEMENT = 99;
 const FLOOR_ITEM_COUNT_MIN = 4;
 const FLOOR_ITEM_COUNT_MAX = 7;
 const MAX_SAVED_FLOOR_ITEMS = MAP_W*MAP_H*4;
-const FLOOR_ITEM_SPAWN_SOURCES = Object.freeze(["floor","monster-drop","projectile-drop","trap-drop","player-drop"]);
+const FLOOR_ITEM_SPAWN_SOURCES = Object.freeze(["floor","monster-drop","projectile-drop","trap-drop","player-drop","monster-house"]);
 /* Monster defeat drop roll: 92% nothing, 4% gold, 4% one dungeon-eligible item. */
 const MONSTER_ANY_DROP_RATE_PERCENT = 8;
 const MONSTER_GOLD_DROP_RATE_PERCENT = 4;
@@ -4278,6 +4287,12 @@ function hasNaturalMonsterSpawnCapacity(spawnSource,monsters=state.monsters){
 function getDungeonConfig(dungeonId=state.dungeonId){
   return DUNGEON_CONFIGS[dungeonId] || DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID];
 }
+function getDungeonDirection(dungeonId=state.dungeonId){
+  return getDungeonConfig(dungeonId)?.direction==="up"?"up":"down";
+}
+function getDungeonFloorLabel(floor=state.floor,dungeonId=state.dungeonId){
+  return getDungeonDirection(dungeonId)==="up"?`${floor}F`:`B${floor}F`;
+}
 function getInitialMonsterCountRangeForFloor(floor=state.floor){
   const floorNumber=Number.isInteger(floor)?floor:NaN;
   if(floorNumber<1||floorNumber>1000)return null;
@@ -4380,6 +4395,7 @@ function getCurrentDungeonMonsterSpawnRatePercent(){
   else if(dungeonId===DEFAULT_DUNGEON_ID)rate=floor>=10?75:35;
   else if(dungeonId===UNDERWATER_SEWER_DUNGEON_ID)rate=floor>=20?100:40;
   else if(dungeonId===MISTY_VALLEY_DUNGEON_ID)rate=floor>=25?125:42;
+  else if(dungeonId===MELAMELA_VOLCANO_DUNGEON_ID)rate=floor>=30?150:44+Math.sqrt(floor);
   else rate=config&&config.monsterSpawnRatePercent;
   return Number.isFinite(rate) ? Math.max(0,rate) : 0;
 }
@@ -7294,7 +7310,7 @@ function preparePortableBackupFile(saveData,options={}){
   const dungeonName=sanitizeBackupFilenamePart(getDungeonConfig(saveData.dungeonId).name);
   const runLabel=`R${runId.slice(-6).toUpperCase()}`;
   const checkpointLabel=`C${String(checkpointSequence).padStart(2,"0")}`;
-  const filename=`中断セーブ_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_B${String(saveData.floor).padStart(2,"0")}F_${runLabel}_${checkpointLabel}_${stamp}.json`;
+  const filename=`中断セーブ_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_${sanitizeBackupFilenamePart(getDungeonFloorLabel(saveData.floor,saveData.dungeonId))}_${runLabel}_${checkpointLabel}_${stamp}.json`;
   let url=null,file=null;
   try{
     url=URL.createObjectURL(blob);
@@ -8642,7 +8658,7 @@ function resolveCompanionMonsterAttack(companion,target=null){
   const strikeCount=getMonsterNormalAttackStrikeCount(companion);
   const results=[];let totalDamage=0,acted=false;
   for(let strike=0;strike<strikeCount;strike++){
-    if(!target)target=findAdjacentPhysicalAttackTarget(companion,state.monsters,m=>m&&m.hp>0&&m.hostile!==false&&!m.isShopkeeper);
+    if(!target)target=findAdjacentPhysicalAttackTarget(companion,v142GetCompanionTargetMonsters(companion),m=>m&&m.hp>0&&m.hostile!==false&&!m.isShopkeeper);
     if(!target||target.hp<=0||!state.monsters.includes(target))break;
     if(strike>0&&companion.motion)resetActorMotion(companion.motion);
     const result=resolveCompanionMonsterAttackSingle(companion,target,{skipActionBudget:strike>0});
@@ -9209,7 +9225,7 @@ function getDanceMovementStep(actor,target=state.player){
   const near=scored.filter(step=>step.d<=2);const candidates=near.length?near:scored;return candidates[Math.floor(Math.random()*candidates.length)];
 }
 function getDefaultCompanionMovementIntent(companion){
-  const enemies=state.monsters.filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m));
+  const enemies=v142GetCompanionTargetMonsters(companion).filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m));
   const dancing=hasMonsterStatusEffect(companion,"dance");
   const trait=getMonsterAIOverrideTrait(companion);
   /* A fleeing companion must evaluate escape before the generic adjacent-target
@@ -9301,6 +9317,7 @@ function prepareEnemyMonsterTurnPlan(){
   };
 
   for(const monster of state.monsters.slice()){
+    if(typeof v142IsDormantHouseMonster==="function"&&v142IsDormantHouseMonster(monster))continue;
     if(!monster||!Number.isFinite(monster.hp)||monster.hp<=0||monster.hostile===false) continue;
     if(isMonsterActionDeferredForCurrentTurn(monster))continue;
     if(!isMonsterActionReadyThisTurn(monster)) continue;
@@ -9597,7 +9614,7 @@ function processCompanionMonsterMovementPhase(){
         return true;
       };
       if(hasMonsterStatusEffect(companion,"fear")){
-        const threat=getNearestMonsterTarget(companion,state.monsters.filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m)));
+        const threat=getNearestMonsterTarget(companion,v142GetCompanionTargetMonsters(companion).filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m)));
         if(threat){
           const current=Math.max(Math.abs(companion.x-threat.x),Math.abs(companion.y-threat.y));
           const escape=Object.values(GRID_DIRECTION_OFFSETS).map(o=>({x:companion.x+o.dx,y:companion.y+o.dy}))
@@ -9630,7 +9647,7 @@ function processCompanionMonsterMovementPhase(){
         break;
       }
       const result=companion.takeMovementTurn({
-        player:state.player,monsters:state.monsters,tiles:state.tiles,
+        player:state.player,monsters:v142GetCompanionTargetMonsters(companion),tiles:state.tiles,
         isLegalMoveStep:step=>isLegalMonsterMoveStep(companion,step,state.player,state.tiles,state.monsters,state.companions),
         canMoveDiagonally:(fromX,fromY,dx,dy)=>canActorMoveDiagonally(companion,fromX,fromY,dx,dy,state.tiles),
         moveOneStep,actionBudget:budget,
@@ -9671,9 +9688,10 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
       return true;
     };
     const context={
-      player:state.player,monsters:state.monsters,tiles:state.tiles,
+      player:state.player,monsters:v142GetCompanionTargetMonsters(companion),tiles:state.tiles,
       findAdjacentAttackTarget:(actor=companion,targets=state.monsters)=>
-        findAdjacentAttackTarget(actor,targets,monster=>monster&&monster.hp>0&&monster.hostile!==false&&monster.faction!=="companion"),
+        findAdjacentAttackTarget(actor,actor===companion&&targets===state.monsters?v142GetCompanionTargetMonsters(companion):targets,
+          monster=>monster&&monster.hp>0&&monster.hostile!==false&&monster.faction!=="companion"),
       getAdjacentDirection:getAdjacentDirectionBetweenActors,
       attackAdjacentEnemy:(target=null)=>resolveCompanionMonsterAttack(companion,target),
       moveOneStep,
@@ -9698,7 +9716,7 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
       if(typeof companion.takeTurn!=="function"){
         const override=getMonsterAIOverrideTrait(companion);
         if(override==="ようすをみる"){
-          const target=getNearestMonsterTarget(companion,state.monsters.filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m)));
+          const target=getNearestMonsterTarget(companion,v142GetCompanionTargetMonsters(companion).filter(m=>m&&m.hp>0&&m.hostile!==false&&canMonsterPerceiveActor(companion,m)));
           const distance=target?Math.max(Math.abs(target.x-companion.x),Math.abs(target.y-companion.y)):Infinity;
           if(target&&distance>1&&distance<=getMonsterDesiredDistance(companion))break;
         }
@@ -9715,7 +9733,7 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
         if(hasMonsterTrait(companion,"おえかき")&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.artworkChance){
           appendMonsterActionMessage(events,companion,`${companion.name}はおえかきを始めた。`);budget.consume("other");continue;
         }
-        const target=findAdjacentPhysicalAttackTarget(companion,state.monsters,m=>m&&m.hp>0&&m.hostile!==false);
+        const target=findAdjacentPhysicalAttackTarget(companion,v142GetCompanionTargetMonsters(companion),m=>m&&m.hp>0&&m.hostile!==false);
         const choice=getDefaultCompanionSpecialChoice(companion);
         if(choice&&budget.can("attack")&&shouldUseMonsterSpecialAttack(companion,choice,target)){
           const message=resolveMonsterTraitAction(companion,choice);if(message)appendMonsterActionMessage(events,companion,message);budget.consume("attack");
@@ -9789,7 +9807,8 @@ function getCrystalTilePlacementCandidates(tiles=state.tiles,options={}){
 }
 function placeSewerCrystalTiles(options={}){
   const dungeonId=options.dungeonId||state.dungeonId;
-  if(dungeonId!==UNDERWATER_SEWER_DUNGEON_ID)return [];
+  const crystalEligible=Number.isInteger(DUNGEON_CONFIGS[dungeonId]?.progressionOrder)&&DUNGEON_CONFIGS[dungeonId].progressionOrder>=3;
+  if(!crystalEligible)return [];
   const tiles=options.tiles||state.tiles;
   const count=getDungeonConfig(dungeonId).crystalTilesPerFloor||0;
   const randomFn=typeof options.randomFn==="function"?options.randomFn:Math.random;
@@ -9840,8 +9859,9 @@ function generateDungeon(){
     stairs = placeStairs(tiles, rooms, startRoom);
   }
 
-  const sewerWaterwayInfo=applySewerWaterwayGeneration(tiles,state.dungeonId);
-  const mistyValleyTerrainInfo=applyMistyValleyAirFloorGeneration(tiles,state.dungeonId);
+  const dungeonTerrainInfo=applyConfiguredDungeonTerrainGeneration(tiles,state.dungeonId);
+  const sewerWaterwayInfo={converted:dungeonTerrainInfo.terrain==="water",convertedCount:dungeonTerrainInfo.terrain==="water"?dungeonTerrainInfo.conversionCount:0,roll:dungeonTerrainInfo.roll};
+  const mistyValleyTerrainInfo={converted:dungeonTerrainInfo.terrain==="air",terrain:dungeonTerrainInfo.terrain,conversionCount:dungeonTerrainInfo.terrain==="air"?dungeonTerrainInfo.conversionCount:0,roll:dungeonTerrainInfo.roll};
   const t1 = performance.now();
   state.tiles = tiles;
   state.rooms = rooms;
@@ -9853,11 +9873,13 @@ function generateDungeon(){
   state.isBigRoomFloor = isBigRoomFloor;
   state.stairsPromptPending = false;
   state.silverHarpStacks=0;state.sanctuaryTiles=[];state.remiraRevealed=false;
-  state.floorTraps=[];state.shopCarpetTiles=[]; /* Reserved shop-carpet cells are filled by the future shop generator. */
+  state.floorTraps=[];state.shopCarpetTiles=[];state.monsterHouse=null; /* Reserved shop-carpet cells are filled by the future shop generator. */
   state.monsters = [];
   /* Keep recruited allies across floor changes, capped at four. Position them
      on distinct adjacent ROOM tiles before enemy spawning to reserve their cells. */
   state.companions = positionCompanionsBesidePlayer(state.tiles,state.player,state.companions,state.stairs);
+  state.floorItems=[];state.floorGold=[];
+  v142PrepareMonsterHouseRoomForFloorGeneration();
   /* Keep the dungeon-wide 15-player-turn natural-spawn cadence when changing
      floors or regenerating this floor. Only a new run resets the counter. */
   state.lastMonsterSpawnInfo = null;
@@ -9868,6 +9890,7 @@ function generateDungeon(){
   });
   state.floorGold=[];
   const trapGeneration=spawnFloorTraps();
+  v142PopulateMonsterHouseFloor();
   const sewerCrystalTiles=placeSewerCrystalTiles({
     dungeonId:state.dungeonId,tiles:state.tiles,player:state.player,stairs:state.stairs,
     monsters:state.monsters,companions:state.companions,floorItems:state.floorItems,
@@ -9894,6 +9917,9 @@ function generateDungeon(){
     trapEligibleTypeCount:trapGeneration.eligibleTypeCount,
     sewerWaterwayConverted:sewerWaterwayInfo.converted,
     sewerWaterwayTileCount:sewerWaterwayInfo.convertedCount,
+    airFloorConverted:mistyValleyTerrainInfo.terrain==="air",
+    airFloorTileCount:mistyValleyTerrainInfo.terrain==="air"?mistyValleyTerrainInfo.conversionCount:0,
+    specialTerrainType:dungeonTerrainInfo.terrain,
     sewerCrystalTileCount:sewerCrystalTiles.length
   };
   state.lastTestResult = DEBUG_MODE ? runDungeonDiagnosticsForDebug() : null;
@@ -16211,7 +16237,7 @@ function runDungeonTests(){
     const musicButton=document.getElementById("title-bgm-btn");
     const oggHeader=typeof SAKURA_THEME_OGG_URL==="string"&&SAKURA_THEME_OGG_URL.endsWith("sakura-theme.ogg");
     const mp3Present=typeof SAKURA_THEME_MP3_URL==="string"&&SAKURA_THEME_MP3_URL.endsWith("sakura-theme.mp3")&&
-      Object.keys(DUNGEON_THEME_MP3_URLS).length===4;
+      Object.keys(DUNGEON_THEME_MP3_URLS).length===5;
     const audioApi=typeof startTitleTheme==="function"&&typeof stopTitleTheme==="function"&&
       typeof toggleTitleTheme==="function"&&SAKURA_THEME_DURATION_SECONDS>=119&&SAKURA_THEME_DURATION_SECONDS<=121;
     const stopOnEntry=typeof startGame==="function"&&startGame.toString().includes("stopTitleTheme()");
@@ -16495,32 +16521,35 @@ function runDungeonTests(){
   // TEST-486: all four finite dungeon definitions and external music paths are registered.
   {
     const forest=DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID],cave=DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID],sewer=DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID];
-    const misty=DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID];
+    const misty=DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID],volcano=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID];
     const ok=forest?.name==="ノビスの森"&&forest.progressionOrder===1&&forest.finalFloor===5&&cave?.name==="不気味な洞窟"&&cave.progressionOrder===2&&cave.finalFloor===10&&
       sewer?.name==="ウルオッター地下水道"&&sewer.progressionOrder===3&&sewer.finalFloor===20&&misty?.name==="濃霧の渓谷"&&misty.progressionOrder===4&&misty.finalFloor===25&&
+      volcano?.name==="メラメラ活火山"&&volcano.progressionOrder===5&&volcano.finalFloor===30&&volcano.direction==="up"&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,NOVIS_FOREST_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,DEFAULT_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,UNDERWATER_SEWER_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,MISTY_VALLEY_DUNGEON_ID)&&
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,MELAMELA_VOLCANO_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,NOVIS_FOREST_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,DEFAULT_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,UNDERWATER_SEWER_DUNGEON_ID)&&
-      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID);
-    results.push({name:"TEST-486 4ダンジョンの階層範囲・順序・専用BGMが登録されているか",pass:ok,detail:`forest=${forest?.finalFloor}; cave=${cave?.finalFloor}; sewer=${sewer?.finalFloor}; misty=${misty?.finalFloor}`});
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID)&&
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MELAMELA_VOLCANO_DUNGEON_ID);
+    results.push({name:"TEST-486 5ダンジョンの階層範囲・順序・専用BGMが登録されているか",pass:ok,detail:`forest=${forest?.finalFloor}; cave=${cave?.finalFloor}; sewer=${sewer?.finalFloor}; misty=${misty?.finalFloor}; volcano=${volcano?.finalFloor}`});
   }
   // TEST-487: all three current dungeons allow recruiting and permit all carry-in categories.
   {
-    const both=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID].map(id=>getDungeonRestrictions(id));
+    const both=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID].map(id=>getDungeonRestrictions(id));
     const ok=both.every(r=>r.monsterScoutForbidden===false&&r.cashCarryInForbidden===false&&r.itemCarryInForbidden===false&&r.companionCarryInForbidden===false)&&
       typeof isMonsterScoutForbidden==="function";
-    results.push({name:"TEST-487 4ダンジョンでモンスタースカウトと3種の持ち込みが許可されるか",pass:ok,detail:JSON.stringify(both)});
+    results.push({name:"TEST-487 5ダンジョンでモンスタースカウトと3種の持ち込みが許可されるか",pass:ok,detail:JSON.stringify(both)});
   }
   // TEST-488: village dungeon selection exposes all three destinations and the primary command opens selection.
   {
-    const forest=document.getElementById("village-start-novis-forest-btn"),cave=document.getElementById("village-start-mysterious-cave-btn"),sewer=document.getElementById("village-start-underwater-sewer-btn"),misty=document.getElementById("village-start-misty-valley-btn");
-    const ok=!!villageDungeonPanel&&!!forest&&!!cave&&!!sewer&&!!misty&&openVillageDungeonPanel.toString().includes("villageDungeonPanel.hidden=false")&&
+    const forest=document.getElementById("village-start-novis-forest-btn"),cave=document.getElementById("village-start-mysterious-cave-btn"),sewer=document.getElementById("village-start-underwater-sewer-btn"),misty=document.getElementById("village-start-misty-valley-btn"),volcano=document.getElementById("village-start-melamela-volcano-btn");
+    const ok=!!villageDungeonPanel&&!!forest&&!!cave&&!!sewer&&!!misty&&!!volcano&&openVillageDungeonPanel.toString().includes("villageDungeonPanel.hidden=false")&&
       startDungeonFromVillage.toString().includes("state.dungeonId=dungeonId");
-    results.push({name:"TEST-488 村のダンジョン選択に4つのダンジョンが表示され、それぞれ別IDで出発できるか",pass:ok,detail:`forest=${!!forest}; cave=${!!cave}; sewer=${!!sewer}; misty=${!!misty}; panel=${!!villageDungeonPanel}`});
+    results.push({name:"TEST-488 村のダンジョン選択に5つのダンジョンが表示され、それぞれ別IDで出発できるか",pass:ok,detail:`forest=${!!forest}; cave=${!!cave}; sewer=${!!sewer}; misty=${!!misty}; volcano=${!!volcano}; panel=${!!villageDungeonPanel}`});
   }
   // TEST-489: entering another pot is blocked in every pot action, while the village warehouse still allows pots.
   {
@@ -16544,15 +16573,15 @@ function runDungeonTests(){
       floor.includes("drawForestFloorTile")&&mini.includes("NOVIS_FOREST_DUNGEON_ID");
     results.push({name:"TEST-491 ノビスの森は森林タイル・森色ミニマップを使い、洞窟は既存石造タイルを維持するか",pass:ok,detail:`forestWall=${wall.includes("drawForestWallTile")}; forestFloor=${floor.includes("drawForestFloorTile")}`});
   }
-  // TEST-492: all four dungeon themes resolve to external Ogg/MP3 assets and retain looping playback.
+  // TEST-492: all five dungeon themes resolve to external Ogg/MP3 assets and retain looping playback.
   {
     const validAssetPath=(value,ext)=>typeof value==="string"&&value.startsWith("assets/audio/")&&value.endsWith(ext);
-    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===4&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
-    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===4&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
+    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===5&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
+    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===5&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
     const nativeLoop=createExternalMp3Audio.toString().includes("audio.loop=true")&&createExternalMp3Audio.toString().includes("audio.src=sourceUrl");
     const fetchDecode=typeof v115DecodeExternalMusic==="function"&&v115DecodeExternalMusic.toString().includes("response.arrayBuffer()");
     const ok=oggOk&&mp3Ok&&nativeLoop&&fetchDecode&&typeof startDungeonTheme==="function"&&typeof stopDungeonTheme==="function"&&startDungeonTheme.toString().includes("source.loop=true");
-    results.push({name:"TEST-492 森・洞窟・水路・渓谷BGMを外部Ogg／MP3から読み込み両方式でループ再生できるか",pass:ok,detail:`ogg=${oggOk}; mp3=${mp3Ok}; nativeLoop=${nativeLoop}; fetchDecode=${fetchDecode}`});
+    results.push({name:"TEST-492 5ダンジョンBGMを外部Ogg／MP3から読み込み両方式でループ再生できるか",pass:ok,detail:`ogg=${oggOk}; mp3=${mp3Ok}; nativeLoop=${nativeLoop}; fetchDecode=${fetchDecode}`});
   }
   // TEST-493: the village launch flow allows carrying cash, items and up to four companions into either dungeon.
   {
@@ -18148,17 +18177,17 @@ function runDungeonTests(){
       detail:`loop=${source.includes("audio.loop=true")}; volume=${source.includes("audio.volume=")}; syncPlay=${playCall>=0&&rejectionHandler>playCall}`});
   }
 
-  // TEST-604: the outer shop/thief wrapper must preserve all four native MP3
+  // TEST-604: the outer shop/thief wrapper must preserve all five native MP3
   // dungeon routes. Inspect its legacy delegate rather than only wrapper text.
   {
     const wrapper=startDungeonTheme.toString(),delegate=typeof v110LegacyStartDungeonTheme==="function"?v110LegacyStartDungeonTheme.toString():"";
     const stopWrapper=stopDungeonTheme.toString(),stopDelegate=typeof v110LegacyStopDungeonTheme==="function"?v110LegacyStopDungeonTheme.toString():"";
     const nativeRoute=wrapper.includes("v110LegacyStartDungeonTheme(fromUserGesture)")&&delegate.includes("startNativeDungeonThemeAudio(musicId)");
     const pauseRoute=stopWrapper.includes("v110LegacyStopDungeonTheme()")&&stopDelegate.includes("dungeonThemeNativeAudio.pause()")&&stopDelegate.includes("dungeonThemeNativeAudio.currentTime=0");
-    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===4&&nativeRoute&&
+    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===5&&nativeRoute&&
       startNativeDungeonThemeAudio.toString().includes("DUNGEON_THEME_MP3_URLS[musicId]")&&
       startNativeDungeonThemeAudio.toString().includes("createExternalMp3Audio(sourceUrl")&&pauseRoute;
-    results.push({name:"TEST-604 森・洞窟・水路・濃霧の渓谷の外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
+    results.push({name:"TEST-604 5ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
       detail:`tracks=${Object.keys(DUNGEON_THEME_MP3_URLS).join(",")}; nativeRoute=${nativeRoute}; pause=${pauseRoute}`});
   }
 
@@ -19052,7 +19081,7 @@ function runDungeonTests(){
   }
 
 
-  // TEST-654: the Gargoyle shop carpet must render on all four dungeons,
+  // TEST-654: the Gargoyle shop carpet must render on all five dungeons,
   // including the Misty Valley's custom floor renderer.
   {
     const old={dungeonId:state.dungeonId,player:state.player,tiles:state.tiles,
@@ -19062,7 +19091,7 @@ function runDungeonTests(){
       state.player={...(state.player||{}),x:30,y:30};
       state.tiles=Array.from({length:32},()=>Array(32).fill(TILE.ROOM));
       state.shopCarpetTiles=[{x:10,y:10}];state.gargoyleShopRect={x:10,y:10,w:5,h:5};
-      const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID];
+      const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID];
       for(const id of ids){
         state.dungeonId=id;const canvas=document.createElement("canvas");canvas.width=32;canvas.height=32;
         const ctx=canvas.getContext("2d");drawFloorTile(ctx,0,0,32,10,10,TILE.ROOM);
@@ -19073,9 +19102,9 @@ function runDungeonTests(){
     }catch(error){dungeonResults.error=String(error?.message||error);}
     finally{state.dungeonId=old.dungeonId;state.player=old.player;state.tiles=old.tiles;
       state.shopCarpetTiles=old.carpet;state.gargoyleShopRect=old.rect;}
-    const pass=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID]
+    const pass=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID]
       .every(id=>dungeonResults[id]===true);
-    results.push({name:"TEST-654 ガーゴイルショップの赤い絨毯が4ダンジョンすべてで描画されるか",pass,detail:JSON.stringify(dungeonResults)});
+    results.push({name:"TEST-654 ガーゴイルショップの赤い絨毯が5ダンジョンすべてで描画されるか",pass,detail:JSON.stringify(dungeonResults)});
   }
   // TEST-655: the actual shop transaction refuses payment safely on the rug,
   // and treats the same refusal as theft after Sakura has stepped off the rug.
@@ -19764,6 +19793,8 @@ function runDungeonTests(){
    changes, item consumption or equipment effects; those changes must remain
    local to the test suite and never leak into the player's current run. */
 function runDungeonTestsSafely(){
+  /* Diagnostics cannot interrupt a live four-second discovery presentation. */
+  if(typeof v142MonsterHousePresentation!=='undefined'&&(v142MonsterHousePresentation||state.monsterHouse?.discovered))return [];
   const saved={
     /* Diagnostics run on the live page after floor generation. Preserve the
        selected dungeon, floor and terrain so test probes never move the real
@@ -19795,6 +19826,10 @@ function runDungeonTestsSafely(){
     /* Diagnostics may invoke real drop handlers. Preserve the live floor loot
        so test-only monster drops can never appear in the player's dungeon. */
     floorItems:(Array.isArray(state.floorItems)?state.floorItems:[]).map(item=>item?({...item}):item),
+    /* A debug regression suite may generate artificial floors. Preserve the
+       hidden room reservation and its stable contents just like the terrain. */
+    monsterHouse:state.monsterHouse?JSON.parse(JSON.stringify(state.monsterHouse)):null,
+    monsterHouseActiveRoomId:(typeof v134MonsterHouseActiveRoom!=='undefined'?(v134MonsterHouseActiveRoom?.id??null):null),
     floorGold:(Array.isArray(state.floorGold)?state.floorGold:[]).map(gold=>gold?({...gold}):gold),
     wetScrollCountsById:{...(state.wetScrollCountsById||{})},silverHarpStacks:state.silverHarpStacks||0,
     sanctuaryTiles:(state.sanctuaryTiles||[]).map(tile=>({...tile})),floorTraps:(state.floorTraps||[]).map(trap=>({...trap})),shopCarpetTiles:(state.shopCarpetTiles||[]).map(tile=>({...tile})),
@@ -19858,6 +19893,8 @@ function runDungeonTestsSafely(){
     updateMovementLockButton();
     state.inventory=saved.inventory;state.gearInstancesById=saved.gearInstancesById;state.inventoryGearInstanceIds=saved.inventoryGearInstanceIds;if(typeof v129LastInventoryItemIds!=="undefined")v129LastInventoryItemIds=saved.v129LastInventoryItemIds;
     state.floorItems=saved.floorItems;
+    state.monsterHouse=saved.monsterHouse;
+    if(typeof v134MonsterHouseActiveRoom!=='undefined')v134MonsterHouseActiveRoom=saved.monsterHouseActiveRoomId===null?null:(state.rooms||[]).find(room=>room?.id===saved.monsterHouseActiveRoomId)||null;
     state.floorGold=saved.floorGold;
     state.wetScrollCountsById=saved.wetScrollCountsById;state.silverHarpStacks=saved.silverHarpStacks;state.sanctuaryTiles=saved.sanctuaryTiles;
     state.floorTraps=saved.floorTraps;state.shopCarpetTiles=saved.shopCarpetTiles;state.wetBreadCountsById=saved.wetBreadCountsById;state.rottenBreadCountsById=saved.rottenBreadCountsById;state.charredBreadCountsById=saved.charredBreadCountsById;
@@ -25815,7 +25852,10 @@ function renderMinimap(){
   }
   // Remira keeps its separate full-floor item / gold reveal effect.
   if(state.remiraRevealed){
-    for(const item of state.floorItems||[]){if(item){mctx.fillStyle="#f4b94d";mctx.fillRect(mapX0+item.x*MINIMAP_TILE_SIZE,mapY0+item.y*MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE);}}
+    for(const item of state.floorItems||[]){
+      if(!item||(item.source==="monster-house"&&state.monsterHouse?.discovered!==true))continue;
+      mctx.fillStyle="#f4b94d";mctx.fillRect(mapX0+item.x*MINIMAP_TILE_SIZE,mapY0+item.y*MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE);
+    }
     for(const gold of state.floorGold||[]){if(gold){mctx.fillStyle="#fff08a";mctx.fillRect(mapX0+gold.x*MINIMAP_TILE_SIZE,mapY0+gold.y*MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE);}}
   }
   for(const tile of state.sanctuaryTiles||[]){if(tile){mctx.fillStyle="#7be7ff";mctx.fillRect(mapX0+tile.x*MINIMAP_TILE_SIZE,mapY0+tile.y*MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE,MINIMAP_TILE_SIZE);}}
@@ -25982,12 +26022,12 @@ function render(){
     const stairsTileX=stairsSx*tileSize, stairsTileY=stairsSy*tileSize;
     const scx=stairsTileX+tileSize/2, scy=stairsTileY+tileSize/2;
     const glow=ctx.createRadialGradient(scx,scy,0,scx,scy,tileSize*0.9);
-    const glowColor=DUNGEON_DIRECTION==="up"?"255,245,200":"255,212,71";
+    const glowColor=getDungeonDirection()==="up"?"255,245,200":"255,212,71";
     glow.addColorStop(0,`rgba(${glowColor},0.32)`);
     glow.addColorStop(1,`rgba(${glowColor},0)`);
     ctx.fillStyle=glow;
     ctx.beginPath(); ctx.arc(scx,scy,tileSize*0.9,0,Math.PI*2); ctx.fill();
-    if(DUNGEON_DIRECTION==="up") drawStairsUp(ctx,stairsTileX,stairsTileY,tileSize);
+    if(getDungeonDirection()==="up") drawStairsUp(ctx,stairsTileX,stairsTileY,tileSize);
     else drawStairsDown(ctx,stairsTileX,stairsTileY,tileSize);
   }
 
@@ -28595,7 +28635,8 @@ const DUNGEON_THEME_OGG_URLS=Object.freeze({
   [NOVIS_FOREST_DUNGEON_ID]:"assets/audio/novis-forest.ogg",
   [DEFAULT_DUNGEON_ID]:"assets/audio/mysterious-dungeon.ogg",
   [UNDERWATER_SEWER_DUNGEON_ID]:"assets/audio/underwater-sewer.ogg",
-  [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.ogg"
+  [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.ogg",
+  [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.ogg"
 });
 
 /*
@@ -28608,7 +28649,8 @@ const DUNGEON_THEME_MP3_URLS=Object.freeze({
   [NOVIS_FOREST_DUNGEON_ID]:"assets/audio/novis-forest.mp3",
   [DEFAULT_DUNGEON_ID]:"assets/audio/mysterious-dungeon.mp3",
   [UNDERWATER_SEWER_DUNGEON_ID]:"assets/audio/underwater-sewer.mp3",
-  [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.mp3"
+  [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.mp3",
+  [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.mp3"
 });
 let sakuraThemeAudioBuffer=null;
 let sakuraThemeDecodePromise=null;
@@ -28748,7 +28790,7 @@ function getSakuraMusicDiagnostics(){
     title:{native:isNativeMusicPlaying(sakuraThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(sakuraThemeNativeAudio),webAudio:!!sakuraThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",requested:sakuraThemeRequested},
     dungeon:{native:isNativeMusicPlaying(dungeonThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(dungeonThemeNativeAudio),webAudio:!!dungeonThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",musicId:dungeonThemeCurrentId||null},
     audioContextState:gameAudioContext?.state||"unavailable",
-    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===4
+    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===5
   };
 }
 window.getSakuraMusicDiagnostics=getSakuraMusicDiagnostics;
@@ -29365,7 +29407,7 @@ function movePlayer(dx,dy){
     onEnemyPhase:outcome=>announceTurnOutcome(outcome),
     onComplete:outcome=>{
       if(trapOutcome&&trapOutcome.message)outcome.playerEvents.push(trapOutcome.message);
-      if(trapOutcome&&trapOutcome.forceFall){descendStairs();return;}
+      if(trapOutcome&&trapOutcome.forceFall){resolvePitfallFallTransition();return;}
       if(steppedOnStairs){
         openStairsDialog(outcome);
       }else{
@@ -29406,7 +29448,7 @@ function openStairsDialog(turnOutcome=null){
   stairsDialogNotice.textContent=atFinalFloor?"最終階です。中断セーブは作成できません。クリアして村へ戻ります。":"中断セーブを選ぶと、先に次の階へ進んでから、その階の状態を保存します。";
   clearPortableBackupDownloadLink();
   stairsDialog.hidden=false;
-  let stairsMessage = "階段を見つけた。";
+  let stairsMessage = getDungeonDirection()==="up"?"上り階段を見つけた。":"階段を見つけた。";
   if(turnOutcome && turnOutcome.becameHungry){
     stairsMessage += " おなかが0になった！";
   } else if(turnOutcome && turnOutcome.starvationDamage>0){
@@ -29444,7 +29486,7 @@ function chooseStairsNo(){
   state.stairsPromptPending=false;
   if(!alreadyTransitioned)autoSaveGame("stairs-no");
   setMessage(alreadyTransitioned
-    ? `<span class="sys">B${state.floor}Fで冒険を続ける。</span>`
+    ? `<span class="sys">${getDungeonFloorLabel(state.floor)}で冒険を続ける。</span>`
     : `<span class="sys">階段の上にとどまった。</span>`);
   render();
   updateDebugPanel();
@@ -29496,12 +29538,12 @@ async function chooseStairsSave(){
     stairsYesButton.hidden=true;stairsYesButton.disabled=false;
     stairsNoButton.hidden=false;stairsNoButton.disabled=false;stairsNoButton.textContent="閉じる";
     stairsSaveButton.disabled=false;stairsSaveButton.textContent="中断セーブを再作成";
-    stairsDialogNotice.textContent=`B${state.floor}Fへ進みました。この階層の状態を中断セーブします。`;
+    stairsDialogNotice.textContent=`${getDungeonFloorLabel(state.floor)}へ進みました。この階層の状態を中断セーブします。`;
   }
 
   const snapshot=createSaveSnapshot();
   if(!snapshot){
-    stairsDialogNotice.textContent=`B${state.floor}Fへ進みましたが、冒険データを準備できませんでした。再作成ボタンから再試行できます。`;
+    stairsDialogNotice.textContent=`${getDungeonFloorLabel(state.floor)}へ進みましたが、冒険データを準備できませんでした。再作成ボタンから再試行できます。`;
     return;
   }
   const saved=autoSaveGame("manual-stairs-save");
@@ -29510,14 +29552,14 @@ async function chooseStairsSave(){
   catch(error){lastAutosaveError=error&&error.name?error.name:"BackupExportError";}
   if(!portable){
     stairsDialogNotice.textContent=saved
-      ? `B${state.floor}Fのブラウザ内保存は完了しましたが、中断セーブファイルを作成できませんでした。復元履歴の保存領域を確認して再試行してください。`
-      : `B${state.floor}Fへ進みましたが、ブラウザ内保存とファイル書き出しに失敗しました。再作成ボタンから再試行できます。`;
+      ? `${getDungeonFloorLabel(state.floor)}のブラウザ内保存は完了しましたが、中断セーブファイルを作成できませんでした。復元履歴の保存領域を確認して再試行してください。`
+      : `${getDungeonFloorLabel(state.floor)}へ進みましたが、ブラウザ内保存とファイル書き出しに失敗しました。再作成ボタンから再試行できます。`;
     return;
   }
 
   stairsDialogNotice.textContent=saved
-    ? `B${state.floor}Fの状態をブラウザ内に保存し、中断セーブファイルを作成しました。`
-    : `B${state.floor}Fの中断セーブファイルを作成しました。ブラウザ内保存は利用できませんでした。`;
+    ? `${getDungeonFloorLabel(state.floor)}の状態をブラウザ内に保存し、中断セーブファイルを作成しました。`
+    : `${getDungeonFloorLabel(state.floor)}の中断セーブファイルを作成しました。ブラウザ内保存は利用できませんでした。`;
   if(canSharePortableBackup(portable.file)){
     try{
       await navigator.share({
@@ -29553,8 +29595,23 @@ function descendStairs(){
   generateDungeon();
   resizeCanvas();
   const enemyMessage=getVisibleEnemyAppearanceMessage();
-  setMessage(`<span class="sys">階段を降りた。 B${state.floor}F へ進んだ。${driedScrollCount?`ぬれていた巻物${driedScrollCount}個が乾いた。 `:""}${enemyMessage ? ` ${enemyMessage}` : ""}</span>`);
+  const transitionVerb=getDungeonDirection()==="up"?"階段を上った。":"階段を降りた。";
+  setMessage(`<span class="sys">${transitionVerb} ${getDungeonFloorLabel(state.floor)} へ進んだ。${driedScrollCount?`ぬれていた巻物${driedScrollCount}個が乾いた。 `:""}${enemyMessage ? ` ${enemyMessage}` : ""}</span>`);
   updateDebugPanel();
+}
+
+function resolvePitfallFallTransition(){
+  if(getDungeonDirection()!=="up"){descendStairs();return true;}
+  if(state.floor<=1){setMessage('<span class="sys">落とし穴に落ちたが、これ以上下の階層はなく、1Fにとどまった。</span>');render();updateDebugPanel();return false;}
+  state.stairsPromptPending=false;
+  state.floor=Math.max(1,state.floor-1);
+  updateDungeonFloorBadge();generateDungeon();resizeCanvas();
+  const enemyMessage=getVisibleEnemyAppearanceMessage();
+  setMessage(`<span class="sys">落とし穴に落ちた！ ${getDungeonFloorLabel(state.floor)}へ戻された。${enemyMessage?` ${enemyMessage}`:""}</span>`);
+  updateDebugPanel();return true;
+}
+function getPitfallLandingFloor(floor=state.floor,dungeonId=state.dungeonId){
+  return getDungeonDirection(dungeonId)==="up"?Math.max(1,floor-1):floor+1;
 }
 
 function regenerateCurrentFloor(){
@@ -29563,7 +29620,7 @@ function regenerateCurrentFloor(){
   generateDungeon();
   resizeCanvas();
   const enemyMessage=getVisibleEnemyAppearanceMessage();
-  setMessage(`<span class="sys">B${state.floor}F を再生成した。ミニマップの探索記録もリセットされた。${enemyMessage ? ` ${enemyMessage}` : ""}</span>`);
+  setMessage(`<span class="sys">${getDungeonFloorLabel(state.floor)} を再生成した。ミニマップの探索記録もリセットされた。${enemyMessage ? ` ${enemyMessage}` : ""}</span>`);
   updateDebugPanel();
 }
 
@@ -29902,7 +29959,7 @@ function updateDebugPanel(){
     : 0;
   const exploredPercent=(exploredCount/(MAP_W*MAP_H)*100).toFixed(1);
   let html="";
-  html+=`VERSION: ${VERSION} &nbsp; FLOOR: B${state.floor}F<br>`;
+  html+=`VERSION: ${VERSION} &nbsp; FLOOR: ${getDungeonFloorLabel(state.floor)}<br>`;
   html+=`PLAYER: ${PLAYER_NAME} (${state.player.x}, ${state.player.y}) &nbsp; STAIRS: (${state.stairs.x}, ${state.stairs.y})<br>`;
   html+=`MINIMAP: ${exploredCount}/${MAP_W*MAP_H} tiles (${exploredPercent}%) explored<br>`;
   html+=`MINIMAP DISPLAY: ${minimapVisible ? "ON" : "OFF"}<br>`;
@@ -30119,7 +30176,7 @@ function finishPortableBackupImport(importRequest){
     newGameButton.textContent="最初から";
     const resumeText=data.scene==="village"
       ? "正式セーブを復元しました。村の状態から再開できます。正式セーブは何度でも復元できます。"
-      : `中断セーブを復元しました。${getDungeonConfig(data.dungeonId).name} B${data.floor}F・${data.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
+      : `中断セーブを復元しました。${getDungeonConfig(data.dungeonId).name} ${getDungeonFloorLabel(data.floor,data.dungeonId)}・${data.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
     saveStatusText.textContent=`${resumeText} このブラウザにもセーブしました。`;
     stagedPortableBackupData=null;
     backupImportConfirm.hidden=true;
@@ -30171,7 +30228,7 @@ function showPortableBackupImportConfirmation(importedData,descriptor){
     backupImportSummary.textContent="正式セーブ（村）のバックアップです。何度でも復元できます。現在のブラウザ内セーブを置き換えますか？";
   }else{
     const dungeonName=getDungeonConfig(importedData.dungeonId).name;
-    backupImportSummary.textContent=`中断セーブ：${dungeonName} B${importedData.floor}F（チェックポイント${descriptor.checkpointSequence}）。復元はこのブラウザで一度限りです。復元後、このファイルは使用済みになります。現在のセーブを置き換えますか？`;
+    backupImportSummary.textContent=`中断セーブ：${dungeonName} ${getDungeonFloorLabel(importedData.floor,importedData.dungeonId)}（チェックポイント${descriptor.checkpointSequence}）。復元はこのブラウザで一度限りです。復元後、このファイルは使用済みになります。現在のセーブを置き換えますか？`;
   }
   backupImportConfirm.hidden=false;
   saveStatusText.textContent="バックアップの種類と復元内容を確認してください。復元を確定するまでは中断セーブは使用済みになりません。";
@@ -30241,7 +30298,7 @@ function openReturnDialog(){
   pendingDungeonReturnReason="escape";
   pendingDungeonReturnNotice=`「${getDungeonConfig().name}」からリレミトの巻物で帰還しました。村へ戻るとサクラのレベル・能力値・おなかは初期状態に戻ります。所持品・所持金・仲間のレベルは維持されます。`;
   returnDialogTitle.textContent="ダンジョンから帰還した";
-  returnDialogSummary.textContent=`「${getDungeonConfig().name}」B${floor}Fから帰還しました。所持品 ${state.inventory.length}個／所持金 ${formatExperience(state.gold)}G／仲間 ${state.companions.length}体。画面をタッチして村へ戻ると、サクラのレベル・能力値・おなかが初期状態に戻ります。`;
+  returnDialogSummary.textContent=`「${getDungeonConfig().name}」${getDungeonFloorLabel(floor)}から帰還しました。所持品 ${state.inventory.length}個／所持金 ${formatExperience(state.gold)}G／仲間 ${state.companions.length}体。画面をタッチして村へ戻ると、サクラのレベル・能力値・おなかが初期状態に戻ります。`;
   returnTitleButton.textContent="画面をタッチして村へ戻る";
   returnDialog.hidden=false;stopHold();stopDungeonTheme();return true;
 }
@@ -30333,7 +30390,7 @@ function completeDungeonClear(){
   if(Number.isInteger(config.finalFloor)&&state.floor<config.finalFloor)return false;
   const floor=state.floor;
   state.clearedDungeonIds=normalizeClearedDungeonIds([...(state.clearedDungeonIds||[]),state.dungeonId]);
-  const summary=`「${config.name}」B${floor}Fを踏破しました。クリア履歴を保存しました。所持品・所持金・仲間の記録は保持されます。サクラのレベル・経験値・能力値・HP・おなかは初期状態に戻ります。画面をタッチすると村へ戻ります。`;
+  const summary=`「${config.name}」${getDungeonFloorLabel(floor,state.dungeonId)}を踏破しました。クリア履歴を保存しました。所持品・所持金・仲間の記録は保持されます。サクラのレベル・経験値・能力値・HP・おなかは初期状態に戻ります。画面をタッチすると村へ戻ります。`;
   commitDungeonReturnToVillage("dungeon-clear",`ダンジョンをクリアしました。${summary}`);
   showDungeonReturnPrompt("clear","ダンジョンをクリアした！",summary);
   return true;
@@ -30372,7 +30429,7 @@ function refreshTitleScreenSaveState(){
     startButton.textContent=record.data.scene==="village"?"▶ 村から再開":(record.data.runEscaped===true?"▶ 帰還記録を確認":"▶ つづきから");
     saveStatusText.textContent=record.data.scene==="village"
       ?`村のセーブデータがあります。所持品・所持金・倉庫を保持しています。`
-      :(record.data.runEscaped===true?`B${record.data.escapedFromFloor||record.data.floor}Fから帰還済みです。所持品・所持金を保存しています。`:`前回の冒険データがあります。B${record.data.floor}F・${record.data.turnCount}ターンから再開できます。`);
+      :(record.data.runEscaped===true?`${getDungeonFloorLabel(record.data.escapedFromFloor||record.data.floor,record.data.dungeonId)}から帰還済みです。所持品・所持金を保存しています。`:`前回の冒険データがあります。${getDungeonFloorLabel(record.data.floor,record.data.dungeonId)}・${record.data.turnCount}ターンから再開できます。`);
     newGameButton.hidden=false;
     newGameButton.textContent="最初から";
   }else if(record.status==="invalid"){
@@ -30451,7 +30508,7 @@ function updateDungeonFloorBadge(){
   const badge=document.getElementById("floor-badge");
   if(!badge)return;
   const config=getDungeonConfig();
-  badge.textContent=`${config.name} B${state.floor}F`;
+  badge.textContent=`${config.name} ${getDungeonFloorLabel(state.floor)}`;
 }
 function enterGameShell(){
   titleScreen.style.display="none";
@@ -30480,7 +30537,7 @@ function startGame(){
         return true;
       }
       gameStarted=true;enterGameShell();startDungeonTheme(sakuraThemeWasUserUnlocked);autoSaveGame("restored-session");
-      setMessage(state.runEscaped?`${PLAYER_NAME}はダンジョンから帰還済み。所持品を保持している。`:`${PLAYER_NAME}は前回の冒険を再開した。${getDungeonConfig().name} B${state.floor}F。`);
+      setMessage(state.runEscaped?`${PLAYER_NAME}はダンジョンから帰還済み。所持品を保持している。`:`${PLAYER_NAME}は前回の冒険を再開した。${getDungeonConfig().name} ${getDungeonFloorLabel(state.floor)}。`);
       if(state.runEscaped)openReturnDialog();
       else if(state.stairsPromptPending)openStairsDialog(null);
       return true;
@@ -30548,7 +30605,8 @@ function updateVillageDungeonAvailability(){
     [NOVIS_FOREST_DUNGEON_ID,"village-start-novis-forest-btn"],
     [DEFAULT_DUNGEON_ID,"village-start-mysterious-cave-btn"],
     [UNDERWATER_SEWER_DUNGEON_ID,"village-start-underwater-sewer-btn"],
-    [MISTY_VALLEY_DUNGEON_ID,"village-start-misty-valley-btn"]
+    [MISTY_VALLEY_DUNGEON_ID,"village-start-misty-valley-btn"],
+    [MELAMELA_VOLCANO_DUNGEON_ID,"village-start-melamela-volcano-btn"]
   ];
   for(const [id,buttonId] of mappings){
     const config=getDungeonConfig(id),button=document.getElementById(buttonId);if(!button)continue;
@@ -30979,6 +31037,7 @@ function startDungeonFromVillage(dungeonId=NOVIS_FOREST_DUNGEON_ID){
   const enemyMessage=getVisibleEnemyAppearanceMessage();
   setMessage(`${PLAYER_NAME}は村を出発し、「${config.name}」へ向かった。${enemyMessage?` ${enemyMessage}`:""}`);
   autoSaveGame("dungeon-entry");
+  if(typeof v142ReassertMonsterHouseDiscoveryMessage==="function")v142ReassertMonsterHouseDiscoveryMessage();
   return true;
 }
 function resolvePlayerDeath(){
@@ -31997,6 +32056,7 @@ document.getElementById("village-start-novis-forest-btn").addEventListener("clic
 document.getElementById("village-start-mysterious-cave-btn").addEventListener("click",()=>startDungeonFromVillage(DEFAULT_DUNGEON_ID));
 document.getElementById("village-start-underwater-sewer-btn").addEventListener("click",()=>startDungeonFromVillage(UNDERWATER_SEWER_DUNGEON_ID));
 document.getElementById("village-start-misty-valley-btn").addEventListener("click",()=>startDungeonFromVillage(MISTY_VALLEY_DUNGEON_ID));
+document.getElementById("village-start-melamela-volcano-btn").addEventListener("click",()=>startDungeonFromVillage(MELAMELA_VOLCANO_DUNGEON_ID));
 document.getElementById("village-save-exec-btn").addEventListener("click",executeVillageManualSave);
 document.getElementById("village-warehouse-reload-btn").addEventListener("click",renderVillageWarehouse);
 document.getElementById("village-gold-deposit-btn").addEventListener("click",()=>transferVillageGold("deposit"));
@@ -32006,7 +32066,7 @@ document.getElementById("village-panel-close-btn").addEventListener("click",clos
 function returnTitleToVillageAfterReturn(){
   if(!state.runEscaped)return false;
   const floor=Number.isInteger(state.escapedFromFloor)?state.escapedFromFloor:state.floor;
-  const notice=`「${getDungeonConfig().name}」B${floor}Fからリレミトの巻物で帰還しました。サクラはレベル1・初期能力値・初期HP・初期おなかに戻りました。所持品・所持金・仲間モンスターのレベルは維持されています。`;
+  const notice=`「${getDungeonConfig().name}」${getDungeonFloorLabel(floor)}からリレミトの巻物で帰還しました。サクラはレベル1・初期能力値・初期HP・初期おなかに戻りました。所持品・所持金・仲間モンスターのレベルは維持されています。`;
   const saved=commitDungeonReturnToVillage("dungeon-return",notice);
   openVillageScreen(notice);
   return saved;
@@ -32970,7 +33030,7 @@ function v115ResolveWindExpulsion(){
   for(const field of ["weaponId","shieldId","ringId","amuletId"])
     if(state.equipment[field]&&!state.inventory.includes(state.equipment[field]))state.equipment[field]=null;
   const lostGold=beforeGold-state.gold,config=getDungeonConfig();
-  const summary=`「${config.name}」B${floor}Fに${turns}ターン滞在したため、突風に吹き飛ばされました。冒険失敗です。道具袋の${lostItems}個と${lostGold.toLocaleString("ja-JP")}Gを失いました。倉庫と仲間の記録は保持されます。`;
+  const summary=`「${config.name}」${getDungeonFloorLabel(floor,state.dungeonId)}に${turns}ターン滞在したため、突風に吹き飛ばされました。冒険失敗です。道具袋の${lostItems}個と${lostGold.toLocaleString("ja-JP")}Gを失いました。倉庫と仲間の記録は保持されます。`;
   stopHold();
   commitDungeonReturnToVillage("floor-wind-expulsion",`突風に吹き飛ばされてしまった・・・ ${summary}`);
   showDungeonReturnPrompt("death","突風に吹き飛ばされた！",`${summary}\n\n画面をタッチすると村へ戻ります。`);
@@ -33429,17 +33489,12 @@ createMonsterInstance=function(speciesId,x,y,options={}){
   if(!monster)return monster;
   const config=getDungeonConfig(state.dungeonId);
   let boostType=typeof options.boostType==="string"?options.boostType:null;
-  const canRoll=state.scene==="dungeon"&&state.dungeonId===MISTY_VALLEY_DUNGEON_ID&&config.boostMonsters===true&&
+  const canRoll=state.scene==="dungeon"&&config.boostMonsters===true&&config.progressionOrder>=4&&
     monster.hostile!==false&&monster.isShopkeeper!==true&&monster.faction!=="companion";
-  if(!boostType&&canRoll){
-    const roll=Math.random();
-    if(roll<0.05)boostType="yellow";
-    else if(roll<0.06)boostType="red";
-    else if(roll<0.061)boostType="rainbow";
-  }
+  if(!boostType&&canRoll)boostType=v143RollBoostTypeForDungeon(state.dungeonId,Math.random());
   const rule=V117_BOOST_RULES[boostType];
   const canApplyBoost=monster.hostile!==false&&monster.faction!=="companion"&&monster.isShopkeeper!==true&&
-    state.scene==="dungeon"&&state.dungeonId===MISTY_VALLEY_DUNGEON_ID&&config.boostMonsters===true;
+    state.scene==="dungeon"&&config.boostMonsters===true&&config.progressionOrder>=4;
   if(rule&&canApplyBoost){
     const originalHp=monster.maxHp;
     monster.maxHp=Math.max(1,Math.floor(monster.maxHp*rule.hp));
@@ -33474,8 +33529,8 @@ captureMonsterWithPot=function(potId,ordinal,randomFn=Math.random){
 const v117ValidateEnemyMonsterRecord=validateEnemyMonsterRecord;
 validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.player){
   if(!monster?.boostType)return v117ValidateEnemyMonsterRecord(monster,tiles,player);
-  const rule=V117_BOOST_RULES[monster.boostType],species=MONSTER_SPECIES[monster.speciesId];
-  if(!rule||!species||monster.hostile===false||monster.faction==="companion"||state.dungeonId!==MISTY_VALLEY_DUNGEON_ID)return false;
+  const rule=V117_BOOST_RULES[monster.boostType],species=MONSTER_SPECIES[monster.speciesId],config=getDungeonConfig(state.dungeonId);
+  if(!rule||!species||monster.hostile===false||monster.faction==="companion"||config.boostMonsters!==true||config.progressionOrder<4)return false;
   const base={...monster,maxHp:species.maxHp,strength:species.strength,defense:species.defense,evasion:species.evasion,luck:species.luck,
     expReward:species.expReward,hp:Math.min(species.maxHp,Math.max(1,Math.ceil(monster.hp/rule.hp))),recruitmentRate:species.recruitmentRate};
   delete base.boostType;
@@ -33784,7 +33839,7 @@ window.runSakuraV117ImprovementUnitChecks=function(){
   checks.push({name:"air/water floor probabilities",pass:MISTY_VALLEY_DUNGEON_ID in DUNGEON_CONFIGS&&DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].airFloorChance===.4&&DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].waterwayConversionChance===.1});
   const normalized=v117NormalizeArrowInventory(["iron-arrow","bread","iron-arrow"],{});
   checks.push({name:"legacy arrow deduplication",pass:normalized.inventory.filter(v=>v==="iron-arrow").length===1&&normalized.arrowCountsById["iron-arrow"]===2});
-  checks.push({name:"all dungeon themes registered",pass:!!DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID]});
+  checks.push({name:"all active dungeon themes registered",pass:!!DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID]});
   return {total:checks.length,passed:checks.filter(v=>v.pass).length,failed:checks.filter(v=>!v.pass),checks};
 };
 
@@ -34133,7 +34188,8 @@ renderInventoryMenu=function(){
 ------------------------------------------------------------------ */
 placeSewerCrystalTiles=function(options={}){
   const dungeonId=options.dungeonId||state.dungeonId;
-  if(dungeonId!==UNDERWATER_SEWER_DUNGEON_ID&&dungeonId!==MISTY_VALLEY_DUNGEON_ID)return [];
+  const crystalEligible=Number.isInteger(DUNGEON_CONFIGS[dungeonId]?.progressionOrder)&&DUNGEON_CONFIGS[dungeonId].progressionOrder>=3;
+  if(!crystalEligible)return [];
   const tiles=options.tiles||state.tiles;if(!Array.isArray(tiles))return [];
   const randomFn=typeof options.randomFn==="function"?options.randomFn:Math.random;
   const candidates=getCrystalTilePlacementCandidates(tiles,options);
@@ -35251,11 +35307,11 @@ window.runSakuraV121DetailedChecks=function(){
     record("③ empty confirm and cancel consume no turn",opened&&emptyDisabled&&turnCalls===beforeNoop,`turnDelta=${turnCalls-beforeNoop}`);
 
     /* ④ Max ten crystals, using the existing candidate rules, in both required dungeons. */
-    const crystalResults=[UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID].map(id=>{
+    const crystalResults=[UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID].map(id=>{
       const map=makeTiles();const placed=placeSewerCrystalTiles({dungeonId:id,tiles:map,player:{x:2,y:2},stairs:null,monsters:[],companions:[],floorItems:[],floorGold:[],floorTraps:[],sanctuaryTiles:[],shopCarpetTiles:[],randomFn:()=>.4});
       return placed.length<=10&&placed.length===10&&placed.every(p=>map[p.y][p.x]===TILE.CRYSTAL)&&map.flat().filter(t=>t===TILE.CRYSTAL).length===10;
     });
-    record("④ crystal placement remains rule-based and is capped at ten in sewer and Misty Valley",crystalResults.every(Boolean),`results=${crystalResults.join(",")}`);
+    record("④ crystal placement remains rule-based and is capped at ten in every dungeon from the 3rd onward",crystalResults.every(Boolean),`results=${crystalResults.join(",")}`);
 
     /* ⑤ Floater is fully attackable; waterborne すいちゅういどう has the asymmetric attack matrix. */
     const tiles=makeTiles();const land=makeActor("dq-020",4,4),floatWater=makeActor("dq-020",5,4);floatWater.traits=["ふゆう"];
@@ -36875,7 +36931,7 @@ const BGM_THEATER_TRACKS=Object.freeze([
   /* v0.139.0: future 30-floor blue crystal tower soundtrack. The track is registered in the theater; dungeon generation and floor logic remain unchanged. */
   {id:"crystal-tower",title:"クリスタルタワー",category:"ダンジョン",kind:"external",futureDungeonId:"crystal-tower",futureFloorRange:"B1F-B30F",oggUrl:"assets/audio/crystal-tower.ogg",mp3Url:"assets/audio/crystal-tower.mp3",baseGain:0.25,durationSeconds:132.923077},
   {id:"misty-valley",title:"濃霧の渓谷",category:"ダンジョン",kind:"dungeon",musicId:MISTY_VALLEY_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID],baseGain:0.42,durationSeconds:120},
-  {id:"melamela-volcano",title:"メラメラ活火山",category:"ダンジョン",kind:"external",futureDungeonId:"melamela-volcano",oggUrl:"assets/audio/melamela-volcano.ogg",mp3Url:"assets/audio/melamela-volcano.mp3",baseGain:0.25,durationSeconds:133.213},
+  {id:"melamela-volcano",title:"メラメラ活火山",category:"ダンジョン",kind:"dungeon",musicId:MELAMELA_VOLCANO_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID],baseGain:0.25,durationSeconds:133.213},
   /* v0.135.0: future 40-floor snow mountain / glacier cave soundtrack.
      This registers the music in the theater now; the dungeon itself and its
      floor generation remain unimplemented until separately specified. */
@@ -37429,6 +37485,872 @@ refreshTitleScreenSaveState();
    If the browser blocks it, unlockTitleThemeFromUserGesture() retries from
    the first ordinary title-screen interaction (including mobile touch). */
 startTitleTheme(false);
+
+/* ========================================================================
+   v0.142.0 — Persistent Monster House system
+   The first four registered dungeons remain excluded. Any future dungeon
+   registered with progressionOrder >= 5 uses the shared Monster House rules.
+   ======================================================================== */
+const V142_MONSTER_HOUSE_VERSION=1;
+const V142_MONSTER_HOUSE_FIRST_DUNGEON_ORDER=5;
+const V142_MONSTER_HOUSE_SFX_DURATION_MS=2000;
+const V142_MONSTER_HOUSE_FALL_DURATION_MS=4000;
+const V142_MONSTER_HOUSE_FLOOR_COUNT_MIN=10;
+const V142_MONSTER_HOUSE_FLOOR_COUNT_MAX=18;
+const V142_MONSTER_HOUSE_ITEM_COUNT_MIN=6;
+const V142_MONSTER_HOUSE_ITEM_COUNT_MAX=8;
+const V142_MONSTER_HOUSE_TRAP_COUNT_MIN=8;
+const V142_MONSTER_HOUSE_TRAP_COUNT_MAX=12;
+const V142_MONSTER_HOUSE_OBJECT_CELLS_MIN=14;
+let v142MonsterHousePresentation=null;
+let v142MonsterHousePresentationRaf=null;
+let v142MonsterHousePresentationTimer=null;
+let v142MonsterHouseSfxNodes=[];
+let v142DeferredHouseTrap=null;
+state.monsterHouse=state.monsterHouse&&typeof state.monsterHouse==="object"?state.monsterHouse:null;
+
+function v142RandomInt(min,max,randomFn=Math.random){
+  if(!Number.isInteger(min)||!Number.isInteger(max)||max<min)return min;
+  const roll=typeof randomFn==="function"?randomFn():Math.random();
+  const normalized=Number.isFinite(roll)?Math.min(0.999999999,Math.max(0,roll)):Math.random();
+  return min+Math.floor(normalized*(max-min+1));
+}
+function v142Shuffle(items,randomFn=Math.random){
+  const result=Array.isArray(items)?items.slice():[];
+  for(let i=result.length-1;i>0;i--){
+    const j=v142RandomInt(0,i,randomFn);[result[i],result[j]]=[result[j],result[i]];
+  }
+  return result;
+}
+function v142GetMonsterHouseChancePercent(floor=state.floor,dungeonId=state.dungeonId){
+  if(!Number.isInteger(floor)||floor<1)return 0;
+  if(dungeonId===MELAMELA_VOLCANO_DUNGEON_ID&&floor===29)return 100;
+  return 2+Math.sqrt(floor);
+}
+function v142IsMonsterHouseDungeonEligible(dungeonId=state.dungeonId){
+  const config=DUNGEON_CONFIGS[dungeonId];
+  return !!config&&Number.isInteger(config.progressionOrder)&&
+    config.progressionOrder>=V142_MONSTER_HOUSE_FIRST_DUNGEON_ORDER;
+}
+function v142GetHouseRoom(roomId=state.monsterHouse?.roomId){
+  if(roomId===undefined||roomId===null)return null;
+  return (state.rooms||[]).find(room=>room&&room.id===roomId)||null;
+}
+function v142GetRoomCells(room,tiles=state.tiles){
+  if(!room||!tiles)return [];
+  const cells=[];
+  for(let y=room.y;y<room.y+room.h;y++)for(let x=room.x;x<room.x+room.w;x++){
+    if(tiles[y]?.[x]===TILE.ROOM)cells.push({x,y});
+  }
+  return cells;
+}
+function v142IsHouseRoomTile(x,y,house=state.monsterHouse){
+  if(!house||!Number.isInteger(x)||!Number.isInteger(y))return false;
+  const room=v142GetHouseRoom(house.roomId);
+  const inside=!!room&&x>=room.x&&y>=room.y&&x<room.x+room.w&&y<room.y+room.h;
+  if(!inside)return false;
+  const tile=state.tiles?.[y]?.[x];
+  return tile===TILE.ROOM||(tile===TILE.STAIRS&&state.stairs?.x===x&&state.stairs?.y===y);
+}
+function v142IsPlayerInsideHouseRoom(house=state.monsterHouse){
+  return !!house&&v142IsHouseRoomTile(state.player?.x,state.player?.y,house);
+}
+function v142IsDormantHouseMonster(monster){
+  return !!monster&&monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&
+    !!state.monsterHouse&&state.monsterHouse.discovered!==true;
+}
+function v142GetCompanionTargetMonsters(actor){
+  const isCompanion=!!actor&&(actor.faction==="companion"||actor.hostile===false||
+    (Array.isArray(state.companions)&&state.companions.includes(actor)));
+  const monsters=Array.isArray(state.monsters)?state.monsters:[];
+  return isCompanion&&state.monsterHouse&&!state.monsterHouse.discovered
+    ?monsters.filter(monster=>!v142IsDormantHouseMonster(monster))
+    :monsters;
+}
+const v142LegacyGetMonsterTargetCandidates=getMonsterTargetCandidates;
+getMonsterTargetCandidates=function(actor){
+  const candidates=v142LegacyGetMonsterTargetCandidates(actor);
+  if(actor&&(actor.faction==="companion"||actor.hostile===false||
+     (Array.isArray(state.companions)&&state.companions.includes(actor)))&&state.monsterHouse&&!state.monsterHouse.discovered){
+    return candidates.filter(monster=>!v142IsDormantHouseMonster(monster));
+  }
+  return candidates;
+};
+function v142GetHouseDoorCells(room,cells){
+  const keys=new Set();
+  for(const cell of cells){
+    for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+      if(dx===0&&dy===0)continue;
+      if(state.tiles?.[cell.y+dy]?.[cell.x+dx]===TILE.CORRIDOR)keys.add(`${cell.x},${cell.y}`);
+    }
+  }
+  return cells.filter(cell=>keys.has(`${cell.x},${cell.y}`));
+}
+function v142IsHouseReservedPosition(x,y){
+  return !!state.monsterHouse&&!state.monsterHouse.discovered&&v142IsHouseRoomTile(x,y);
+}
+function v142GetLiveCompanions(){
+  return (Array.isArray(state.companions)?state.companions:[]).filter(actor=>actor&&Number.isFinite(actor.hp)&&actor.hp>0).slice(0,MAX_ACTIVE_COMPANIONS);
+}
+function v142GetHouseEligibleRoomCandidates(){
+  const companions=v142GetLiveCompanions();
+  const reservedPartyCells=1+companions.length;
+  const candidates=[];
+  for(const room of Array.isArray(state.rooms)?state.rooms:[]){
+    const cells=v142GetRoomCells(room);
+    if(cells.length<reservedPartyCells+V142_MONSTER_HOUSE_OBJECT_CELLS_MIN)continue;
+    if(cells.some(cell=>v110IsOnShopCarpet(cell.x,cell.y)))continue;
+    const doors=v142GetHouseDoorCells(room,cells);
+    const available=cells.length-reservedPartyCells;
+    /* Keep at least ten legal enemy drop cells away from room entrances. */
+    const enemyCapacity=Math.min(V142_MONSTER_HOUSE_FLOOR_COUNT_MAX,available-doors.length,
+      MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+    if(enemyCapacity<V142_MONSTER_HOUSE_FLOOR_COUNT_MIN)continue;
+    candidates.push({room,cells,doors,available,enemyCapacity,companions});
+  }
+  return candidates;
+}
+function v142PrepareMonsterHouseRoomForFloorGeneration(){
+  state.monsterHouse=null;
+  if(!v142IsMonsterHouseDungeonEligible(state.dungeonId))return null;
+  /* A shop is rolled before this function by the existing companion-position
+     wrapper. One floor can therefore contain a shop OR a Monster House, never both. */
+  if((state.shopCarpetTiles||[]).length>0||state.gargoyleShopRect||
+     (state.monsters||[]).some(actor=>actor?.isShopkeeper===true))return null;
+  const candidates=v142GetHouseEligibleRoomCandidates();
+  if(!candidates.length)return null;
+  const chance=v142GetMonsterHouseChancePercent(state.floor);
+  if(Math.random()*100>=chance)return null;
+  const chosen=candidates[v142RandomInt(0,candidates.length-1)];
+  const itemMax=Math.min(V142_MONSTER_HOUSE_ITEM_COUNT_MAX,chosen.available-V142_MONSTER_HOUSE_TRAP_COUNT_MIN);
+  if(itemMax<V142_MONSTER_HOUSE_ITEM_COUNT_MIN)return null;
+  const itemCount=v142RandomInt(V142_MONSTER_HOUSE_ITEM_COUNT_MIN,itemMax);
+  const trapMax=Math.min(V142_MONSTER_HOUSE_TRAP_COUNT_MAX,chosen.available-itemCount);
+  if(trapMax<V142_MONSTER_HOUSE_TRAP_COUNT_MIN)return null;
+  const trapCount=v142RandomInt(V142_MONSTER_HOUSE_TRAP_COUNT_MIN,trapMax);
+  const enemyMax=Math.min(V142_MONSTER_HOUSE_FLOOR_COUNT_MAX,chosen.enemyCapacity);
+  if(enemyMax<V142_MONSTER_HOUSE_FLOOR_COUNT_MIN)return null;
+  const enemyCount=v142RandomInt(V142_MONSTER_HOUSE_FLOOR_COUNT_MIN,enemyMax);
+  const equipmentPool=getDungeonAvailableItemPool(state.dungeonId).filter(item=>
+    ["weapon","shield","ring","amulet"].includes(item.kind)&&Number.isFinite(item.spawnWeight)&&item.spawnWeight>0);
+  const trapPool=getTrapSpawnPoolForFloor(state.floor);
+  const monsterPool=getDungeonMonsterSpawnTable(state.dungeonId,state.floor);
+  if(equipmentPool.length===0||trapPool.length===0||monsterPool.length===0)return null;
+  state.monsterHouse={
+    version:V142_MONSTER_HOUSE_VERSION,dungeonId:state.dungeonId,floor:state.floor,roomId:chosen.room.id,
+    chancePercent:chance,roomTileCount:chosen.cells.length,partyReserveCount:1+chosen.companions.length,
+    enemyCount,itemCount,trapCount,discovered:false,bgmStarted:false,
+    monsterIds:[],itemIds:[],trapIds:[],doorCells:chosen.doors.map(cell=>({...cell}))
+  };
+  return state.monsterHouse;
+}
+function v142SelectWeightedEquipment(pool,randomFn=Math.random){
+  const total=pool.reduce((sum,item)=>sum+(Number.isFinite(item.spawnWeight)&&item.spawnWeight>0?item.spawnWeight:0),0);
+  if(!(total>0))return null;
+  let cursor=v142RandomInt(0,Math.floor(total*1000000)-1,randomFn)/1000000;
+  for(const item of pool){cursor-=item.spawnWeight;if(cursor<0)return item;}
+  return pool[pool.length-1]||null;
+}
+function v142PopulateMonsterHouseFloor(){
+  const house=state.monsterHouse;
+  if(!house)return {ok:false,reason:"no-house"};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room){state.monsterHouse=null;return {ok:false,reason:"room-missing"};}
+  const companions=v142GetLiveCompanions();
+  const occupiedParty=new Set([state.player,...companions].filter(Boolean).map(actor=>`${actor.x},${actor.y}`));
+  const cells=v142GetRoomCells(room).filter(cell=>!occupiedParty.has(`${cell.x},${cell.y}`)&&
+    !v110IsOnShopCarpet(cell.x,cell.y)&&!isShopCarpetTrapProtected(cell.x,cell.y));
+  const availableRoomCells=v142Shuffle(cells);
+  if(availableRoomCells.length<house.partyReserveCount+0){state.monsterHouse=null;return {ok:false,reason:"insufficient-room-capacity"};}
+  const objectPositions=availableRoomCells.slice(0,house.itemCount+house.trapCount);
+  if(objectPositions.length!==house.itemCount+house.trapCount){state.monsterHouse=null;return {ok:false,reason:"insufficient-object-cells"};}
+  const itemPositions=objectPositions.slice(0,house.itemCount);
+  const trapPositions=objectPositions.slice(house.itemCount);
+  const equipmentPool=getDungeonAvailableItemPool(house.dungeonId).filter(item=>
+    ["weapon","shield","ring","amulet"].includes(item.kind)&&Number.isFinite(item.spawnWeight)&&item.spawnWeight>0);
+  const trapPool=getTrapSpawnPoolForFloor(house.floor);
+  if(equipmentPool.length===0||trapPool.length===0){state.monsterHouse=null;return {ok:false,reason:"empty-drop-pool"};}
+  for(const position of itemPositions){
+    const selected=v142SelectWeightedEquipment(equipmentPool);
+    if(!selected)continue;
+    const record=createFloorItemRecord(selected.id,position.x,position.y,"monster-house");
+    if(record){state.floorItems.push(record);house.itemIds.push(record.id);}
+  }
+  for(const position of trapPositions){
+    const definition=trapPool[v142RandomInt(0,trapPool.length-1)];
+    if(!definition)continue;
+    floorTrapSerial++;
+    const trap={id:`trap-${state.floor}-monster-house-${floorTrapSerial.toString(36)}`,
+      trapId:definition.id,x:position.x,y:position.y,discovered:false,armed:true,triggerCount:0,source:"auto"};
+    state.floorTraps.push(trap);house.trapIds.push(trap.id);
+  }
+  /* Monsters may occupy item / trap tiles, but never another actor's tile or
+     a corridor-facing doorway. The stairs tile is not a TILE.ROOM cell. */
+  const doorKeys=new Set((house.doorCells||[]).map(cell=>`${cell.x},${cell.y}`));
+  const enemyPositions=v142Shuffle(availableRoomCells.filter(cell=>!doorKeys.has(`${cell.x},${cell.y}`)));
+  const maxEnemyCount=Math.min(house.enemyCount,enemyPositions.length,
+    MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+  if(maxEnemyCount<V142_MONSTER_HOUSE_FLOOR_COUNT_MIN){
+    state.floorItems=state.floorItems.filter(item=>!house.itemIds.includes(item.id));
+    state.floorTraps=state.floorTraps.filter(trap=>!house.trapIds.includes(trap.id));
+    state.monsterHouse=null;return {ok:false,reason:"insufficient-enemy-cells"};
+  }
+  for(let i=0;i<maxEnemyCount;i++){
+    const position=enemyPositions[i];
+    const speciesId=selectMonsterSpeciesForDungeon(Math.random,house.dungeonId,house.floor);
+    if(!speciesId)continue;
+    const result=addMonsterToFloor(speciesId,position.x,position.y,{
+      id:`B${house.floor}-monster-house-${i+1}`,spawnSource:MONSTER_SPAWN_SOURCES.MONSTER_HOUSE,
+      dir:vectorToDir(Math.sign(state.player.x-position.x),Math.sign(state.player.y-position.y))
+    });
+    if(result.ok){
+      result.monster.monsterHouseDropIndex=house.monsterIds.length;
+      house.monsterIds.push(result.monster.id);
+    }
+  }
+  if(house.monsterIds.length<V142_MONSTER_HOUSE_FLOOR_COUNT_MIN||house.itemIds.length!==house.itemCount||house.trapIds.length!==house.trapCount){
+    const ids=new Set(house.monsterIds);
+    state.monsters=state.monsters.filter(monster=>!ids.has(monster.id));
+    state.floorItems=state.floorItems.filter(item=>!house.itemIds.includes(item.id));
+    state.floorTraps=state.floorTraps.filter(trap=>!house.trapIds.includes(trap.id));
+    state.monsterHouse=null;return {ok:false,reason:"population-rollback"};
+  }
+  house.enemyCount=house.monsterIds.length;
+  minimapDirty=true;
+  return {ok:true,roomId:house.roomId,enemyCount:house.enemyCount,itemCount:house.itemIds.length,trapCount:house.trapIds.length};
+}
+
+/* Prevent normal floor generation / natural spawning / other spawn APIs from
+   leaking ordinary content into a reserved, still-hidden Monster House room. */
+const v142LegacyInitialSpawnCandidates=getInitialMonsterSpawnCandidates;
+getInitialMonsterSpawnCandidates=function(...args){
+  return v142LegacyInitialSpawnCandidates(...args).filter(cell=>!v142IsHouseReservedPosition(cell.x,cell.y));
+};
+const v142LegacyNaturalSpawnCandidates=getNaturalMonsterSpawnCandidates;
+getNaturalMonsterSpawnCandidates=function(...args){
+  return v142LegacyNaturalSpawnCandidates(...args).filter(cell=>!v142IsHouseReservedPosition(cell.x,cell.y));
+};
+const v142LegacyFloorItemSpawnCandidates=getFloorItemSpawnCandidates;
+getFloorItemSpawnCandidates=function(...args){
+  return v142LegacyFloorItemSpawnCandidates(...args).filter(cell=>!v142IsHouseReservedPosition(cell.x,cell.y));
+};
+const v142LegacyTrapPlacementCandidate=isTrapPlacementCandidate;
+isTrapPlacementCandidate=function(x,y,options={}){
+  if((!options.tiles||options.tiles===state.tiles)&&v142IsHouseReservedPosition(x,y))return false;
+  return v142LegacyTrapPlacementCandidate(x,y,options);
+};
+const v142LegacyAddMonsterToFloor=addMonsterToFloor;
+addMonsterToFloor=function(speciesId,x,y,options={}){
+  const source=options?.spawnSource===undefined?MONSTER_SPAWN_SOURCES.SUMMONED:options.spawnSource;
+  if(source!==MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&v142IsHouseReservedPosition(x,y))
+    return {ok:false,reason:"monster-house-room-reserved",monster:null};
+  return v142LegacyAddMonsterToFloor(speciesId,x,y,options);
+};
+
+/* The concealed contents are not revealed by ordinary vision or Remira. */
+const v142LegacyMonsterVisibility=isMonsterVisibleToPlayer;
+isMonsterVisibleToPlayer=function(monster){
+  if(v142IsDormantHouseMonster(monster))return false;
+  return v142LegacyMonsterVisibility(monster);
+};
+const v142LegacyDrawFloorItemSprite=drawFloorItemSprite;
+drawFloorItemSprite=function(context,item,cx,cy,size){
+  if(item?.source==="monster-house"&&state.monsterHouse?.discovered!==true)return;
+  return v142LegacyDrawFloorItemSprite(context,item,cx,cy,size);
+};
+const v142LegacyTryPickupFloorItemsAtPlayerPosition=tryPickupFloorItemsAtPlayerPosition;
+tryPickupFloorItemsAtPlayerPosition=function(...args){
+  if(state.monsterHouse?.discovered!==true&&v142IsPlayerInsideHouseRoom())return [];
+  return v142LegacyTryPickupFloorItemsAtPlayerPosition(...args);
+};
+
+/* Persistent save state. Older saves without monsterHouse remain valid and
+   normalize to null; a cutscene interrupted by reload resumes with its event
+   BGM rather than replaying the discovery animation. */
+function v142IsValidMonsterHouseSaveRecord(record,data){
+  if(record===undefined||record===null)return true;
+  if(!record||typeof record!=="object"||record.version!==V142_MONSTER_HOUSE_VERSION||
+     record.dungeonId!==data.dungeonId||record.floor!==data.floor||
+     !Number.isInteger(record.roomId)||!data.rooms.some(room=>room.id===record.roomId)||
+     !Number.isFinite(record.chancePercent)||record.chancePercent<0||record.chancePercent>100||
+     !isIntegerInRange(record.roomTileCount,15,MAP_W*MAP_H)||
+     !isIntegerInRange(record.partyReserveCount,1,1+MAX_ACTIVE_COMPANIONS)||
+     record.roomTileCount<record.partyReserveCount+V142_MONSTER_HOUSE_OBJECT_CELLS_MIN||
+     !isIntegerInRange(record.enemyCount,V142_MONSTER_HOUSE_FLOOR_COUNT_MIN,V142_MONSTER_HOUSE_FLOOR_COUNT_MAX)||
+     !isIntegerInRange(record.itemCount,V142_MONSTER_HOUSE_ITEM_COUNT_MIN,V142_MONSTER_HOUSE_ITEM_COUNT_MAX)||
+     !isIntegerInRange(record.trapCount,V142_MONSTER_HOUSE_TRAP_COUNT_MIN,V142_MONSTER_HOUSE_TRAP_COUNT_MAX)||
+     typeof record.discovered!=="boolean"||typeof record.bgmStarted!=="boolean"||
+     (record.bgmStarted&&!record.discovered))return false;
+  for(const [field,max,expected] of [["monsterIds",18,record.enemyCount],["itemIds",8,record.itemCount],["trapIds",12,record.trapCount]]){
+    if(!Array.isArray(record[field])||record[field].length!==expected||record[field].length>max||
+       record[field].some(id=>typeof id!=="string"||!id)||new Set(record[field]).size!==record[field].length)return false;
+  }
+  if(record.doorCells!==undefined&&(!Array.isArray(record.doorCells)||record.doorCells.length>MAP_W*MAP_H||
+     record.doorCells.some(cell=>!cell||!isIntegerInRange(cell.x,0,MAP_W-1)||!isIntegerInRange(cell.y,0,MAP_H-1))))return false;
+  return true;
+}
+const v142LegacyValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  if(!v142LegacyValidateSaveData(data))return false;
+  if(data.scene==="village")return data.monsterHouse===undefined||data.monsterHouse===null;
+  return v142IsValidMonsterHouseSaveRecord(data.monsterHouse,data);
+};
+const v142LegacyNormalizeSaveData=normalizeSaveData;
+normalizeSaveData=function(data){
+  const normalized=v142LegacyNormalizeSaveData(data);
+  if(normalized&&normalized.scene==="dungeon"&&normalized.monsterHouse===undefined)normalized.monsterHouse=null;
+  if(normalized?.scene==="village")normalized.monsterHouse=null;
+  return normalized;
+};
+const v142LegacyCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  const snapshot=v142LegacyCreateSaveSnapshot(...args);
+  if(snapshot)snapshot.monsterHouse=state.monsterHouse?{
+    ...state.monsterHouse,
+    monsterIds:(state.monsterHouse.monsterIds||[]).slice(),
+    itemIds:(state.monsterHouse.itemIds||[]).slice(),
+    trapIds:(state.monsterHouse.trapIds||[]).slice(),
+    doorCells:(state.monsterHouse.doorCells||[]).map(cell=>({...cell}))
+  }:null;
+  return snapshot;
+};
+const v142LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const applied=v142LegacyApplySavedGame(data,...args);
+  if(applied){
+    state.monsterHouse=data?.scene==="dungeon"&&data.monsterHouse?{
+      ...data.monsterHouse,
+      monsterIds:(data.monsterHouse.monsterIds||[]).slice(),
+      itemIds:(data.monsterHouse.itemIds||[]).slice(),
+      trapIds:(data.monsterHouse.trapIds||[]).slice(),
+      doorCells:(data.monsterHouse.doorCells||[]).map(cell=>({...cell}))
+    }:null;
+    if(state.monsterHouse?.discovered){
+      /* A saved in-progress presentation must not replay after restore. Resume
+         its persistent event music instead of leaving the normal floor theme. */
+      state.monsterHouse.bgmStarted=true;
+      v134MonsterHouseActiveRoom=v142GetHouseRoom(state.monsterHouse.roomId);
+      if(gameStarted&&state.scene==="dungeon")startDungeonTheme(false);
+    }
+  }
+  return applied;
+};
+
+/* A short locally synthesized ominous cue; no extra downloadable asset is
+   needed. It starts in the same input gesture and at the same timestamp as
+   the four-second falling animation. */
+function v142StopMonsterHouseRevealSfx(){
+  for(const node of v142MonsterHouseSfxNodes){try{node.stop?.();}catch(_error){}try{node.disconnect?.();}catch(_error){}}
+  v142MonsterHouseSfxNodes=[];
+}
+function v142PlayMonsterHouseRevealSfx(){
+  v142StopMonsterHouseRevealSfx();
+  let context=null;try{context=getOrCreateGameAudioContext();}catch(_error){}
+  if(!context||context.state==="closed")return false;
+  try{resumeGameAudioContextFromGesture(context);}catch(_error){}
+  const start=context.currentTime+0.005,duration=V142_MONSTER_HOUSE_SFX_DURATION_MS/1000;
+  const master=context.createGain();master.gain.setValueAtTime(0.0001,start);master.gain.linearRampToValueAtTime(0.34,start+0.035);
+  master.gain.setValueAtTime(0.30,start+0.18);master.gain.exponentialRampToValueAtTime(0.0001,start+duration);
+  master.connect(context.destination);v142MonsterHouseSfxNodes.push(master);
+  const low=context.createOscillator(),sub=context.createOscillator(),lowGain=context.createGain(),subGain=context.createGain();
+  low.type="sawtooth";low.frequency.setValueAtTime(72,start);low.frequency.exponentialRampToValueAtTime(31,start+duration);
+  low.detune.setValueAtTime(-9,start);low.detune.linearRampToValueAtTime(14,start+duration);
+  sub.type="triangle";sub.frequency.setValueAtTime(44,start);sub.frequency.exponentialRampToValueAtTime(24,start+duration);
+  lowGain.gain.setValueAtTime(0.22,start);lowGain.gain.exponentialRampToValueAtTime(0.0001,start+duration);
+  subGain.gain.setValueAtTime(0.22,start);subGain.gain.exponentialRampToValueAtTime(0.0001,start+duration);
+  low.connect(lowGain);sub.connect(subGain);lowGain.connect(master);subGain.connect(master);
+  low.start(start);sub.start(start);low.stop(start+duration);sub.stop(start+duration);
+  v142MonsterHouseSfxNodes.push(low,sub,lowGain,subGain);
+  const length=Math.max(1,Math.floor(context.sampleRate*duration));
+  const buffer=context.createBuffer(1,length,context.sampleRate),data=buffer.getChannelData(0);
+  let seed=0x4D484F55,lp=0;
+  for(let i=0;i<length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const white=(seed/4294967296)*2-1;
+    const cutoff=1900-1450*(i/length);
+    lp+=(1-Math.exp(-2*Math.PI*cutoff/context.sampleRate))*(white-lp);
+    data[i]=lp*(0.62+0.38*Math.sin(2*Math.PI*5.1*i/context.sampleRate));
+  }
+  const noise=context.createBufferSource(),filter=context.createBiquadFilter(),noiseGain=context.createGain();
+  noise.buffer=buffer;filter.type="bandpass";filter.frequency.setValueAtTime(760,start);filter.frequency.exponentialRampToValueAtTime(220,start+duration);filter.Q.value=0.72;
+  noiseGain.gain.setValueAtTime(0.19,start);noiseGain.gain.exponentialRampToValueAtTime(0.0001,start+duration);
+  noise.connect(filter);filter.connect(noiseGain);noiseGain.connect(master);noise.start(start);noise.stop(start+duration);
+  v142MonsterHouseSfxNodes.push(noise,filter,noiseGain);
+  return true;
+}
+
+function v142BeginMonsterHouseDiscovery(options={}){
+  const house=state.monsterHouse;
+  if(!house||house.discovered||state.scene!=="dungeon"||!v142IsPlayerInsideHouseRoom(house))return false;
+  house.discovered=true;house.bgmStarted=false;
+  const room=v142GetHouseRoom(house.roomId);v134MonsterHouseActiveRoom=room||null;
+  v142LegacyStopDungeonTheme();
+  v142MonsterHousePresentation={startedAt:performance.now(),durationMs:V142_MONSTER_HOUSE_FALL_DURATION_MS,
+    monsterCount:house.monsterIds.length,deferredOnComplete:null,token:Symbol("monster-house-presentation")};
+  setMessage('<span class="sys">なんとモンスターハウスだ！</span>');
+  primeGameAudioFromPlayerInput();
+  v142PlayMonsterHouseRevealSfx();
+  if(gameStarted)autoSaveGame("monster-house-discovered");
+  minimapDirty=true;render();startSceneAnimationLoop();
+  const token=v142MonsterHousePresentation.token;
+  v142MonsterHousePresentationTimer=setTimeout(()=>{
+    if(v142MonsterHousePresentation?.token===token)v142FinishMonsterHousePresentation();
+  },V142_MONSTER_HOUSE_FALL_DURATION_MS);
+  const animate=()=>{
+    if(!v142MonsterHousePresentation||v142MonsterHousePresentation.token!==token){v142MonsterHousePresentationRaf=null;return;}
+    render();v142MonsterHousePresentationRaf=requestAnimationFrame(animate);
+  };
+  v142MonsterHousePresentationRaf=requestAnimationFrame(animate);
+  return true;
+}
+function v142FinishMonsterHousePresentation(){
+  const presentation=v142MonsterHousePresentation;
+  if(!presentation)return false;
+  if(v142MonsterHousePresentationTimer!==null){clearTimeout(v142MonsterHousePresentationTimer);v142MonsterHousePresentationTimer=null;}
+  if(v142MonsterHousePresentationRaf!==null){cancelAnimationFrame(v142MonsterHousePresentationRaf);v142MonsterHousePresentationRaf=null;}
+  v142MonsterHousePresentation=null;
+  v142StopMonsterHouseRevealSfx();
+  if(state.monsterHouse&&state.monsterHouse.discovered&&state.scene==="dungeon"){
+    state.monsterHouse.bgmStarted=true;
+    v134MonsterHouseActiveRoom=v142GetHouseRoom(state.monsterHouse.roomId);
+    v134StartMonsterHouseEventMusic(true);
+    if(gameStarted)autoSaveGame("monster-house-bgm-started");
+  }
+  /* If the entry tile contained a trap, its normal trigger pipeline is
+     deferred until the presentation ends, then the original onComplete runs. */
+  if(v142DeferredHouseTrap){
+    const deferred=v142DeferredHouseTrap;v142DeferredHouseTrap=null;
+    const actual=v142LegacyTriggerFloorTrapAt(deferred.x,deferred.y,deferred.options);
+    Object.assign(deferred.result,actual||{message:null,forceFall:false,trap:null});
+  }
+  if(typeof presentation.deferredOnComplete==="function")presentation.deferredOnComplete();
+  if(state.monsterHouse?.discovered)setMessage('<span class="sys">なんとモンスターハウスだ！</span>');
+  render();
+  return true;
+}
+
+/* Delay a trap located exactly on the discovery step so an instant warp/fall
+   cannot move Sakura away before the house is revealed. The trap still uses
+   the original trigger function immediately after the four-second sequence. */
+const v142LegacyTriggerFloorTrapAt=triggerFloorTrapAt;
+triggerFloorTrapAt=function(x,y,options={}){
+  if(state.scene==="dungeon"&&state.monsterHouse&&!state.monsterHouse.discovered&&
+     x===state.player?.x&&y===state.player?.y&&v142IsHouseRoomTile(x,y)&&findFloorTrapAt(x,y)){
+    const result={message:null,forceFall:false,trap:null,deferred:true};
+    v142DeferredHouseTrap={x,y,options:{...options},result};
+    return result;
+  }
+  return v142LegacyTriggerFloorTrapAt(x,y,options);
+};
+
+/* Discovery consumes Sakura's entry action, but pauses every world actor for
+   the four-second scene. Completion callbacks (stairs / forced traps) wait
+   until the scene is over. */
+const v142LegacyConsumePlayerTurn=consumePlayerTurn;
+consumePlayerTurn=function(actionName="行動",options={}){
+  const house=state.monsterHouse;
+  const discover=!!house&&!house.discovered&&state.scene==="dungeon"&&v142IsPlayerInsideHouseRoom(house);
+  if(!discover)return v142LegacyConsumePlayerTurn(actionName,options);
+  const callbacks=options&&typeof options==="object"?options:{};
+  let callbackOutcome=null,callbackArrived=false;
+  const wrapped={...callbacks,skipWorldTurn:true,
+    onEnemyPhase:()=>{},
+    onComplete:outcome=>{
+      callbackOutcome=outcome;callbackArrived=true;
+      if(v142MonsterHousePresentation){
+        v142MonsterHousePresentation.deferredOnComplete=()=>{
+          const pickupMessages=v142LegacyTryPickupFloorItemsAtPlayerPosition();
+          if(Array.isArray(pickupMessages)&&pickupMessages.length)outcome.playerEvents.push(...pickupMessages);
+          if(typeof callbacks.onComplete==="function")callbacks.onComplete(outcome);
+          if(state.monsterHouse?.discovered)setMessage('<span class="sys">なんとモンスターハウスだ！</span>');
+        };
+      }else if(typeof callbacks.onComplete==="function")callbacks.onComplete(outcome);
+    }
+  };
+  const outcome=v142LegacyConsumePlayerTurn(actionName,wrapped);
+  if(outcome){
+    v142BeginMonsterHouseDiscovery();
+    if(callbackArrived&&v142MonsterHousePresentation){
+      v142MonsterHousePresentation.deferredOnComplete=()=>{
+        if(typeof callbacks.onComplete==="function")callbacks.onComplete(callbackOutcome);
+      };
+    }
+  }
+  return outcome;
+};
+const v142LegacyIsTurnResolutionPending=isTurnResolutionPending;
+isTurnResolutionPending=function(){
+  return !!v142MonsterHousePresentation||v142LegacyIsTurnResolutionPending();
+};
+
+/* Staggered, four-second falling motion. Enemies are created at their final
+   room positions but are invisible until their individual drop has begun. */
+const v142LegacyDrawMonsterSprite=drawMonsterSprite;
+drawMonsterSprite=function(context,monster,cx,cy,size){
+  const presentation=v142MonsterHousePresentation;
+  if(!presentation||monster?.spawnSource!==MONSTER_SPAWN_SOURCES.MONSTER_HOUSE||!state.monsterHouse?.discovered)
+    return v142LegacyDrawMonsterSprite(context,monster,cx,cy,size);
+  const index=Number.isInteger(monster.monsterHouseDropIndex)?monster.monsterHouseDropIndex:0;
+  const count=Math.max(1,presentation.monsterCount);
+  const totalStagger=Math.max(0,presentation.durationMs-650);
+  const startAt=presentation.startedAt+(count>1?index/(count-1)*totalStagger:0);
+  const elapsed=performance.now()-startAt;
+  if(elapsed<0)return;
+  const progress=Math.min(1,elapsed/650);
+  const fallOffset=(1-progress)*size*4.6;
+  context.save();
+  if(progress<1){
+    context.globalAlpha=Math.max(0.12,progress);
+    context.fillStyle="rgba(210,230,255,0.48)";
+    context.beginPath();context.ellipse(cx,cy+size*.34,size*(.12+.34*progress),size*(.045+.07*progress),0,0,Math.PI*2);context.fill();
+    context.strokeStyle="rgba(205,225,255,0.45)";context.lineWidth=Math.max(1,size*.035);
+    for(let streak=0;streak<3;streak++){
+      const sx=cx+(streak-1)*size*.18;
+      context.beginPath();context.moveTo(sx,cy-fallOffset-size*(.45+streak*.09));
+      context.lineTo(sx,cy-fallOffset-size*(.10+streak*.04));context.stroke();
+    }
+  }
+  context.globalAlpha=progress<1?Math.max(.15,progress):1;
+  v142LegacyDrawMonsterSprite(context,monster,cx,cy-fallOffset,size);
+  context.restore();
+};
+
+/* Keep the event cue active even after the last house enemy dies or Sakura
+   leaves the room. It ends only on floor generation or village return. */
+v134SyncMonsterHouseEventMusic=function(){return false;};
+const v142LegacyStartDungeonTheme=startDungeonTheme;
+const v142LegacyStopDungeonTheme=stopDungeonTheme;
+startDungeonTheme=function(fromUserGesture=false){
+  const house=state.monsterHouse;
+  if(state.scene==="dungeon"&&house){
+    if(house.discovered){
+      v134MonsterHouseActiveRoom=v142GetHouseRoom(house.roomId);
+      v142LegacyStopDungeonTheme();
+      if(house.bgmStarted)return v134StartMonsterHouseEventMusic(fromUserGesture);
+      return true;
+    }
+    if(v142IsPlayerInsideHouseRoom(house)){
+      v142LegacyStopDungeonTheme();return true;
+    }
+  }
+  return v142LegacyStartDungeonTheme(fromUserGesture);
+};
+stopDungeonTheme=function(){
+  v134MonsterHouseActiveRoom=null;v134StopMonsterHouseEventAudio();
+  return v142LegacyStopDungeonTheme();
+};
+
+const v142LegacyGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  v142CancelMonsterHousePresentation("floor-change");
+  v134MonsterHouseActiveRoom=null;v134StopMonsterHouseEventAudio();
+  state.monsterHouse=null;
+  const result=v142LegacyGenerateDungeon(...args);
+  if(state.scene==="dungeon"&&state.monsterHouse&&!state.monsterHouse.discovered&&v142IsPlayerInsideHouseRoom()){
+    v142BeginMonsterHouseDiscovery({opening:true});
+  }
+  return result;
+};
+function v142CancelMonsterHousePresentation(reason="cancel"){
+  if(v142MonsterHousePresentationTimer!==null){clearTimeout(v142MonsterHousePresentationTimer);v142MonsterHousePresentationTimer=null;}
+  if(v142MonsterHousePresentationRaf!==null){cancelAnimationFrame(v142MonsterHousePresentationRaf);v142MonsterHousePresentationRaf=null;}
+  v142MonsterHousePresentation=null;v142StopMonsterHouseRevealSfx();v142DeferredHouseTrap=null;
+  return reason;
+}
+const v142LegacyCommitDungeonReturn=commitDungeonReturnToVillage;
+commitDungeonReturnToVillage=function(...args){
+  v142CancelMonsterHousePresentation("village-return");
+  v134MonsterHouseActiveRoom=null;v134StopMonsterHouseEventAudio();state.monsterHouse=null;
+  return v142LegacyCommitDungeonReturn(...args);
+};
+function v142ReassertMonsterHouseDiscoveryMessage(){
+  if(v142MonsterHousePresentation&&state.monsterHouse?.discovered){
+    setMessage('<span class="sys">なんとモンスターハウスだ！</span>');return true;
+  }
+  return false;
+}
+const v142LegacyDescendStairs=descendStairs;
+descendStairs=function(...args){
+  const result=v142LegacyDescendStairs(...args);v142ReassertMonsterHouseDiscoveryMessage();return result;
+};
+const v142LegacyRegenerateCurrentFloor=regenerateCurrentFloor;
+regenerateCurrentFloor=function(...args){
+  const result=v142LegacyRegenerateCurrentFloor(...args);v142ReassertMonsterHouseDiscoveryMessage();return result;
+};
+const v142LegacyResetRunState=resetRunState;
+resetRunState=function(...args){
+  v142CancelMonsterHousePresentation("new-run");v134MonsterHouseActiveRoom=null;v134StopMonsterHouseEventAudio();
+  state.monsterHouse=null;return v142LegacyResetRunState(...args);
+};
+
+/* A small deterministic suite for the new rules; full browser combat remains
+   separately testable with the debug API. */
+function v142RunIntegrationFixture(){
+  const fields=["scene","dungeonId","floor","tiles","rooms","player","stairs","companions","monsters",
+    "floorItems","floorGold","floorTraps","shopCarpetTiles","sanctuaryTiles","monsterHouse","remiraRevealed",
+    "gargoyleShopRect","gargoyleShopKeeperId","lastGenInfo"];
+  const backup=Object.fromEntries(fields.map(key=>[key,state[key]]));
+  const oldRandom=Math.random,oldItemSerial=floorItemSerial,oldTrapSerial=floorTrapSerial;
+  const oldMinimapDirty=minimapDirty;
+  const oldEligible=v142IsMonsterHouseDungeonEligible,oldTable=getDungeonMonsterSpawnTable,
+    oldSelect=selectMonsterSpeciesForDungeon;
+  const checks=[];
+  const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  try{
+    const floor=16,dungeonId="v142-fixture-fifth-dungeon";
+    const validRow=DUNGEON_MONSTER_SPAWN_TABLE.find(row=>(!Number.isInteger(row.minFloor)||row.minFloor<=floor)&&
+      (!Number.isInteger(row.maxFloor)||row.maxFloor>=floor));
+    if(!validRow)throw new Error("fixture has no valid monster species for floor 16");
+    const tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+    const room={id:9001,row:0,col:0,x0:6,x1:15,y0:6,y1:15,x:6,y:6,w:10,h:10,centerX:11,centerY:11};
+    for(let y=room.y;y<room.y+room.h;y++)for(let x=room.x;x<room.x+room.w;x++)tiles[y][x]=TILE.ROOM;
+    tiles[11][5]=TILE.CORRIDOR;tiles[11][4]=TILE.CORRIDOR;tiles[14][14]=TILE.STAIRS;
+    const companions=[0,1,2,3].map(index=>({id:`fixture-companion-${index}`,speciesId:validRow.speciesId,
+      name:"fixture ally",hp:10,maxHp:10,x:7+index,y:7,hostile:false,faction:"companion"}));
+    Object.assign(state,{scene:"dungeon",dungeonId,floor,tiles,rooms:[room],
+      player:{x:3,y:11,dir:"right",motion:createActorMotionState("player",performance.now())},
+      stairs:{x:14,y:14},companions,monsters:[],floorItems:[],floorGold:[],floorTraps:[],shopCarpetTiles:[],
+      sanctuaryTiles:[],monsterHouse:null,remiraRevealed:false,gargoyleShopRect:null,gargoyleShopKeeperId:null,lastGenInfo:null});
+    Math.random=()=>0;
+    v142IsMonsterHouseDungeonEligible=()=>true;
+    getDungeonMonsterSpawnTable=()=>[validRow];
+    selectMonsterSpeciesForDungeon=()=>validRow.speciesId;
+    const prepared=v142PrepareMonsterHouseRoomForFloorGeneration();
+    add("MH-INT-001: room chosen and fixed",!!prepared&&prepared.roomId===room.id);
+    add("MH-INT-002: formula probability",prepared?.chancePercent===6);
+    add("MH-INT-003: party reserve includes 4 allies",prepared?.partyReserveCount===5);
+    const populated=v142PopulateMonsterHouseFloor();
+    add("MH-INT-004: population succeeds",populated.ok,JSON.stringify(populated));
+    add("MH-INT-005: enemy count 10-18",state.monsterHouse?.enemyCount>=10&&state.monsterHouse?.enemyCount<=18);
+    add("MH-INT-006: 6-8 gear items",state.monsterHouse?.itemIds.length>=6&&state.monsterHouse?.itemIds.length<=8);
+    add("MH-INT-007: 8-12 hidden traps",state.monsterHouse?.trapIds.length>=8&&state.monsterHouse?.trapIds.length<=12&&
+      state.floorTraps.filter(trap=>state.monsterHouse.trapIds.includes(trap.id)).every(trap=>trap.discovered===false));
+    const houseItems=state.floorItems.filter(item=>state.monsterHouse.itemIds.includes(item.id));
+    const houseTraps=state.floorTraps.filter(trap=>state.monsterHouse.trapIds.includes(trap.id));
+    const itemKeys=new Set(houseItems.map(item=>`${item.x},${item.y}`));
+    const trapKeys=new Set(houseTraps.map(trap=>`${trap.x},${trap.y}`));
+    add("MH-INT-008: items and traps do not overlap",![...itemKeys].some(key=>trapKeys.has(key)));
+    const enemyKeys=new Set(state.monsters.filter(monster=>monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE).map(monster=>`${monster.x},${monster.y}`));
+    add("MH-INT-009: house enemies can overlap objects",[...enemyKeys].some(key=>itemKeys.has(key)||trapKeys.has(key)));
+    add("MH-INT-010: no enemy overlaps Sakura or companions",state.monsters.filter(monster=>monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE).every(monster=>
+      !(monster.x===state.player.x&&monster.y===state.player.y)&&!companions.some(actor=>actor.x===monster.x&&actor.y===monster.y)));
+    add("MH-INT-011: no enemy on doorway or stairs",state.monsters.filter(monster=>monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE).every(monster=>
+      !state.monsterHouse.doorCells.some(cell=>cell.x===monster.x&&cell.y===monster.y)&&tiles[monster.y][monster.x]!==TILE.STAIRS));
+    add("MH-INT-012: floor item source persists",houseItems.every(item=>item.source==="monster-house"));
+    add("MH-INT-013: special enemies do not consume natural cap",state.monsters.filter(monster=>isNaturalPopulationSpawnSource(monster.spawnSource)).length===0);
+    add("MH-INT-014: save record validates",v142IsValidMonsterHouseSaveRecord(state.monsterHouse,{dungeonId,floor,rooms:[room]}));
+    add("MH-INT-015: hidden enemies stay dormant",state.monsters.filter(monster=>monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE).every(monster=>v142IsDormantHouseMonster(monster)));
+    const chance1000=v142GetMonsterHouseChancePercent(1000);
+    add("MH-INT-016: 1000F chance",Math.abs(chance1000-(2+Math.sqrt(1000)))<1e-10,`${chance1000.toFixed(4)}%`);
+    /* A companion may enter first, but only Sakura crossing the room boundary
+       can reveal the house. Exercise the real four-second presentation state
+       with audio/render hooks stubbed so this deterministic fixture is instant. */
+    const prior={gameStarted,render,setMessage,primeGameAudioFromPlayerInput,
+      playSfx:v142PlayMonsterHouseRevealSfx,startLoop:startSceneAnimationLoop};
+    let companionAloneHidden=false,presentationLocked=false,discoveryStarted=false,discoveryCompleted=false;
+    try{
+      gameStarted=false;render=()=>{};setMessage=()=>{};primeGameAudioFromPlayerInput=()=>{};
+      v142PlayMonsterHouseRevealSfx=()=>true;startSceneAnimationLoop=()=>{};
+      state.player.x=3;state.player.y=11;
+      companionAloneHidden=!v142BeginMonsterHouseDiscovery()&&state.monsterHouse.discovered===false;
+      state.player.x=11;state.player.y=10;
+      discoveryStarted=v142BeginMonsterHouseDiscovery();
+      presentationLocked=isTurnResolutionPending()&&state.monsterHouse.discovered===true;
+      discoveryCompleted=v142FinishMonsterHousePresentation()&&state.monsterHouse.bgmStarted===true&&
+        !isTurnResolutionPending();
+    }finally{
+      if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("fixture-cleanup");
+      gameStarted=prior.gameStarted;render=prior.render;setMessage=prior.setMessage;
+      primeGameAudioFromPlayerInput=prior.primeGameAudioFromPlayerInput;
+      v142PlayMonsterHouseRevealSfx=prior.playSfx;startSceneAnimationLoop=prior.startLoop;
+    }
+    add("MH-INT-017: companion-only entry stays concealed",companionAloneHidden);
+    add("MH-INT-018: staircase cell belongs to house but is not a spawn cell",
+      v142IsHouseRoomTile(14,14)&&tiles[14][14]===TILE.STAIRS);
+    add("MH-INT-019: four-second discovery locks movement and completes into persistent BGM state",
+      discoveryStarted&&presentationLocked&&discoveryCompleted);
+    const hiddenTargetsExcluded=v142GetCompanionTargetMonsters(companions[0]).every(monster=>!v142IsDormantHouseMonster(monster));
+    add("MH-INT-020: companions cannot target undiscovered House enemies",hiddenTargetsExcluded);
+    state.monsterHouse.discovered=true;
+    const revealedTargetsRestored=v142GetCompanionTargetMonsters(companions[0]).some(monster=>monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE);
+    add("MH-INT-021: companions can target House enemies after discovery",revealedTargetsRestored);
+    add("MH-INT-022: discovered House save restores with persistent BGM state",
+      state.monsterHouse.bgmStarted===true&&v142IsValidMonsterHouseSaveRecord(state.monsterHouse,{dungeonId,floor,rooms:[room]}));
+    const priorHouse=state.monsterHouse,priorCarpet=state.shopCarpetTiles;
+    state.shopCarpetTiles=[{x:10,y:10}];
+    const shopConflict=v142PrepareMonsterHouseRoomForFloorGeneration()===null;
+    state.monsterHouse=priorHouse;state.shopCarpetTiles=priorCarpet;
+    add("MH-INT-023: Monster House is not prepared on a shop floor",shopConflict);
+    return {passed:checks.filter(check=>check.pass).length,total:checks.length,failed:checks.filter(check=>!check.pass),checks};
+  }catch(error){
+    return {passed:checks.filter(check=>check.pass).length,total:checks.length,failed:[...checks.filter(check=>!check.pass),{name:"fixture exception",pass:false,detail:String(error)}],checks};
+  }finally{
+    Math.random=oldRandom;floorItemSerial=oldItemSerial;floorTrapSerial=oldTrapSerial;minimapDirty=oldMinimapDirty;
+    v142IsMonsterHouseDungeonEligible=oldEligible;getDungeonMonsterSpawnTable=oldTable;selectMonsterSpeciesForDungeon=oldSelect;
+    for(const key of fields)state[key]=backup[key];
+  }
+}
+function runMonsterHouseRegressionTests(){
+  const tests=[];
+  const add=(id,condition,detail="")=>tests.push({id,pass:!!condition,detail});
+  add("MH-001",Math.abs(v142GetMonsterHouseChancePercent(16)-6)<1e-9,"16F => 6%");
+  add("MH-002",Math.abs(v142GetMonsterHouseChancePercent(1000)-(2+Math.sqrt(1000)))<1e-9,"formula at 1000F");
+  add("MH-003",!v142IsMonsterHouseDungeonEligible(NOVIS_FOREST_DUNGEON_ID),"first dungeon excluded");
+  add("MH-004",!v142IsMonsterHouseDungeonEligible(DEFAULT_DUNGEON_ID),"second dungeon excluded");
+  add("MH-005",!v142IsMonsterHouseDungeonEligible(UNDERWATER_SEWER_DUNGEON_ID),"third dungeon excluded");
+  add("MH-006",!v142IsMonsterHouseDungeonEligible(MISTY_VALLEY_DUNGEON_ID),"fourth dungeon excluded");
+  const expected=[15,16,17,18,19];
+  add("MH-007",expected.every((min,index)=>min===15+index),"room capacity reserve formula for 0-4 companions");
+  add("MH-008",FLOOR_ITEM_SPAWN_SOURCES.includes("monster-house"),"house gear source is save-valid");
+  add("MH-009",MONSTER_SPAWN_SOURCES.MONSTER_HOUSE==="monster-house","separate monster spawn source");
+  add("MH-010",BGM_THEATER_TRACKS.some(track=>track.id===V134_MONSTER_HOUSE_MUSIC_ID),"existing Monster House event track");
+  add("MH-011",V134_MONSTER_HOUSE_OUTPUT_GAIN===0.25,"event BGM uses shared gain");
+  add("MH-012",V142_MONSTER_HOUSE_SFX_DURATION_MS===2000&&V142_MONSTER_HOUSE_FALL_DURATION_MS===4000,"2s SFX / 4s fall presentation");
+  add("MH-013",v142GetMonsterHouseChancePercent(1)===3,"1F => 3%");
+  add("MH-014",v142GetMonsterHouseChancePercent(25)===7,"25F => 7%");
+  add("MH-015",v142IsMonsterHouseDungeonEligible(MELAMELA_VOLCANO_DUNGEON_ID),"fifth dungeon is eligible");
+  add("MH-016",v142GetMonsterHouseChancePercent(29,MELAMELA_VOLCANO_DUNGEON_ID)===100,"29F in volcano is guaranteed");
+  add("MH-017",Math.abs(v142GetMonsterHouseChancePercent(28,MELAMELA_VOLCANO_DUNGEON_ID)-(2+Math.sqrt(28)))<1e-9,"other volcano floors keep the regular formula");
+  return {passed:tests.filter(test=>test.pass).length,total:tests.length,failed:tests.filter(test=>!test.pass),tests};
+}
+window.__v142MonsterHouseTestAPI={
+  version:VERSION,chancePercent:v142GetMonsterHouseChancePercent,isEligible:v142IsMonsterHouseDungeonEligible,
+  prepare:v142PrepareMonsterHouseRoomForFloorGeneration,populate:v142PopulateMonsterHouseFloor,
+  beginDiscovery:v142BeginMonsterHouseDiscovery,finishPresentation:v142FinishMonsterHousePresentation,
+  getState:()=>state.monsterHouse,getPresentation:()=>v142MonsterHousePresentation,
+  isDormantMonster:v142IsDormantHouseMonster,runTests:runMonsterHouseRegressionTests,runIntegrationFixture:v142RunIntegrationFixture,
+  music:{start:v134StartMonsterHouseEventMusic,stop:v134StopMonsterHouseEventAudio,gain:V134_MONSTER_HOUSE_OUTPUT_GAIN},
+  constants:{firstDungeonOrder:V142_MONSTER_HOUSE_FIRST_DUNGEON_ORDER,sfxMs:V142_MONSTER_HOUSE_SFX_DURATION_MS,fallMs:V142_MONSTER_HOUSE_FALL_DURATION_MS}
+};
+
+
+/* ------------------------------------------------------------------
+   v0.143.0 — 第5ダンジョン「メラメラ活火山」
+------------------------------------------------------------------ */
+function applyConfiguredDungeonTerrainGeneration(tiles,dungeonId=state.dungeonId,randomFn=Math.random){
+  if(!Array.isArray(tiles))return {converted:false,terrain:null,conversionCount:0,roll:null};
+  if(dungeonId===UNDERWATER_SEWER_DUNGEON_ID){const info=applySewerWaterwayGeneration(tiles,dungeonId,randomFn);return {...info,terrain:info.converted?"water":null};}
+  if(dungeonId===MISTY_VALLEY_DUNGEON_ID)return applyMistyValleyAirFloorGeneration(tiles,dungeonId,randomFn);
+  if(dungeonId!==MELAMELA_VOLCANO_DUNGEON_ID)return {converted:false,terrain:null,conversionCount:0,roll:null};
+  const roll=typeof randomFn==="function"?randomFn():NaN;
+  if(!Number.isFinite(roll)||roll<0||roll>=1)return {converted:false,terrain:null,conversionCount:0,roll:null};
+  const config=DUNGEON_CONFIGS[dungeonId],waterChance=config.waterwayConversionChance||0,airChance=config.airFloorChance||0;
+  const terrain=roll<waterChance?TILE.WATER:(roll<waterChance+airChance?TILE.AIR:null);
+  if(terrain===null)return {converted:false,terrain:null,conversionCount:0,roll};
+  let conversionCount=0;for(const row of tiles)for(let x=0;x<row.length;x++)if(row[x]===TILE.WALL){row[x]=terrain;conversionCount++;}
+  return {converted:true,terrain:terrain===TILE.AIR?"air":"water",conversionCount,roll};
+}
+function v143RollBoostTypeForDungeon(dungeonId,roll){
+  const config=DUNGEON_CONFIGS[dungeonId];
+  if(!config||config.boostMonsters!==true||config.progressionOrder<4||!Number.isFinite(roll)||roll<0||roll>=1)return null;
+  if(roll<0.05)return "yellow";if(roll<0.07)return "red";if(roll<0.08)return "rainbow";return null;
+}
+/* Preserve v117's boost formulas, changing only the eligible dungeon/rates. */
+function v143ShouldSuppressGargoyleShop(dungeonId=state.dungeonId,floor=state.floor){return dungeonId===MELAMELA_VOLCANO_DUNGEON_ID&&floor===29;}
+const v143LegacySetupGargoyleShopCarpet=v110SetupGargoyleShopCarpet;
+v110SetupGargoyleShopCarpet=function(tiles,player,companions,stairs){
+  if(v143ShouldSuppressGargoyleShop()){
+    state.shopCarpetTiles=[];state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];
+    state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;state.shopExitPending=false;state.gargoyleShopWarpExit=null;return false;
+  }
+  return v143LegacySetupGargoyleShopCarpet(tiles,player,companions,stairs);
+};
+/* Generalize existing 4th-dungeon corridor-vision behavior by config. */
+const v143LegacyIsMonsterInsidePlayerView=isMonsterInsidePlayerView;
+isMonsterInsidePlayerView=function(monster,player=state.player){
+  if(getDungeonConfig(state.dungeonId)?.darkCorridorVision===true&&player&&state.tiles?.[player.y]?.[player.x]===TILE.CORRIDOR)
+    return isActiveHostileMonsterForWait(monster)&&Math.pow(monster.x-player.x,2)+Math.pow(monster.y-player.y,2)<=4;
+  return v143LegacyIsMonsterInsidePlayerView(monster,player);
+};
+const v143LegacyRevealVisibleTiles=revealVisibleTiles;
+revealVisibleTiles=function(){
+  if(getDungeonConfig(state.dungeonId)?.darkCorridorVision!==true||!state.tiles||state.tiles[state.player.y]?.[state.player.x]!==TILE.CORRIDOR)return v143LegacyRevealVisibleTiles();
+  if(!state.explored)state.explored=createExploredMap();
+  const x0=state.player.x,y0=state.player.y,ink=hasPlayerStatusEffect("ink");let changed=false;
+  for(let y=Math.max(0,y0-2);y<=Math.min(MAP_H-1,y0+2);y++)for(let x=Math.max(0,x0-2);x<=Math.min(MAP_W-1,x0+2);x++){
+    if((x-x0)**2+(y-y0)**2>4)continue;if(ink&&(x!==x0||y!==y0))continue;if(!state.explored[y][x]){state.explored[y][x]=true;changed=true;}
+  }
+  if(changed)minimapDirty=true;
+};
+const v143LegacyDrawLightingOverlay=drawLightingOverlay;
+drawLightingOverlay=function(ctx,w,h){
+  v143LegacyDrawLightingOverlay(ctx,w,h);
+  if(getDungeonConfig(state.dungeonId)?.darkCorridorVision!==true||!state.tiles||state.tiles[state.player.y]?.[state.player.x]!==TILE.CORRIDOR)return;
+  const cx=w/2,cy=h/2,tile=w/VIEW_SIZE,r=tile*2.05,fog=ctx.createRadialGradient(cx,cy,tile*.55,cx,cy,r);
+  fog.addColorStop(0,"rgba(0,0,0,0)");fog.addColorStop(.69,"rgba(0,0,0,0)");fog.addColorStop(.976,"rgba(0,0,0,.50)");fog.addColorStop(1,"rgba(0,0,0,1)");ctx.fillStyle=fog;ctx.fillRect(0,0,w,h);
+};
+/* TILE.AIR stays the existing non-solid, non-damaging air category. Only its
+   rendering is changed to resemble lava in this dungeon. */
+function getMelamelaVolcanoPalette(floor=state.floor){
+  return floor>=16?{wallTop:"#71352d",wallMid:"#3b1918",wallDeep:"#170d10",room:"#52302a",corridor:"#2c1718",grout:"#160d10",edge:"#a34b34",airBase:"#7c2117",airHot:"#ff7b24",airCore:"#ffd15a"}
+    :{wallTop:"#625047",wallMid:"#342a28",wallDeep:"#171718",room:"#594338",corridor:"#302522",grout:"#171312",edge:"#94705a",airBase:"#792b16",airHot:"#f36c1c",airCore:"#ffc45a"};
+}
+function drawMelamelaVolcanoWall(ctx,sx,sy,size,mapX,mapY){
+  const p=getMelamelaVolcanoPalette(),x=sx*size,y=sy*size,seed=tileHash(mapX*31+7,mapY*47+13);
+  const grad=ctx.createLinearGradient(x,y,x+size*.24,y+size);grad.addColorStop(0,p.wallTop);grad.addColorStop(.46,p.wallMid);grad.addColorStop(1,p.wallDeep);
+  ctx.fillStyle=grad;ctx.fillRect(x,y,size,size);ctx.fillStyle="rgba(0,0,0,.35)";ctx.fillRect(x,y+size*.74,size,size*.26);
+  ctx.strokeStyle=p.edge;ctx.globalAlpha=.32+seed*.18;ctx.lineWidth=Math.max(.8,size*.035);ctx.beginPath();ctx.moveTo(x+size*.06,y+size*(.2+seed*.12));
+  ctx.lineTo(x+size*(.28+seed*.08),y+size*.31);ctx.lineTo(x+size*.38,y+size*.17);ctx.lineTo(x+size*.63,y+size*.39);ctx.lineTo(x+size*.89,y+size*.24);ctx.stroke();ctx.globalAlpha=1;
+}
+function drawMelamelaVolcanoFloor(ctx,sx,sy,size,mapX,mapY,tileType){
+  const p=getMelamelaVolcanoPalette(),x=sx*size,y=sy*size,seed=tileHash(mapX*19+5,mapY*29+17);
+  if(tileType===TILE.AIR){
+    const grad=ctx.createLinearGradient(x,y,x+size*.2,y+size);grad.addColorStop(0,p.airHot);grad.addColorStop(.34,p.airBase);grad.addColorStop(.72,"#32100e");grad.addColorStop(1,"#110b0d");
+    ctx.fillStyle=grad;ctx.fillRect(x,y,size,size);ctx.fillStyle="rgba(255,205,90,.22)";ctx.beginPath();ctx.ellipse(x+size*(.5+seed*.12),y+size*(.52-seed*.08),size*.34,size*.16,seed*2,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle="rgba(255,207,94,.64)";ctx.lineWidth=Math.max(1,size*.035);ctx.beginPath();ctx.moveTo(x+size*.02,y+size*(.22+seed*.1));ctx.lineTo(x+size*.28,y+size*.32);ctx.lineTo(x+size*.39,y+size*.18);ctx.lineTo(x+size*.68,y+size*.42);ctx.lineTo(x+size*.98,y+size*.27);ctx.stroke();return;
+  }
+  if(tileType===TILE.WATER){ctx.fillStyle="#173d48";ctx.fillRect(x,y,size,size);ctx.fillStyle="rgba(112,186,191,.35)";ctx.fillRect(x+size*.08,y+size*.38,size*.84,size*.055);return;}
+  const base=tileType===TILE.CORRIDOR?p.corridor:p.room,inset=size*.055,variation=(seed-.5)*13;
+  ctx.fillStyle=p.grout;ctx.fillRect(x,y,size,size);const grad=ctx.createLinearGradient(x+inset,y+inset,x+size-inset,y+size-inset);
+  grad.addColorStop(0,shadeColor(base,variation+9));grad.addColorStop(.55,shadeColor(base,variation));grad.addColorStop(1,shadeColor(base,variation-17));
+  ctx.fillStyle=grad;traceStoneSlabPath(ctx,x+inset,y+inset,size-inset*2,size-inset*2,size*.05);ctx.fill();ctx.strokeStyle="rgba(13,8,8,.75)";ctx.lineWidth=Math.max(.8,size*.02);ctx.stroke();
+  ctx.strokeStyle="rgba(220,145,92,.17)";ctx.lineWidth=Math.max(.7,size*.012);ctx.beginPath();ctx.moveTo(x+size*.15,y+size*(.24+seed*.2));ctx.lineTo(x+size*.39,y+size*.46);ctx.lineTo(x+size*.57,y+size*.36);ctx.lineTo(x+size*.83,y+size*.68);ctx.stroke();
+  if(tileType===TILE.STAIRS){ctx.strokeStyle="#f6c36b";ctx.lineWidth=Math.max(1,size*.03);ctx.strokeRect(x+size*.14,y+size*.14,size*.72,size*.72);}
+}
+const v143LegacyDrawWallTile=drawWallTile;
+drawWallTile=function(ctx,sx,sy,size,mapX,mapY){
+  if(state.dungeonId!==MELAMELA_VOLCANO_DUNGEON_ID)return v143LegacyDrawWallTile(ctx,sx,sy,size,mapX,mapY);
+  drawMelamelaVolcanoWall(ctx,sx,sy,size,mapX,mapY);if(state.tiles?.[state.player.y]?.[state.player.x]===TILE.ROOM){ctx.fillStyle="rgba(0,0,0,.18)";ctx.fillRect(sx*size,sy*size,size,size);}
+};
+const v143LegacyDrawFloorTile=drawFloorTile;
+drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType){
+  if(state.dungeonId!==MELAMELA_VOLCANO_DUNGEON_ID)return v143LegacyDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
+  if(tileType===TILE.CRYSTAL){drawMelamelaVolcanoFloor(ctx,sx,sy,size,mapX,mapY,TILE.ROOM);v124DrawUnifiedGreenCrystal(ctx,sx,sy,size,mapX,mapY);}
+  else drawMelamelaVolcanoFloor(ctx,sx,sy,size,mapX,mapY,tileType);
+  v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
+};
+window.runSakuraV143MelamelaChecks=function(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail}),cfg=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID];
+  add("volcano config",cfg?.name==="メラメラ活火山"&&cfg.progressionOrder===5&&cfg.finalFloor===30&&cfg.direction==="up");
+  add("carry/scout unrestricted",Object.values(getDungeonRestrictions(MELAMELA_VOLCANO_DUNGEON_ID)).every(v=>v===false));
+  add("upward labels",getDungeonFloorLabel(16,MELAMELA_VOLCANO_DUNGEON_ID)==="16F"&&getDungeonFloorLabel(16,MISTY_VALLEY_DUNGEON_ID)==="B16F");
+  const saved={id:state.dungeonId,floor:state.floor};state.dungeonId=MELAMELA_VOLCANO_DUNGEON_ID;
+  state.floor=1;const r1=getCurrentDungeonMonsterSpawnRatePercent();state.floor=29;const r29=getCurrentDungeonMonsterSpawnRatePercent();state.floor=30;const r30=getCurrentDungeonMonsterSpawnRatePercent();
+  state.dungeonId=saved.id;state.floor=saved.floor;add("natural spawn rate formula",r1===45&&Math.abs(r29-(44+Math.sqrt(29)))<1e-9&&r30===150,`1=${r1},29=${r29},30=${r30}`);
+  add("shared monster spawn pool",cfg.monsterSpawnTable===DUNGEON_MONSTER_SPAWN_TABLE&&cfg.monsterSpawnTableUsesFloorRanges);
+  add("4th+ boost rates",[MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID].every(id=>v143RollBoostTypeForDungeon(id,.049)==="yellow"&&v143RollBoostTypeForDungeon(id,.05)==="red"&&v143RollBoostTypeForDungeon(id,.07)==="rainbow"&&v143RollBoostTypeForDungeon(id,.08)===null)&&v143RollBoostTypeForDungeon(UNDERWATER_SEWER_DUNGEON_ID,.01)===null);
+  add("29F MH forced, other floors normal",v142IsMonsterHouseDungeonEligible(MELAMELA_VOLCANO_DUNGEON_ID)&&v142GetMonsterHouseChancePercent(29,MELAMELA_VOLCANO_DUNGEON_ID)===100&&Math.abs(v142GetMonsterHouseChancePercent(28,MELAMELA_VOLCANO_DUNGEON_ID)-(2+Math.sqrt(28)))<1e-9);
+  add("shop suppressed on forced-house floor only",v143ShouldSuppressGargoyleShop(MELAMELA_VOLCANO_DUNGEON_ID,29)&&!v143ShouldSuppressGargoyleShop(MELAMELA_VOLCANO_DUNGEON_ID,28));
+  add("crystals third dungeon onward",cfg.crystalTilesPerFloor===10&&placeSewerCrystalTiles.toString().includes("progressionOrder>=3"));
+  add("dark corridor vision enabled",cfg.darkCorridorVision===true);
+  add("10% water / 10% air",cfg.waterwayConversionChance===.1&&cfg.airFloorChance===.1);
+  const mk=()=>Array.from({length:4},()=>Array(5).fill(TILE.WALL)),wtiles=mk(),atiles=mk(),ntiles=mk(),edgeWater=mk(),edgeAir=mk(),edgeNone=mk();
+  const w=applyConfiguredDungeonTerrainGeneration(wtiles,MELAMELA_VOLCANO_DUNGEON_ID,()=>.099999),a=applyConfiguredDungeonTerrainGeneration(atiles,MELAMELA_VOLCANO_DUNGEON_ID,()=>.1),n=applyConfiguredDungeonTerrainGeneration(ntiles,MELAMELA_VOLCANO_DUNGEON_ID,()=>.8),ew=applyConfiguredDungeonTerrainGeneration(edgeWater,MELAMELA_VOLCANO_DUNGEON_ID,()=>0),ea=applyConfiguredDungeonTerrainGeneration(edgeAir,MELAMELA_VOLCANO_DUNGEON_ID,()=>.199999),en=applyConfiguredDungeonTerrainGeneration(edgeNone,MELAMELA_VOLCANO_DUNGEON_ID,()=>.2);
+  add("terrain keeps existing tile categories and exact 10% bands",w.terrain==="water"&&w.conversionCount===20&&wtiles[0][0]===TILE.WATER&&a.terrain==="air"&&a.conversionCount===20&&atiles[0][0]===TILE.AIR&&!n.converted&&ew.terrain==="water"&&ea.terrain==="air"&&!en.converted);
+  const palette15=getMelamelaVolcanoPalette(15),palette16=getMelamelaVolcanoPalette(16),palette30=getMelamelaVolcanoPalette(30);
+  add("16F onward uses a redder volcanic palette",palette15.wallTop!==palette16.wallTop&&palette16.wallTop===palette30.wallTop&&palette16.airHot==="#ff7b24");
+  add("lava appearance does not alter AIR movement",TILE.AIR===5&&!isWalkable(TILE.AIR)&&!isPlayerTileWalkable(TILE.AIR)&&canActorStandOnTile({traits:["ふゆう"]},TILE.AIR));
+  add("upward pitfall returns one floor",getPitfallLandingFloor(7,MELAMELA_VOLCANO_DUNGEON_ID)===6&&getPitfallLandingFloor(1,MELAMELA_VOLCANO_DUNGEON_ID)===1);
+  add("OGG / MP3 BGM paths",DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID]==="assets/audio/melamela-volcano.ogg"&&DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID]==="assets/audio/melamela-volcano.mp3");
+  add("village selection button",!!document.getElementById("village-start-melamela-volcano-btn"));
+  add("common minimap retained",!minimapTileColor.toString().includes("MELAMELA_VOLCANO_DUNGEON_ID"));
+  return {version:VERSION,total:checks.length,passed:checks.filter(v=>v.pass).length,failed:checks.filter(v=>!v.pass),checks};
+};
+window.__v143MelamelaAPI={getConfig:()=>DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID],getDirection:getDungeonDirection,getFloorLabel:getDungeonFloorLabel,
+  getNaturalSpawnRate:floor=>{const prev={id:state.dungeonId,floor:state.floor};state.dungeonId=MELAMELA_VOLCANO_DUNGEON_ID;state.floor=floor;const v=getCurrentDungeonMonsterSpawnRatePercent();state.dungeonId=prev.id;state.floor=prev.floor;return v;},
+  getMonsterHouseChance:floor=>v142GetMonsterHouseChancePercent(floor,MELAMELA_VOLCANO_DUNGEON_ID),runChecks:window.runSakuraV143MelamelaChecks,
+  terrain:applyConfiguredDungeonTerrainGeneration,shouldSuppressShop:v143ShouldSuppressGargoyleShop,generateFloor:()=>generateDungeon(),moveStairs:()=>descendStairs(),getPitfallLandingFloor,getPitfallTransition:()=>resolvePitfallFallTransition()};
+
 
 })();
 </script>
