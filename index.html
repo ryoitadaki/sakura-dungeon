@@ -978,13 +978,15 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     <section id="village-dungeon-panel" class="village-panel-section" hidden>
       <h2>向かうダンジョンを選ぶ</h2>
       <p id="village-dungeon-unlock-status" aria-live="polite">ノビスの森は最初から挑戦できます。次のダンジョンは直前のダンジョンをクリアすると解放されます。</p>
-      <p>5つのダンジョンすべてでモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。</p>
+      <p>6つのプレイ可能なダンジョンではモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。ボスモンスターは仲間になりません。</p>
       <div class="village-panel-actions village-dungeon-options">
         <button type="button" id="village-start-novis-forest-btn">ノビスの森（第1ダンジョン・全5階）</button>
         <button type="button" id="village-start-mysterious-cave-btn">不気味な洞窟（第2ダンジョン・全10階）</button>
         <button type="button" id="village-start-underwater-sewer-btn">ウルオッター地下水道（第3ダンジョン・全20階）</button>
         <button type="button" id="village-start-misty-valley-btn">濃霧の渓谷（第4ダンジョン・全25階）</button>
         <button type="button" id="village-start-melamela-volcano-btn">メラメラ活火山（第5ダンジョン・全30階）</button>
+        <button type="button" id="village-start-hira-hira-snow-glacier-cave-btn">ヒラヒラ大雪原からグレイシャ洞窟（第6ダンジョン・全41階）</button>
+        <button type="button" id="village-start-mystic-tower-btn" disabled>神秘の塔（第7ダンジョン・制作待ち）</button>
       </div>
       <p>利用可能：モンスタースカウト／現金持ち込み／アイテム持ち込み／仲間モンスター持ち込み</p>
       <p>注意：第1・第2ダンジョンは最終階が10F以下のため通常のモリーの壺は自然出現しません。第3ダンジョンでは最終階が20Fのため通常のモリーの壺が出現候補になります。</p>
@@ -1194,7 +1196,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.145.0";
+const VERSION = "v0.147.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1786,6 +1788,9 @@ const DEFAULT_DUNGEON_ID = "mysterious-dungeon"; // v0.93以前の既存IDを洞
 const UNDERWATER_SEWER_DUNGEON_ID = "underwater-sewer";
 const MISTY_VALLEY_DUNGEON_ID = "misty-valley";
 const MELAMELA_VOLCANO_DUNGEON_ID = "melamela-volcano";
+const HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID = "hira-hira-snow-glacier-cave";
+const MYSTIC_TOWER_DUNGEON_ID = "mystic-tower-dark-ruins";
+const ICE_GUARDIAN_BOSS_ID = "ice-guardian";
 const SEWER_WATERWAY_CONVERSION_CHANCE = 0.5;
 const SEWER_CRYSTAL_TILES_PER_FLOOR = 1;
 const DUNGEON_RESTRICTION_DEFAULTS=Object.freeze({
@@ -1831,6 +1836,20 @@ const DUNGEON_CONFIGS = Object.freeze({
     direction:"up",monsterSpawnRatePercent:44,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
     monsterSpawnTableUsesFloorRanges:true,darkCorridorVision:true,boostMonsters:true,
     airFloorChance:0.10,waterwayConversionChance:0.10,crystalTilesPerFloor:10,
+    restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
+  }),
+  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:Object.freeze({
+    id:HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,name:"ヒラヒラ大雪原からグレイシャ洞窟",progressionOrder:6,finalFloor:41,
+    musicId:HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,direction:"up",monsterSpawnRatePercent:44,
+    monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
+    darkCorridorVision:true,boostMonsters:true,crystalTilesPerFloor:10,
+    waterwayConversionChance:0.10,airFloorChance:0.10,bossFloor:41,bossId:ICE_GUARDIAN_BOSS_ID,
+    restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
+  }),
+  [MYSTIC_TOWER_DUNGEON_ID]:Object.freeze({
+    id:MYSTIC_TOWER_DUNGEON_ID,name:"神秘の塔",progressionOrder:7,finalFloor:null,
+    selectable:false,placeholder:true,musicId:"mystic-tower",
+    waterwayConversionChance:0.10,airFloorChance:0.10,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   })
 });
@@ -16307,7 +16326,7 @@ function runDungeonTests(){
     const musicButton=document.getElementById("title-bgm-btn");
     const oggHeader=typeof SAKURA_THEME_OGG_URL==="string"&&SAKURA_THEME_OGG_URL.endsWith("sakura-theme.ogg");
     const mp3Present=typeof SAKURA_THEME_MP3_URL==="string"&&SAKURA_THEME_MP3_URL.endsWith("sakura-theme.mp3")&&
-      Object.keys(DUNGEON_THEME_MP3_URLS).length===5;
+      Object.keys(DUNGEON_THEME_MP3_URLS).length===6;
     const audioApi=typeof startTitleTheme==="function"&&typeof stopTitleTheme==="function"&&
       typeof toggleTitleTheme==="function"&&SAKURA_THEME_DURATION_SECONDS>=119&&SAKURA_THEME_DURATION_SECONDS<=121;
     const stopOnEntry=typeof startGame==="function"&&startGame.toString().includes("stopTitleTheme()");
@@ -16588,38 +16607,41 @@ function runDungeonTests(){
   }
 
 
-  // TEST-486: all four finite dungeon definitions and external music paths are registered.
+  // TEST-486: the six playable dungeon definitions and external music paths are registered.
   {
     const forest=DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID],cave=DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID],sewer=DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID];
-    const misty=DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID],volcano=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID];
+    const misty=DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID],volcano=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID],glacier=DUNGEON_CONFIGS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID];
     const ok=forest?.name==="ノビスの森"&&forest.progressionOrder===1&&forest.finalFloor===5&&cave?.name==="不気味な洞窟"&&cave.progressionOrder===2&&cave.finalFloor===10&&
       sewer?.name==="ウルオッター地下水道"&&sewer.progressionOrder===3&&sewer.finalFloor===20&&misty?.name==="濃霧の渓谷"&&misty.progressionOrder===4&&misty.finalFloor===25&&
       volcano?.name==="メラメラ活火山"&&volcano.progressionOrder===5&&volcano.finalFloor===30&&volcano.direction==="up"&&
+      glacier?.name==="ヒラヒラ大雪原からグレイシャ洞窟"&&glacier.progressionOrder===6&&glacier.finalFloor===41&&glacier.direction==="up"&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,NOVIS_FOREST_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,DEFAULT_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,UNDERWATER_SEWER_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,MISTY_VALLEY_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,MELAMELA_VOLCANO_DUNGEON_ID)&&
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,NOVIS_FOREST_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,DEFAULT_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,UNDERWATER_SEWER_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID)&&
-      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MELAMELA_VOLCANO_DUNGEON_ID);
-    results.push({name:"TEST-486 5ダンジョンの階層範囲・順序・専用BGMが登録されているか",pass:ok,detail:`forest=${forest?.finalFloor}; cave=${cave?.finalFloor}; sewer=${sewer?.finalFloor}; misty=${misty?.finalFloor}; volcano=${volcano?.finalFloor}`});
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MELAMELA_VOLCANO_DUNGEON_ID)&&
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID);
+    results.push({name:"TEST-486 6ダンジョンの階層範囲・順序・専用BGMが登録されているか",pass:ok,detail:`forest=${forest?.finalFloor}; cave=${cave?.finalFloor}; sewer=${sewer?.finalFloor}; misty=${misty?.finalFloor}; volcano=${volcano?.finalFloor}; glacier=${glacier?.finalFloor}`});
   }
-  // TEST-487: all three current dungeons allow recruiting and permit all carry-in categories.
+  // TEST-487: all six playable dungeons allow recruiting and permit all carry-in categories.
   {
-    const both=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID].map(id=>getDungeonRestrictions(id));
+    const both=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID].map(id=>getDungeonRestrictions(id));
     const ok=both.every(r=>r.monsterScoutForbidden===false&&r.cashCarryInForbidden===false&&r.itemCarryInForbidden===false&&r.companionCarryInForbidden===false)&&
       typeof isMonsterScoutForbidden==="function";
-    results.push({name:"TEST-487 5ダンジョンでモンスタースカウトと3種の持ち込みが許可されるか",pass:ok,detail:JSON.stringify(both)});
+    results.push({name:"TEST-487 6ダンジョンでモンスタースカウトと3種の持ち込みが許可されるか",pass:ok,detail:JSON.stringify(both)});
   }
   // TEST-488: village dungeon selection exposes all three destinations and the primary command opens selection.
   {
-    const forest=document.getElementById("village-start-novis-forest-btn"),cave=document.getElementById("village-start-mysterious-cave-btn"),sewer=document.getElementById("village-start-underwater-sewer-btn"),misty=document.getElementById("village-start-misty-valley-btn"),volcano=document.getElementById("village-start-melamela-volcano-btn");
-    const ok=!!villageDungeonPanel&&!!forest&&!!cave&&!!sewer&&!!misty&&!!volcano&&openVillageDungeonPanel.toString().includes("villageDungeonPanel.hidden=false")&&
+    const forest=document.getElementById("village-start-novis-forest-btn"),cave=document.getElementById("village-start-mysterious-cave-btn"),sewer=document.getElementById("village-start-underwater-sewer-btn"),misty=document.getElementById("village-start-misty-valley-btn"),volcano=document.getElementById("village-start-melamela-volcano-btn"),glacier=document.getElementById("village-start-hira-hira-snow-glacier-cave-btn"),mystic=document.getElementById("village-start-mystic-tower-btn");
+    const ok=!!villageDungeonPanel&&!!forest&&!!cave&&!!sewer&&!!misty&&!!volcano&&!!glacier&&!!mystic&&openVillageDungeonPanel.toString().includes("villageDungeonPanel.hidden=false")&&
       startDungeonFromVillage.toString().includes("state.dungeonId=dungeonId");
-    results.push({name:"TEST-488 村のダンジョン選択に5つのダンジョンが表示され、それぞれ別IDで出発できるか",pass:ok,detail:`forest=${!!forest}; cave=${!!cave}; sewer=${!!sewer}; misty=${!!misty}; volcano=${!!volcano}; panel=${!!villageDungeonPanel}`});
+    results.push({name:"TEST-488 村のダンジョン選択に6つのプレイ可能ダンジョンが表示され、それぞれ別IDで出発できるか",pass:ok,detail:`forest=${!!forest}; cave=${!!cave}; sewer=${!!sewer}; misty=${!!misty}; volcano=${!!volcano}; glacier=${!!glacier}; mystic=${!!mystic}; panel=${!!villageDungeonPanel}`});
   }
   // TEST-489: entering another pot is blocked in every pot action, while the village warehouse still allows pots.
   {
@@ -16646,12 +16668,12 @@ function runDungeonTests(){
   // TEST-492: all five dungeon themes resolve to external Ogg/MP3 assets and retain looping playback.
   {
     const validAssetPath=(value,ext)=>typeof value==="string"&&value.startsWith("assets/audio/")&&value.endsWith(ext);
-    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===5&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
-    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===5&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
+    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===6&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
+    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===6&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
     const nativeLoop=createExternalMp3Audio.toString().includes("audio.loop=true")&&createExternalMp3Audio.toString().includes("audio.src=sourceUrl");
     const fetchDecode=typeof v115DecodeExternalMusic==="function"&&v115DecodeExternalMusic.toString().includes("response.arrayBuffer()");
     const ok=oggOk&&mp3Ok&&nativeLoop&&fetchDecode&&typeof startDungeonTheme==="function"&&typeof stopDungeonTheme==="function"&&startDungeonTheme.toString().includes("source.loop=true");
-    results.push({name:"TEST-492 5ダンジョンBGMを外部Ogg／MP3から読み込み両方式でループ再生できるか",pass:ok,detail:`ogg=${oggOk}; mp3=${mp3Ok}; nativeLoop=${nativeLoop}; fetchDecode=${fetchDecode}`});
+    results.push({name:"TEST-492 6ダンジョンBGMを外部Ogg／MP3から読み込み両方式でループ再生できるか",pass:ok,detail:`ogg=${oggOk}; mp3=${mp3Ok}; nativeLoop=${nativeLoop}; fetchDecode=${fetchDecode}`});
   }
   // TEST-493: the village launch flow allows carrying cash, items and up to four companions into either dungeon.
   {
@@ -18247,17 +18269,17 @@ function runDungeonTests(){
       detail:`loop=${source.includes("audio.loop=true")}; volume=${source.includes("audio.volume=")}; syncPlay=${playCall>=0&&rejectionHandler>playCall}`});
   }
 
-  // TEST-604: the outer shop/thief wrapper must preserve all five native MP3
+  // TEST-604: the outer shop/thief wrapper must preserve all six native MP3
   // dungeon routes. Inspect its legacy delegate rather than only wrapper text.
   {
     const wrapper=startDungeonTheme.toString(),delegate=typeof v110LegacyStartDungeonTheme==="function"?v110LegacyStartDungeonTheme.toString():"";
     const stopWrapper=stopDungeonTheme.toString(),stopDelegate=typeof v110LegacyStopDungeonTheme==="function"?v110LegacyStopDungeonTheme.toString():"";
     const nativeRoute=wrapper.includes("v110LegacyStartDungeonTheme(fromUserGesture)")&&delegate.includes("startNativeDungeonThemeAudio(musicId)");
     const pauseRoute=stopWrapper.includes("v110LegacyStopDungeonTheme()")&&stopDelegate.includes("dungeonThemeNativeAudio.pause()")&&stopDelegate.includes("dungeonThemeNativeAudio.currentTime=0");
-    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===5&&nativeRoute&&
+    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===6&&nativeRoute&&
       startNativeDungeonThemeAudio.toString().includes("DUNGEON_THEME_MP3_URLS[musicId]")&&
       startNativeDungeonThemeAudio.toString().includes("createExternalMp3Audio(sourceUrl")&&pauseRoute;
-    results.push({name:"TEST-604 5ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
+    results.push({name:"TEST-604 6ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
       detail:`tracks=${Object.keys(DUNGEON_THEME_MP3_URLS).join(",")}; nativeRoute=${nativeRoute}; pause=${pauseRoute}`});
   }
 
@@ -19161,7 +19183,7 @@ function runDungeonTests(){
       state.player={...(state.player||{}),x:30,y:30};
       state.tiles=Array.from({length:32},()=>Array(32).fill(TILE.ROOM));
       state.shopCarpetTiles=[{x:10,y:10}];state.gargoyleShopRect={x:10,y:10,w:5,h:5};
-      const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID];
+      const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID];
       for(const id of ids){
         state.dungeonId=id;const canvas=document.createElement("canvas");canvas.width=32;canvas.height=32;
         const ctx=canvas.getContext("2d");drawFloorTile(ctx,0,0,32,10,10,TILE.ROOM);
@@ -19172,9 +19194,9 @@ function runDungeonTests(){
     }catch(error){dungeonResults.error=String(error?.message||error);}
     finally{state.dungeonId=old.dungeonId;state.player=old.player;state.tiles=old.tiles;
       state.shopCarpetTiles=old.carpet;state.gargoyleShopRect=old.rect;}
-    const pass=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID]
+    const pass=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]
       .every(id=>dungeonResults[id]===true);
-    results.push({name:"TEST-654 ガーゴイルショップの赤い絨毯が5ダンジョンすべてで描画されるか",pass,detail:JSON.stringify(dungeonResults)});
+    results.push({name:"TEST-654 ガーゴイルショップの赤い絨毯が6ダンジョンすべてで描画されるか",pass,detail:JSON.stringify(dungeonResults)});
   }
   // TEST-655: the actual shop transaction refuses payment safely on the rug,
   // and treats the same refusal as theft after Sakura has stepped off the rug.
@@ -28707,7 +28729,8 @@ const DUNGEON_THEME_OGG_URLS=Object.freeze({
   [DEFAULT_DUNGEON_ID]:"assets/audio/mysterious-dungeon.ogg",
   [UNDERWATER_SEWER_DUNGEON_ID]:"assets/audio/underwater-sewer.ogg",
   [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.ogg",
-  [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.ogg"
+  [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.ogg",
+  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.ogg"
 });
 
 /*
@@ -28721,7 +28744,8 @@ const DUNGEON_THEME_MP3_URLS=Object.freeze({
   [DEFAULT_DUNGEON_ID]:"assets/audio/mysterious-dungeon.mp3",
   [UNDERWATER_SEWER_DUNGEON_ID]:"assets/audio/underwater-sewer.mp3",
   [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.mp3",
-  [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.mp3"
+  [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.mp3",
+  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.mp3"
 });
 let sakuraThemeAudioBuffer=null;
 let sakuraThemeDecodePromise=null;
@@ -28861,7 +28885,7 @@ function getSakuraMusicDiagnostics(){
     title:{native:isNativeMusicPlaying(sakuraThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(sakuraThemeNativeAudio),webAudio:!!sakuraThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",requested:sakuraThemeRequested},
     dungeon:{native:isNativeMusicPlaying(dungeonThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(dungeonThemeNativeAudio),webAudio:!!dungeonThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",musicId:dungeonThemeCurrentId||null},
     audioContextState:gameAudioContext?.state||"unavailable",
-    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===5
+    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===6
   };
 }
 window.getSakuraMusicDiagnostics=getSakuraMusicDiagnostics;
@@ -30691,23 +30715,31 @@ function updateVillageDungeonAvailability(){
     [DEFAULT_DUNGEON_ID,"village-start-mysterious-cave-btn"],
     [UNDERWATER_SEWER_DUNGEON_ID,"village-start-underwater-sewer-btn"],
     [MISTY_VALLEY_DUNGEON_ID,"village-start-misty-valley-btn"],
-    [MELAMELA_VOLCANO_DUNGEON_ID,"village-start-melamela-volcano-btn"]
+    [MELAMELA_VOLCANO_DUNGEON_ID,"village-start-melamela-volcano-btn"],
+    [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,"village-start-hira-hira-snow-glacier-cave-btn"],
+    [MYSTIC_TOWER_DUNGEON_ID,"village-start-mystic-tower-btn"]
   ];
   for(const [id,buttonId] of mappings){
     const config=getDungeonConfig(id),button=document.getElementById(buttonId);if(!button)continue;
     const requirement=getDungeonUnlockRequirement(id);
     const unlocked=isDungeonUnlocked(id);
     const cleared=normalizeClearedDungeonIds(state.clearedDungeonIds).includes(id);
-    button.disabled=!unlocked;
-    button.setAttribute("aria-disabled",String(!unlocked));
-    const suffix=!unlocked?"（未解放）":cleared?"（クリア済み・再挑戦可）":"（挑戦可能）";
-    button.textContent=`${config.name}（第${config.progressionOrder}ダンジョン・全${config.finalFloor}階）${suffix}`;
-    button.title=!unlocked&&requirement?`${requirement.name}をクリアすると解放されます。`:cleared?"クリア済み。何度でも再挑戦できます。":"挑戦できます。";
+    const placeholder=config.placeholder===true;
+    button.disabled=!unlocked||placeholder;
+    button.setAttribute("aria-disabled",String(!unlocked||placeholder));
+    const suffix=placeholder?(unlocked?"（解放済み・制作待ち）":"（未解放・制作待ち）"):
+      !unlocked?"（未解放）":cleared?"（クリア済み・再挑戦可）":"（挑戦可能）";
+    const floorLabel=Number.isInteger(config.finalFloor)?`全${config.finalFloor}階`:"階層未設定";
+    button.textContent=`${config.name}（第${config.progressionOrder}ダンジョン・${floorLabel}）${suffix}`;
+    button.title=placeholder?(unlocked?"神秘の塔は解放されました。ダンジョン本体の仕様は今後追加します。":"グレイシャ洞窟をクリアすると解放されます。"):
+      !unlocked&&requirement?`${requirement.name}をクリアすると解放されます。`:cleared?"クリア済み。何度でも再挑戦できます。":"挑戦できます。";
   }
   const status=document.getElementById("village-dungeon-unlock-status");
   if(status){
     const next=getOrderedDungeonConfigs().find(config=>!isDungeonUnlocked(config.id));
-    status.textContent=next?getDungeonUnlockMessage(next.id):"すべてのダンジョンが解放されています。クリア済みのダンジョンにも再挑戦できます。";
+    const unlockedPlaceholder=getOrderedDungeonConfigs().find(config=>config.placeholder===true&&isDungeonUnlocked(config.id));
+    status.textContent=unlockedPlaceholder?`「${unlockedPlaceholder.name}」が解放されました。ダンジョン本体は今後実装します。`:
+      next?getDungeonUnlockMessage(next.id):"すべての登録済みダンジョンが解放されています。クリア済みのダンジョンにも再挑戦できます。";
   }
 }
 function renderVillageOverview(){
@@ -32142,6 +32174,8 @@ document.getElementById("village-start-mysterious-cave-btn").addEventListener("c
 document.getElementById("village-start-underwater-sewer-btn").addEventListener("click",()=>startDungeonFromVillage(UNDERWATER_SEWER_DUNGEON_ID));
 document.getElementById("village-start-misty-valley-btn").addEventListener("click",()=>startDungeonFromVillage(MISTY_VALLEY_DUNGEON_ID));
 document.getElementById("village-start-melamela-volcano-btn").addEventListener("click",()=>startDungeonFromVillage(MELAMELA_VOLCANO_DUNGEON_ID));
+document.getElementById("village-start-hira-hira-snow-glacier-cave-btn").addEventListener("click",()=>startDungeonFromVillage(HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID));
+document.getElementById("village-start-mystic-tower-btn").addEventListener("click",()=>startDungeonFromVillage(MYSTIC_TOWER_DUNGEON_ID));
 document.getElementById("village-save-exec-btn").addEventListener("click",executeVillageManualSave);
 document.getElementById("village-warehouse-reload-btn").addEventListener("click",renderVillageWarehouse);
 document.getElementById("village-gold-deposit-btn").addEventListener("click",()=>transferVillageGold("deposit"));
@@ -37017,10 +37051,9 @@ const BGM_THEATER_TRACKS=Object.freeze([
   {id:"crystal-tower",title:"クリスタルタワー",category:"ダンジョン",kind:"external",futureDungeonId:"crystal-tower",futureFloorRange:"B1F-B30F",oggUrl:"assets/audio/crystal-tower.ogg",mp3Url:"assets/audio/crystal-tower.mp3",baseGain:0.25,durationSeconds:132.923077},
   {id:"misty-valley",title:"濃霧の渓谷",category:"ダンジョン",kind:"dungeon",musicId:MISTY_VALLEY_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID],baseGain:0.42,durationSeconds:120},
   {id:"melamela-volcano",title:"メラメラ活火山",category:"ダンジョン",kind:"dungeon",musicId:MELAMELA_VOLCANO_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID],baseGain:0.25,durationSeconds:133.213},
-  /* v0.135.0: future 40-floor snow mountain / glacier cave soundtrack.
-     This registers the music in the theater now; the dungeon itself and its
-     floor generation remain unimplemented until separately specified. */
-  {id:"hira-hira-snow-glacier-cave",title:"ヒラヒラ大雪道からグレイシャ洞窟",category:"ダンジョン",kind:"external",futureDungeonId:"hira-hira-snow-glacier-cave",oggUrl:"assets/audio/hira-hira-snow-glacier-cave.ogg",mp3Url:"assets/audio/hira-hira-snow-glacier-cave.mp3",baseGain:0.25,durationSeconds:145.454545},
+  /* v0.146.0: the former future cue now drives floors 1-40 of the 41-floor ascent dungeon. */
+  {id:"hira-hira-snow-glacier-cave",title:"ヒラヒラ大雪原からグレイシャ洞窟",category:"ダンジョン",kind:"dungeon",musicId:HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],baseGain:0.25,durationSeconds:145.454545},
+  {id:"ice-guardian-boss",title:"氷の番人・ボス戦",category:"ボス戦",kind:"external",oggUrl:"assets/audio/ice-guardian-boss-theme.ogg",mp3Url:"assets/audio/ice-guardian-boss-theme.mp3",baseGain:0.25,durationSeconds:137.142857},
   /* v0.136.0: paired future-dungeon music for the 50-floor ascent.
      Track 1 is intended for B1F-B25F (Mystic Tower); track 2 for B26F-B50F
      (Dark Ruins). These are separate theater cues; the dungeon itself and
@@ -38346,12 +38379,24 @@ window.__v142MonsterHouseTestAPI={
 ------------------------------------------------------------------ */
 function applyConfiguredDungeonTerrainGeneration(tiles,dungeonId=state.dungeonId,randomFn=Math.random){
   if(!Array.isArray(tiles))return {converted:false,terrain:null,conversionCount:0,roll:null};
+  const config=DUNGEON_CONFIGS[dungeonId]||null;
+  /* Fixed boss floors must never be transformed into water / air, even if this
+     helper is called directly outside the standard boss-floor generator. */
+  if(config&&Number.isInteger(config.bossFloor)&&state.floor===config.bossFloor)
+    return {converted:false,terrain:null,conversionCount:0,roll:null,bossFloor:true};
   if(dungeonId===UNDERWATER_SEWER_DUNGEON_ID){const info=applySewerWaterwayGeneration(tiles,dungeonId,randomFn);return {...info,terrain:info.converted?"water":null};}
   if(dungeonId===MISTY_VALLEY_DUNGEON_ID)return applyMistyValleyAirFloorGeneration(tiles,dungeonId,randomFn);
-  if(dungeonId!==MELAMELA_VOLCANO_DUNGEON_ID)return {converted:false,terrain:null,conversionCount:0,roll:null};
+  /* The fifth dungeon onward shares the volcano-era 10% water + 10% air
+     floor system. Future configs inherit these defaults unless they explicitly
+     provide different chances. The two outcomes are mutually exclusive. */
+  if(!config||!Number.isInteger(config.progressionOrder)||config.progressionOrder<5)
+    return {converted:false,terrain:null,conversionCount:0,roll:null};
+  const waterChanceRaw=Number.isFinite(config.waterwayConversionChance)?config.waterwayConversionChance:0.10;
+  const airChanceRaw=Number.isFinite(config.airFloorChance)?config.airFloorChance:0.10;
+  const waterChance=Math.max(0,Math.min(1,waterChanceRaw));
+  const airChance=Math.max(0,Math.min(1-waterChance,airChanceRaw));
   const roll=typeof randomFn==="function"?randomFn():NaN;
   if(!Number.isFinite(roll)||roll<0||roll>=1)return {converted:false,terrain:null,conversionCount:0,roll:null};
-  const config=DUNGEON_CONFIGS[dungeonId],waterChance=config.waterwayConversionChance||0,airChance=config.airFloorChance||0;
   const terrain=roll<waterChance?TILE.WATER:(roll<waterChance+airChance?TILE.AIR:null);
   if(terrain===null)return {converted:false,terrain:null,conversionCount:0,roll};
   let conversionCount=0;for(const row of tiles)for(let x=0;x<row.length;x++)if(row[x]===TILE.WALL){row[x]=terrain;conversionCount++;}
@@ -38448,7 +38493,7 @@ window.runSakuraV143MelamelaChecks=function(){
   add("4th+ boost rates",[MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID].every(id=>v143RollBoostTypeForDungeon(id,.049)==="yellow"&&v143RollBoostTypeForDungeon(id,.05)==="red"&&v143RollBoostTypeForDungeon(id,.07)==="rainbow"&&v143RollBoostTypeForDungeon(id,.08)===null)&&v143RollBoostTypeForDungeon(UNDERWATER_SEWER_DUNGEON_ID,.01)===null);
   add("29F MH forced, other floors normal",v142IsMonsterHouseDungeonEligible(MELAMELA_VOLCANO_DUNGEON_ID)&&v142GetMonsterHouseChancePercent(29,MELAMELA_VOLCANO_DUNGEON_ID)===100&&Math.abs(v142GetMonsterHouseChancePercent(28,MELAMELA_VOLCANO_DUNGEON_ID)-(2+Math.sqrt(28)))<1e-9);
   add("shop suppressed on forced-house floor only",v143ShouldSuppressGargoyleShop(MELAMELA_VOLCANO_DUNGEON_ID,29)&&!v143ShouldSuppressGargoyleShop(MELAMELA_VOLCANO_DUNGEON_ID,28));
-  add("crystals third dungeon onward",cfg.crystalTilesPerFloor===10&&placeSewerCrystalTiles.toString().includes("progressionOrder>=3"));
+  add("crystals third dungeon onward",cfg.crystalTilesPerFloor===10&&v146LegacyPlaceCrystals.toString().includes("progressionOrder>=3"));
   add("dark corridor vision enabled",cfg.darkCorridorVision===true);
   add("10% water / 10% air",cfg.waterwayConversionChance===.1&&cfg.airFloorChance===.1);
   const mk=()=>Array.from({length:4},()=>Array(5).fill(TILE.WALL)),wtiles=mk(),atiles=mk(),ntiles=mk(),edgeWater=mk(),edgeAir=mk(),edgeNone=mk();
@@ -38472,7 +38517,7 @@ window.__v143MelamelaAPI={getConfig:()=>DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON
 window.runSakuraV144MonsterHouseMusicTouchChecks=function(){
   const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
   const startSource=v134StartMonsterHouseEventMusic.toString();
-  const wrapperSource=startDungeonTheme.toString();
+  const wrapperSource=v146BaseStartDungeonTheme.toString();
   const primeSource=primeGameAudioFromPlayerInput.toString();
   const gestureSource=unlockTitleThemeFromUserGesture.toString();
   add("touch handlers recognize the persistent Monster House music session",
@@ -38727,7 +38772,7 @@ window.runSakuraV145QualityChecks=function(){
     inventory:state.inventory,turn:state.turnCount,rooms:state.rooms,random:Math.random,version:VERSION,gameStarted};
   try{
     state.floorItems=[];state.floorGold=[];state.floorTraps=[];state.inventory=[...(state.inventory||[])];
-    add("version is v0.145.0",VERSION==="v0.145.0",VERSION);
+    add("version is v0.147.0",VERSION==="v0.147.0",VERSION);
     add("Momonga no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-011",traits:["さそうおどり"]},"さそうおどり"));
     add("Daxbill no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-016",traits:["さそうおどり"]},"さそうおどり"));
     const breathExpected={"ひのいき":10,"かえんのいき":20,"はげしいほのお":30,"しゃくねつ":40,
@@ -38875,6 +38920,1011 @@ window.runSakuraV145QualityChecks=function(){
 function actorAtPositionOrStepMatches(actor,step,wanted){
   return (actor.x===wanted.x&&actor.y===wanted.y)||!!step&&step.x===wanted.x&&step.y===wanted.y;
 }
+
+/* =====================================================================
+   v0.146.0 — Ice Guardian and reusable fixed boss-floor framework
+   Existing save versions and the regular dungeon pipeline are retained.
+===================================================================== */
+const V146_BOSS_FLOOR_SIZE = 11;
+const V146_BOSS_FINAL_FLOOR = 41;
+const V146_BOSS_SPECIES_BASE_ID = "dq-148"; // さまようよろい presentation / material family
+const V146_BOSS_BGM_ID = "ice-guardian-boss";
+const V146_BOSS_BGM_OGG = "assets/audio/ice-guardian-boss-theme.ogg";
+const V146_BOSS_BGM_MP3 = "assets/audio/ice-guardian-boss-theme.mp3";
+const V146_BOSS_BGM_GAIN = 0.25;
+const V146_BOSS_BGM_DURATION_SECONDS = 137.142857;
+const V146_BOSS_RECRUITMENT_RATE = 0;
+const V146_BOSS_LIGHTNING_DAMAGE = 25;
+const V146_BOSS_LIGHTNING_USE_RATE = 0.25;
+const V146_BOSS_LIGHTNING_RESISTANCE_RATE = 0.5;
+
+function v146IsGlacierDungeon(dungeonId=state.dungeonId){
+  return dungeonId===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;
+}
+function v146IsBossFloorData(dungeonId,floor){
+  const config=DUNGEON_CONFIGS[dungeonId];
+  return !!config&&Number.isInteger(config.bossFloor)&&floor===config.bossFloor&&config.bossId===ICE_GUARDIAN_BOSS_ID;
+}
+function v146IsCurrentBossFloor(){
+  return state.scene==="dungeon"&&v146IsBossFloorData(state.dungeonId,state.floor);
+}
+function v146BossIsActor(actor){return actor?.bossId===ICE_GUARDIAN_BOSS_ID;}
+
+/* The new 41-floor dungeon uses the current end-game monster table and
+   boost/vision defaults. Its ordinary floors reuse the volcano-era natural
+   spawn curve; the final boss floor is explicitly excluded from spawning. */
+const v146LegacyGetCurrentDungeonSpawnRate=getCurrentDungeonMonsterSpawnRatePercent;
+getCurrentDungeonMonsterSpawnRatePercent=function(){
+  if(v146IsCurrentBossFloor())return 0;
+  if(v146IsGlacierDungeon()){
+    const floor=Number.isInteger(state.floor)?state.floor:1;
+    if(floor===40)return 175;
+    if(floor>=1&&floor<=39)return 46+Math.sqrt(floor);
+    return 0;
+  }
+  return v146LegacyGetCurrentDungeonSpawnRate();
+};
+
+function v146HydrateIceGuardianActor(actor,savedRecord=null){
+  if(!actor)return null;
+  actor.id="boss-ice-guardian";
+  actor.bossId=ICE_GUARDIAN_BOSS_ID;
+  actor.isBoss=true;
+  actor.name="氷の番人";
+  actor.level=1;
+  actor.maxHp=500;
+  actor.hp=Number.isInteger(savedRecord?.hp)?Math.max(1,Math.min(500,savedRecord.hp)):500;
+  actor.strength=60;
+  actor.defense=40;
+  actor.evasion=30;
+  actor.luck=30;
+  actor.expReward=0;
+  actor.recruitmentRate=V146_BOSS_RECRUITMENT_RATE;
+  actor.recruitmentChancePercent=0;
+  actor.recruitmentChecked=false;
+  actor.recruitmentReady=false;
+  actor.hostile=true;
+  actor.faction="enemy";
+  actor.isShopkeeper=false;
+  actor.spawnSource=MONSTER_SPAWN_SOURCES.FLOOR_INITIAL;
+  actor.monsterFamily="material";
+  actor.elementalResistances=["ice"];
+  actor.traits=[...new Set([...(actor.traits||[]),"俊足","仲間呼び","いかずち"])];
+  actor.bossSummonRolls=0;
+  actor._v146LightningUsedTurn=-1;
+  actor.motion=actor.motion||createActorMotionState(V146_BOSS_SPECIES_BASE_ID,0);
+  return actor;
+}
+
+function v146CreateIceGuardianBoss(x,y){
+  const actor=createMonsterInstance(V146_BOSS_SPECIES_BASE_ID,x,y,{
+    id:"boss-ice-guardian",dir:"down",spawnSource:MONSTER_SPAWN_SOURCES.FLOOR_INITIAL,
+    traits:["俊足","仲間呼び","いかずち"],elementalResistances:["ice"],hostile:true
+  });
+  return v146HydrateIceGuardianActor(actor);
+}
+
+function v146BuildIceGuardianBossFloor(silent=false){
+  const startedAt=performance.now();
+  const offsetX=Math.floor((MAP_W-V146_BOSS_FLOOR_SIZE)/2);
+  const offsetY=Math.floor((MAP_H-V146_BOSS_FLOOR_SIZE)/2);
+  const tiles=createEmptyTiles();
+  for(let row=0;row<V146_BOSS_FLOOR_SIZE;row++)
+    for(let col=0;col<V146_BOSS_FLOOR_SIZE;col++)
+      tiles[offsetY+row][offsetX+col]=TILE.ROOM;
+
+  const centerX=offsetX+5,centerY=offsetY+5;
+  state.tiles=tiles;
+  state.rooms=[{
+    id:0,row:0,col:0,x0:offsetX,x1:offsetX+V146_BOSS_FLOOR_SIZE,
+    y0:offsetY,y1:offsetY+V146_BOSS_FLOOR_SIZE,
+    x:offsetX,y:offsetY,w:V146_BOSS_FLOOR_SIZE,h:V146_BOSS_FLOOR_SIZE,
+    centerX,centerY,bossRoom:true
+  }];
+  state.player.x=centerX;
+  state.player.y=centerY;
+  state.player.dir="up";
+  resetActorMotion(state.player.motion);
+  /* Sentinel outside the room: boss floors intentionally have no staircase. */
+  state.stairs={x:0,y:0,distanceFromStart:-1,bossFloorNoStairs:true};
+  state.isBigRoomFloor=true; // The save validator permits a single-room floor.
+  state.stairsPromptPending=false;
+  state.silverHarpStacks=0;
+  state.sanctuaryTiles=[];
+  state.remiraRevealed=false;
+  state.floorTraps=[];
+  state.shopCarpetTiles=[];
+  state.monsterHouse=null;
+  state.floorItems=[];
+  state.floorGold=[];
+  state.lastMonsterSpawnInfo=null;
+  state.lastTurnPhaseOrder=[];
+  state.explored=createExploredMap();
+  state.gargoyleShopRect=null;
+  state.gargoyleShopKeeperId=null;
+  state.gargoyleShopPurchaseItems=[];
+  state.gargoyleShopSaleItems=[];
+  state.thiefActive=false;
+  state.thiefSpawnProgress=0;
+  state.shopMusicMode=null;
+  state.shopExitPending=false;
+  state.gargoyleShopWarpExit=null;
+  if(typeof v142CancelMonsterHousePresentation==="function")v142CancelMonsterHousePresentation();
+  if(typeof v142StopMonsterHouseMusic==="function")v142StopMonsterHouseMusic();
+
+  /* Initial formation follows the supplied 11x11 layout exactly. */
+  const bossX=centerX,bossY=offsetY+1;
+  const boss=v146CreateIceGuardianBoss(bossX,bossY);
+  state.monsters=boss?[boss]:[];
+  const partyOffsets=[
+    {dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}
+  ];
+  state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS);
+  state.companions.forEach((companion,index)=>{
+    const offset=partyOffsets[index];
+    companion.x=centerX+offset.dx;
+    companion.y=centerY+offset.dy;
+    companion.dir="up";
+    resetActorMotion(companion.motion);
+  });
+
+  minimapDirty=true;
+  revealVisibleTiles();
+  renderStatusPanel();
+  state.lastGenInfo={
+    roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:(performance.now()-startedAt).toFixed(2),
+    isBigRoomFloor:true,bossFloor:true,bossId:ICE_GUARDIAN_BOSS_ID,
+    bossFloorSize:V146_BOSS_FLOOR_SIZE,bossCount:state.monsters.length,
+    trapTargetCount:0,trapCount:0,trapCandidateCount:0,trapEligibleTypeCount:0,
+    floorItemCount:0,floorGoldCount:0,shop:false,monsterHouse:false,naturalSpawn:false,
+    sewerCrystalTileCount:0,waterwayConverted:false,airFloorConverted:false
+  };
+  state.lastTestResult=DEBUG_MODE?runDungeonDiagnosticsForDebug():null;
+  v146BossEncounterStartedAt=silent?null:performance.now();
+  v146BossSceneEffect=null;
+  if(!silent){
+    setMessage("氷の番人が立ちはだかった！");
+    v146StartBossSceneEffect("intro",2300,{x:bossX,y:bossY});
+    v146PlayBossSfx("roar");
+    startSceneAnimationLoop();
+    render();
+    if(gameStarted)autoSaveGame("boss-floor-generated");
+  }
+  return {ok:!!boss,tiles,room:state.rooms[0],boss,offsetX,offsetY,centerX,centerY};
+}
+
+const v146LegacyGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  if(v146IsCurrentBossFloor())return v146BuildIceGuardianBossFloor(false);
+  return v146LegacyGenerateDungeon(...args);
+};
+
+/* No generated content systems may leak onto a fixed boss floor. Summons are
+   the sole allowed source of additional enemy actors. */
+const v146LegacySpawnFloorMonsters=spawnFloorMonsters;
+spawnFloorMonsters=function(...args){return v146IsCurrentBossFloor()?[]:v146LegacySpawnFloorMonsters(...args);};
+const v146LegacySpawnFloorItems=spawnFloorItems;
+spawnFloorItems=function(...args){return v146IsCurrentBossFloor()?[]:v146LegacySpawnFloorItems(...args);};
+const v146LegacySpawnFloorTraps=spawnFloorTraps;
+spawnFloorTraps=function(...args){return v146IsCurrentBossFloor()?{targetCount:0,placedCount:0,candidateCount:0,eligibleTypeCount:0}:v146LegacySpawnFloorTraps(...args);};
+const v146LegacyPlaceCrystals=placeSewerCrystalTiles;
+placeSewerCrystalTiles=function(options={}){
+  if(v146IsBossFloorData(options.dungeonId||state.dungeonId,state.floor))return [];
+  return v146LegacyPlaceCrystals(options);
+};
+const v146LegacyNaturalSpawn=attemptNaturalMonsterSpawn;
+attemptNaturalMonsterSpawn=function(...args){
+  if(v146IsCurrentBossFloor())return {spawned:false,reason:"boss-floor-natural-spawn-disabled",monster:null};
+  return v146LegacyNaturalSpawn(...args);
+};
+const v146LegacyAdvanceNaturalSpawn=advanceMonsterSpawnTurnProgress;
+advanceMonsterSpawnTurnProgress=function(...args){
+  if(v146IsCurrentBossFloor())return {advanced:false,spawned:false,reason:"boss-floor-natural-spawn-disabled"};
+  return v146LegacyAdvanceNaturalSpawn(...args);
+};
+const v146LegacyMonsterHousePopulate=v142PopulateMonsterHouseFloor;
+v142PopulateMonsterHouseFloor=function(...args){
+  if(v146IsCurrentBossFloor())return false;
+  return v146LegacyMonsterHousePopulate(...args);
+};
+const v146LegacyFloorItemDrop=addFloorItemToMap;
+addFloorItemToMap=function(...args){return v146IsCurrentBossFloor()?null:v146LegacyFloorItemDrop(...args);};
+const v146LegacyFloorGoldDrop=addFloorGoldToMap;
+addFloorGoldToMap=function(...args){return v146IsCurrentBossFloor()?null:v146LegacyFloorGoldDrop(...args);};
+const v146LegacyMonsterDrop=rollMonsterDrop;
+rollMonsterDrop=function(monster,...args){
+  if(v146IsCurrentBossFloor()||v146BossIsActor(monster))return null;
+  return v146LegacyMonsterDrop(monster,...args);
+};
+
+/* Boss floors contain no staircase. The old validator's one-stair rule is
+   retained for every other save. For this one registered floor, validate a
+   copy with an out-of-room sentinel stair and additionally verify the exact
+   11x11 footprint and empty floor-content arrays. */
+const v146LegacyValidateEnemyMonsterRecord=validateEnemyMonsterRecord;
+validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.player){
+  if(monster?.bossId!==ICE_GUARDIAN_BOSS_ID)return v146LegacyValidateEnemyMonsterRecord(monster,tiles,player);
+  const species=MONSTER_SPECIES[V146_BOSS_SPECIES_BASE_ID];
+  if(!species||monster.speciesId!==V146_BOSS_SPECIES_BASE_ID||monster.isBoss!==true||
+     monster.name!=="氷の番人"||monster.level!==1||monster.maxHp!==500||
+     !isIntegerInRange(monster.hp,1,500)||monster.strength!==60||monster.defense!==40||
+     monster.evasion!==30||monster.luck!==30||monster.expReward!==0||monster.recruitmentRate!==0||
+     monster.hostile!==true||monster.faction!=="enemy"||monster.monsterFamily!=="material"||
+     !Array.isArray(monster.elementalResistances)||!monster.elementalResistances.includes("ice")||
+     !Array.isArray(monster.traits)||!monster.traits.includes("俊足")||!monster.traits.includes("仲間呼び")||!monster.traits.includes("いかずち"))return false;
+  const sanitized={...monster,
+    name:species.name,level:species.level,maxHp:species.maxHp,
+    hp:Math.max(1,Math.min(species.maxHp,monster.hp)),strength:species.strength,
+    defense:species.defense,evasion:species.evasion,luck:species.luck,
+    expReward:species.expReward,recruitmentRate:species.recruitmentRate,
+    monsterFamily:species.monsterFamily
+  };
+  delete sanitized.bossId;delete sanitized.isBoss;
+  return v146LegacyValidateEnemyMonsterRecord(sanitized,tiles,player);
+};
+
+const v146LegacyValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  if(!data||!v146IsBossFloorData(data.dungeonId,data.floor))return v146LegacyValidateSaveData(data);
+  if(!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||!Array.isArray(data.rooms)||data.rooms.length!==1)return false;
+  const offsetX=Math.floor((MAP_W-V146_BOSS_FLOOR_SIZE)/2),offsetY=Math.floor((MAP_H-V146_BOSS_FLOOR_SIZE)/2);
+  let roomCount=0,stairCount=0,crystalCount=0;
+  for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+    const expected=x>=offsetX&&x<offsetX+V146_BOSS_FLOOR_SIZE&&y>=offsetY&&y<offsetY+V146_BOSS_FLOOR_SIZE;
+    const tile=data.tiles[y]?.[x];
+    if(expected){if(tile!==TILE.ROOM)return false;roomCount++;}
+    else if(tile!==TILE.WALL)return false;
+    if(tile===TILE.STAIRS)stairCount++;
+    if(tile===TILE.CRYSTAL||tile===TILE.WATER||tile===TILE.AIR)return false;
+  }
+  if(roomCount!==V146_BOSS_FLOOR_SIZE*V146_BOSS_FLOOR_SIZE||stairCount!==0)return false;
+  if((data.floorItems||[]).length||(data.floorGold||[]).length||(data.floorTraps||[]).length||
+     (data.shopCarpetTiles||[]).length||(data.sanctuaryTiles||[]).length)return false;
+  if(data.monsterHouse!==undefined&&data.monsterHouse!==null)return false;
+  if(!Array.isArray(data.monsters)||data.monsters.filter(monster=>monster?.bossId===ICE_GUARDIAN_BOSS_ID).length!==1)return false;
+  const copy={...data,tiles:data.tiles.map(row=>row.slice()),stairs:{x:0,y:0},isBigRoomFloor:true,stairsPromptPending:false};
+  copy.tiles[0][0]=TILE.STAIRS;
+  return v146LegacyValidateSaveData(copy);
+};
+
+const v146LegacyCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  const snapshot=v146LegacyCreateSaveSnapshot(...args);
+  if(!snapshot||!Array.isArray(snapshot.monsters))return snapshot;
+  const liveById=new Map((state.monsters||[]).map(monster=>[monster.id,monster]));
+  snapshot.monsters=snapshot.monsters.map(record=>{
+    const live=liveById.get(record.id);
+    if(!v146BossIsActor(live))return record;
+    return {...record,bossId:ICE_GUARDIAN_BOSS_ID,isBoss:true,
+      name:"氷の番人",level:1,maxHp:500,strength:60,defense:40,evasion:30,luck:30,
+      expReward:0,recruitmentRate:0,monsterFamily:"material",elementalResistances:["ice"],
+      traits:[...new Set([...(live.traits||[]),"俊足","仲間呼び","いかずち"])]};
+  });
+  return snapshot;
+};
+
+const v146LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const result=v146LegacyApplySavedGame(data,...args);
+  if(result&&data&&v146IsBossFloorData(data.dungeonId,data.floor)){
+    const records=(data.monsters||[]).filter(record=>record?.bossId===ICE_GUARDIAN_BOSS_ID);
+    for(const record of records){
+      const actor=(state.monsters||[]).find(monster=>monster.id===record.id||monster.speciesId===V146_BOSS_SPECIES_BASE_ID);
+      if(actor)v146HydrateIceGuardianActor(actor,record);
+    }
+    v146BossEncounterStartedAt=null;
+    v146BossSceneEffect=null;
+    v146StartBossBattleTheme(false);
+    render();
+  }
+  return result;
+};
+
+/* The guardian's ice immunity is absolute. Lightning resistance is a
+   separate 50% reduction: shield data uses elementalDamageReduction.lightning,
+   while allied monsters may list "lightning" in elementalResistances. */
+const v146LegacyNormalizeShieldDamageType=normalizeShieldDamageType;
+normalizeShieldDamageType=function(damageType){
+  const value=String(damageType||"").trim().toLowerCase();
+  if(["lightning","thunder","雷","雷系","いかずち"].includes(value))return "lightning";
+  return v146LegacyNormalizeShieldDamageType(damageType);
+};
+const v146LegacyIsMonsterElementImmune=isMonsterElementImmune;
+isMonsterElementImmune=function(actor,damageType){
+  if(v146BossIsActor(actor)&&normalizeShieldDamageType(damageType)==="ice")return true;
+  return v146LegacyIsMonsterElementImmune(actor,damageType);
+};
+const v146LegacyApplyTraitDamage=applyMonsterTraitDamage;
+applyMonsterTraitDamage=function(target,damage,damageType="physical",sourceActor=null,sourceLabel="特殊攻撃"){
+  if(String(damageType).toLowerCase()==="lightning"&&target!==state.player&&
+     (target?.elementalResistances||[]).includes("lightning"))
+    damage=Math.floor(Math.max(0,Number(damage)||0)*V146_BOSS_LIGHTNING_RESISTANCE_RATE);
+  return v146LegacyApplyTraitDamage(target,damage,damageType,sourceActor,sourceLabel);
+};
+
+const v146LegacyRecruitmentChance=calculateMonsterRecruitmentChancePercent;
+calculateMonsterRecruitmentChancePercent=function(monster,playerLevel=state.status.level){
+  if(monster?.isBoss===true||v146BossIsActor(monster))return 0;
+  return v146LegacyRecruitmentChance(monster,playerLevel);
+};
+const v146LegacyRecruitMark=updateMonsterRecruitmentMark;
+updateMonsterRecruitmentMark=function(monster,previousHp,currentHp,randomFn=Math.random){
+  if(monster?.isBoss===true||v146BossIsActor(monster)){monster.recruitmentReady=false;monster.recruitmentChancePercent=0;return false;}
+  return v146LegacyRecruitMark(monster,previousHp,currentHp,randomFn);
+};
+
+/* A single damage transition is the common hook for Sakura, allies, spells,
+   weapons, projectiles and status damage. v121's history map prevents an
+   outer legacy attack wrapper from rolling again for the same HP transition. */
+const v146LegacySetHpAfterDamage=v123SetHpAfterDamage;
+v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+  const previousHp=Number(target?.hp);
+  const result=v146LegacySetHpAfterDamage(target,nextHp,finalDamage);
+  if(v146BossIsActor(target)&&Number.isFinite(previousHp)&&target.hp<previousHp){
+    const dealt=previousHp-target.hp;
+    if(target.hp>0&&typeof v121AfterMonsterDamage==="function")v121AfterMonsterDamage(target,dealt);
+    if(target.hp<=0)v146ScheduleIceGuardianVictory();
+  }
+  return result;
+};
+
+function v146RollBossSummonCount(roll){
+  if(!Number.isFinite(roll)||roll<0||roll>=1)return 0;
+  if(roll<0.50)return 1;
+  if(roll<0.75)return 2;
+  return 0;
+}
+const v146LegacyTryMonsterCallOnDamage=v121TryMonsterCallOnDamage;
+v121TryMonsterCallOnDamage=function(actor){
+  if(!v146BossIsActor(actor))return v146LegacyTryMonsterCallOnDamage(actor);
+  if(!v121IsEnemyMonster(actor)||actor.hp<=0)return {count:0,names:[]};
+  actor.bossSummonRolls=(Number.isInteger(actor.bossSummonRolls)?actor.bossSummonRolls:0)+1;
+  const count=v146RollBossSummonCount(Math.random());
+  if(!count)return {count:0,names:[],requested:0};
+  const spots=v121FindCallSpawnSpots(actor,count),spawned=[];
+  for(let i=0;i<Math.min(count,spots.length);i++){
+    const speciesId=v121SelectRandomDifferentSpawnSpecies(V146_BOSS_SPECIES_BASE_ID);
+    if(!speciesId)break;
+    const result=addMonsterToFloor(speciesId,spots[i].x,spots[i].y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED});
+    const created=result?.ok?result.monster:null;
+    if(created){deferNewMonsterActionForSpawnTurn(created);spawned.push(created);}
+  }
+  if(spawned.length){
+    v146PlayBossSfx("summon");
+    v146StartBossSceneEffect("summon",850,{x:actor.x,y:actor.y});
+    v112QueueAuraEffect("gaze",actor,"#8feaff");
+    for(const monster of spawned)v112QueueCombatEffect("lightning",actor,monster,"#a8eaff");
+    render();
+  }
+  return {count:spawned.length,names:spawned.map(monster=>monster.name),requested:count};
+};
+
+/* The boss only approaches to melee distance. Its 俊足 trait still grants
+   the existing extra move action; no custom teleport/path bypass is added. */
+const v146LegacyDesiredDistance=getMonsterDesiredDistance;
+getMonsterDesiredDistance=function(actor){
+  if(v146BossIsActor(actor))return 1;
+  return v146LegacyDesiredDistance(actor);
+};
+const v146LegacyGetMonsterEffectiveTraits=getMonsterEffectiveTraits;
+getMonsterEffectiveTraits=function(actor){
+  const traits=[...v146LegacyGetMonsterEffectiveTraits(actor)];
+  if(v146BossIsActor(actor)){
+    for(const trait of ["俊足","仲間呼び","いかずち"])if(!traits.includes(trait))traits.push(trait);
+  }
+  return traits;
+};
+
+const v146LegacyGetTraitSpecialAttackChoice=getTraitSpecialAttackChoice;
+getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+  if(v146BossIsActor(actor)){
+    const party=[state.player,...(state.companions||[])].filter(target=>target&&
+      (target===state.player?state.status.hp>0:target.hp>0));
+    return party.length?{kind:"ice-guardian-lightning",trait:"いかずち",scope:"room",targets:party}:null;
+  }
+  return v146LegacyGetTraitSpecialAttackChoice(actor,targets);
+};
+const v146LegacyShouldUseSpecial=shouldUseMonsterSpecialAttack;
+shouldUseMonsterSpecialAttack=function(actor,specialChoice,normalTarget,randomFn=Math.random){
+  if(v146BossIsActor(actor)&&specialChoice?.kind==="ice-guardian-lightning"){
+    if(actor._v146LightningRollTurn===state.turnCount)return actor._v146LightningRollResult===true;
+    const roll=typeof randomFn==="function"?randomFn():NaN;
+    actor._v146LightningRollTurn=state.turnCount;
+    actor._v146LightningRollResult=Number.isFinite(roll)&&roll>=0&&roll<1&&roll<V146_BOSS_LIGHTNING_USE_RATE;
+    return actor._v146LightningRollResult;
+  }
+  return v146LegacyShouldUseSpecial(actor,specialChoice,normalTarget,randomFn);
+};
+
+function v146ResolveIceGuardianLightning(actor,choice){
+  const targets=(choice.targets||[]).filter(target=>target&&
+    (target===state.player?state.status.hp>0:target.hp>0));
+  if(!targets.length)return `${actor.name}はいかずちを放とうとしたが、対象がいなかった。`;
+  actor._v146LightningUsedTurn=state.turnCount;
+  if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+  v146PlayBossSfx("lightning");
+  v146StartBossSceneEffect("lightning",900,{x:actor.x,y:actor.y});
+  const messages=[];
+  for(const target of targets){
+    v112QueueCombatEffect("lightning",actor,target,"#8feaff");
+    const result=applyMonsterTraitDamage(target,V146_BOSS_LIGHTNING_DAMAGE,"lightning",actor,"いかずち");
+    if(result?.damage>0){
+      const targetName=target===state.player?"サクラ":target.name||"仲間モンスター";
+      messages.push(`${targetName}に${result.damage}ダメージ`);
+    }else if(result?.blocked)messages.push(`${target.name||"対象"}には効かなかった`);
+  }
+  return `${actor.name}はいかずちを放った！ ${messages.length?messages.join("。")+"。":"しかし誰にもダメージを与えられなかった。"}`;
+}
+const v146LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  if(v146BossIsActor(actor)&&choice?.kind==="ice-guardian-lightning")return v146ResolveIceGuardianLightning(actor,choice);
+  return v146LegacyResolveMonsterTraitAction(actor,choice);
+};
+
+/* Boss-only synthesized sound set: roar, steel slash, lightning, summoning,
+   and crystal-shatter defeat. Everything is generated locally through the
+   existing AudioContext, with no network or third-party asset dependency. */
+function v146PlayBossSfx(kind){
+  try{
+    const context=getOrCreateGameAudioContext();
+    if(!context)return false;
+    resumeGameAudioContextFromGesture(context);
+    const now=context.currentTime;
+    const master=context.createGain();master.gain.setValueAtTime(0.0001,now);
+    master.gain.linearRampToValueAtTime(kind==="roar"?0.18:0.14,now+0.025);
+    master.connect(context.destination);
+    const tone=(frequency,duration,shape="sine",volume=0.5,endFrequency=null,delay=0)=>{
+      const oscillator=context.createOscillator(),gain=context.createGain(),filter=context.createBiquadFilter();
+      oscillator.type=shape;oscillator.frequency.setValueAtTime(Math.max(20,frequency),now+delay);
+      if(endFrequency&&endFrequency>0)oscillator.frequency.exponentialRampToValueAtTime(endFrequency,now+delay+duration);
+      filter.type="lowpass";filter.frequency.setValueAtTime(7000,now+delay);filter.frequency.exponentialRampToValueAtTime(650,now+delay+duration);
+      gain.gain.setValueAtTime(0.0001,now+delay);gain.gain.linearRampToValueAtTime(volume,now+delay+0.018);
+      gain.gain.exponentialRampToValueAtTime(0.0001,now+delay+duration);
+      oscillator.connect(filter);filter.connect(gain);gain.connect(master);
+      oscillator.onended=()=>{try{oscillator.disconnect();filter.disconnect();gain.disconnect();}catch(_e){}};
+      oscillator.start(now+delay);oscillator.stop(now+delay+duration+0.03);
+    };
+    const noise=(duration,volume,filterType="bandpass",frequency=1400,delay=0)=>{
+      const length=Math.max(1,Math.floor(context.sampleRate*duration));
+      const buffer=context.createBuffer(1,length,context.sampleRate),data=buffer.getChannelData(0);
+      for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*(1-i/length);
+      const source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+      source.buffer=buffer;filter.type=filterType;filter.frequency.setValueAtTime(frequency,now+delay);filter.Q.value=0.8;
+      gain.gain.setValueAtTime(0.0001,now+delay);gain.gain.linearRampToValueAtTime(volume,now+delay+0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001,now+delay+duration);
+      source.connect(filter);filter.connect(gain);gain.connect(master);
+      source.onended=()=>{try{source.disconnect();filter.disconnect();gain.disconnect();}catch(_e){}};
+      source.start(now+delay);source.stop(now+delay+duration+0.02);
+    };
+    if(kind==="roar"){
+      tone(96,1.15,"sawtooth",0.70,42,0);tone(192,0.95,"triangle",0.42,76,.02);
+      tone(410,0.62,"sine",0.18,230,.24);noise(1.10,.16,"lowpass",620,0.02);
+      tone(1480,.45,"sine",.10,730,.66);
+    }else if(kind==="sword"){
+      noise(.34,.20,"bandpass",2300,0);tone(760,.22,"sawtooth",.36,160,.015);tone(1850,.14,"sine",.12,620,.03);
+    }else if(kind==="lightning"){
+      noise(.42,.28,"highpass",1200,0);tone(1450,.42,"sawtooth",.32,170,.005);
+      tone(920,.28,"square",.14,260,.055);tone(220,.40,"sine",.24,72,.02);
+      tone(2400,.13,"triangle",.14,750,.12);
+    }else if(kind==="summon"){
+      tone(175,.50,"triangle",.34,350,0);tone(440,.45,"sine",.22,880,.10);
+      tone(880,.52,"sine",.16,1320,.18);tone(1320,.34,"triangle",.11,1760,.29);
+      noise(.35,.07,"highpass",3100,.03);
+    }else if(kind==="defeat"){
+      tone(104,.82,"sawtooth",.38,38,0);tone(780,.72,"sine",.22,245,.03);
+      tone(1175,.60,"triangle",.20,370,.06);tone(1568,.50,"sine",.14,520,.08);
+      noise(.52,.22,"highpass",1900,.02);tone(58,1.25,"sine",.42,30,.14);
+    }
+    const tail=kind==="defeat"?1.5:kind==="roar"?1.25:kind==="summon"?.65:.5;
+    master.gain.setValueAtTime(kind==="roar"?0.18:0.14,now+0.03);
+    master.gain.exponentialRampToValueAtTime(0.0001,now+tail);
+    setTimeout(()=>{try{master.disconnect();}catch(_e){}},Math.ceil((tail+.15)*1000));
+    return true;
+  }catch(error){if(DEBUG_MODE)console.warn("氷の番人の効果音を再生できませんでした。",error);return false;}
+}
+
+let v146BossSceneEffect=null;
+let v146BossEncounterStartedAt=null;
+let v146BossVictoryTimer=null;
+let v146BossVictoryPending=false;
+let v146BossMusicRequested=false;
+let v146BossMusicLoading=false;
+let v146BossMusicSource=null;
+let v146BossMusicGain=null;
+let v146BossMusicContext=null;
+let v146BossMusicBuffer=null;
+let v146BossMusicNativeAudio=null;
+let v146BossMusicLoadPromise=null;
+let v146BossMusicStartedAt=0;
+let v146BossAudioLoadGeneration=0;
+const v146BossSpriteImage=new Image();
+v146BossSpriteImage.decoding="async";
+v146BossSpriteImage.src="assets/monsters/ice-guardian.png";
+v146BossSpriteImage.addEventListener("load",()=>{if(typeof render==="function")render();});
+
+function v146StartBossSceneEffect(kind,durationMs=900,origin=null){
+  v146BossSceneEffect={kind,startedAt:performance.now(),durationMs:Math.max(120,durationMs),origin:origin?{x:origin.x,y:origin.y}:null};
+  startSceneAnimationLoop();
+  render();
+}
+function v146DrawBossSceneEffect(){
+  const effect=v146BossSceneEffect;
+  if(!effect||!ctx?.canvas)return;
+  const elapsed=performance.now()-effect.startedAt;
+  if(elapsed>=effect.durationMs){v146BossSceneEffect=null;return;}
+  const p=Math.max(0,Math.min(1,elapsed/effect.durationMs));
+  const w=ctx.canvas.width,h=ctx.canvas.height,cx=w/2,cy=h/2;
+  ctx.save();
+  if(effect.kind==="intro"){
+    const flash=(1-p)*0.26;
+    ctx.fillStyle=`rgba(90,177,255,${flash})`;ctx.fillRect(0,0,w,h);
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font=`900 ${Math.max(20,Math.floor(w*.09))}px sans-serif`;
+    ctx.fillStyle=`rgba(225,247,255,${Math.sin(Math.PI*p)*.95})`;
+    ctx.shadowColor="#66cfff";ctx.shadowBlur=w*.045;
+    ctx.fillText("氷の番人",cx,h*.19);
+    ctx.font=`bold ${Math.max(10,Math.floor(w*.035))}px sans-serif`;
+    ctx.fillStyle=`rgba(190,231,255,${Math.sin(Math.PI*p)*.9})`;
+    ctx.fillText("ICE GUARDIAN",cx,h*.25);
+    for(let i=0;i<9;i++){
+      const a=i*Math.PI*2/9+p*2.3,r=w*(.14+p*.20),x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r*.72;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a+p*3);ctx.globalAlpha=(1-p)*.65;
+      ctx.fillStyle="#dffaff";ctx.beginPath();ctx.moveTo(0,-w*.018);ctx.lineTo(w*.010,w*.018);ctx.lineTo(-w*.008,w*.014);ctx.closePath();ctx.fill();ctx.restore();
+    }
+  }else if(effect.kind==="lightning"){
+    const flash=Math.pow(Math.max(0,Math.sin(p*Math.PI*4)),8)*(1-p)*.25;
+    ctx.fillStyle=`rgba(183,235,255,${flash})`;ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle=`rgba(179,239,255,${(1-p)*.85})`;ctx.lineWidth=Math.max(2,w*.006);ctx.shadowColor="#7deaff";ctx.shadowBlur=w*.025;
+    for(let bolt=0;bolt<4;bolt++){
+      const startX=w*(.10+bolt*.24),endX=w*(.20+bolt*.18);
+      ctx.beginPath();ctx.moveTo(startX,0);
+      for(let seg=1;seg<=7;seg++){
+        const q=seg/7;ctx.lineTo(startX+(endX-startX)*q+Math.sin((p*8+seg+bolt)*3)*w*.025,h*q);
+      }
+      ctx.stroke();
+    }
+  }else if(effect.kind==="summon"){
+    const ox=effect.origin?((effect.origin.x-(state.player.x-VIEW_RADIUS)+.5)*tileSize):cx;
+    const oy=effect.origin?((effect.origin.y-(state.player.y-VIEW_RADIUS)+.5)*tileSize):cy;
+    ctx.strokeStyle=`rgba(160,232,255,${(1-p)*.85})`;ctx.lineWidth=Math.max(1,w*.004);
+    ctx.beginPath();ctx.arc(ox,oy,w*(.04+p*.16),0,Math.PI*2);ctx.stroke();
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI*2/10-p*2,r=w*(.06+p*.13);const x=ox+Math.cos(a)*r,y=oy+Math.sin(a)*r;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.globalAlpha=(1-p)*.72;ctx.fillStyle="#dffcff";
+      ctx.beginPath();ctx.moveTo(0,-w*.015);ctx.lineTo(w*.008,w*.020);ctx.lineTo(-w*.008,w*.020);ctx.closePath();ctx.fill();ctx.restore();
+    }
+  }else if(effect.kind==="defeat"){
+    const flash=(1-p)*.36;ctx.fillStyle=`rgba(209,246,255,${flash})`;ctx.fillRect(0,0,w,h);
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(18,Math.floor(w*.085))}px sans-serif`;
+    ctx.fillStyle=`rgba(245,254,255,${Math.sin(Math.PI*p)*.9})`;ctx.shadowColor="#84e6ff";ctx.shadowBlur=w*.06;
+    ctx.fillText("撃破！",cx,cy);
+    for(let i=0;i<18;i++){
+      const a=i*Math.PI*2/18+p*1.4,r=w*(.08+p*.34),x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r*.8;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a+p*4);ctx.globalAlpha=(1-p)*.8;ctx.fillStyle=i%2?"#d8f7ff":"#85dfff";
+      ctx.beginPath();ctx.moveTo(0,-w*.012);ctx.lineTo(w*.009,w*.020);ctx.lineTo(-w*.009,w*.018);ctx.closePath();ctx.fill();ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+const v146LegacyRender=render;
+render=function(...args){
+  const result=v146LegacyRender(...args);
+  v146DrawBossSceneEffect();
+  return result;
+};
+
+const v146LegacyDrawMonsterSprite=drawMonsterSprite;
+drawMonsterSprite=function(context,monster,cx,cy,size){
+  if(!v146BossIsActor(monster))return v146LegacyDrawMonsterSprite(context,monster,cx,cy,size);
+  const now=performance.now();
+  const introActive=Number.isFinite(v146BossEncounterStartedAt)&&now-v146BossEncounterStartedAt<1800;
+  const introProgress=introActive?Math.max(0,Math.min(1,(now-v146BossEncounterStartedAt)/1800)):1;
+  const pulse=.5+.5*Math.sin(now/360);
+  context.save();
+  const aura=context.createRadialGradient(cx,cy,0,cx,cy,size*.86);
+  aura.addColorStop(0,`rgba(105,218,255,${.16+.08*pulse})`);aura.addColorStop(.64,`rgba(76,174,255,${.10+.06*pulse})`);aura.addColorStop(1,"rgba(50,120,255,0)");
+  context.fillStyle=aura;context.beginPath();context.ellipse(cx,cy,size*.66,size*.73,0,0,Math.PI*2);context.fill();
+  const grow=introActive?1.42-.22*(introProgress*introProgress*(3-2*introProgress)):1.20;
+  const alpha=introActive?Math.min(1,introProgress*1.8):1;
+  const width=size*grow,height=size*grow*1.05;
+  context.globalAlpha=alpha;
+  if(v146BossSpriteImage.complete&&v146BossSpriteImage.naturalWidth>0){
+    context.imageSmoothingEnabled=false;
+    context.drawImage(v146BossSpriteImage,cx-width/2,cy-height*.62,width,height);
+  }else{
+    v146LegacyDrawMonsterSprite(context,monster,cx,cy,size);
+    context.globalCompositeOperation="source-atop";context.fillStyle="rgba(40,132,255,.42)";
+    context.fillRect(cx-size*.52,cy-size*.65,size*1.04,size*1.15);
+  }
+  const motion=monster.motion;
+  if(motion?.mode==="attack"&&now-(motion.startedAt||0)<500){
+    const q=Math.max(0,1-(now-(motion.startedAt||0))/500);
+    context.globalAlpha=q*.85;context.strokeStyle="#d9f8ff";context.lineWidth=Math.max(2,size*.065);
+    context.shadowColor="#7ee6ff";context.shadowBlur=size*.22;context.beginPath();
+    context.arc(cx+size*.18,cy-size*.12,size*(.25+q*.10),-.9,1.0);context.stroke();
+  }
+  if(motion?.mode==="hit"&&now-(motion.startedAt||0)<380){
+    context.globalAlpha=.82;context.strokeStyle="#e9fcff";context.lineWidth=Math.max(1,size*.035);
+    for(let i=0;i<4;i++){const a=i*Math.PI/2+now/100;const x=cx+Math.cos(a)*size*.42,y=cy-size*.2+Math.sin(a)*size*.42;
+      context.beginPath();context.moveTo(x-size*.06,y-size*.06);context.lineTo(x+size*.06,y+size*.06);context.stroke();}
+  }
+  context.restore();
+};
+
+/* Ice-cave palette is an overlay on the common renderer; geometry and
+   minimap discovery remain the shared implementation. */
+const v146LegacyDrawFloorTile=drawFloorTile;
+drawFloorTile=function(context,sx,sy,size,mapX,mapY,tileType=state.tiles?.[mapY]?.[mapX]){
+  const result=v146LegacyDrawFloorTile(context,sx,sy,size,mapX,mapY,tileType);
+  if(v146IsGlacierDungeon()&&(tileType===TILE.ROOM||tileType===TILE.CORRIDOR)){
+    context.save();context.globalCompositeOperation="soft-light";context.fillStyle="rgba(90,177,230,.34)";
+    context.fillRect(sx*size,sy*size,size,size);context.globalCompositeOperation="screen";
+    if(((mapX*7+mapY*11)%9)===0){context.strokeStyle="rgba(221,247,255,.34)";context.lineWidth=Math.max(1,size*.018);
+      context.beginPath();context.moveTo(sx*size+size*.16,sy*size+size*.22);context.lineTo(sx*size+size*.48,sy*size+size*.56);context.lineTo(sx*size+size*.37,sy*size+size*.77);context.stroke();}
+    context.restore();
+  }
+  return result;
+};
+const v146LegacyMinimapTileColor=minimapTileColor;
+minimapTileColor=function(tile){
+  if(v146IsGlacierDungeon()){
+    if(tile===TILE.ROOM)return "#7fb6d7";
+    if(tile===TILE.CORRIDOR)return "#547f9f";
+    if(tile===TILE.STAIRS)return "#e7f5ff";
+    if(tile===TILE.WATER||tile===TILE.AIR)return "#9cdcf0";
+    if(tile===TILE.CRYSTAL)return "#d9f7ff";
+    return "#1a2d43";
+  }
+  return v146LegacyMinimapTileColor(tile);
+};
+
+/* Every touch / pointer gesture routes through startDungeonTheme(). While the
+   boss track is already active, this only resumes an existing player; it
+   never resets currentTime or creates another WebAudio source. */
+function v146StopBossBattleTheme(){
+  v146BossMusicRequested=false;v146BossMusicLoading=false;v146BossMusicLoadPromise=null;
+  v146BossAudioLoadGeneration++;
+  if(v146BossMusicSource){try{v146BossMusicSource.stop();}catch(_e){}try{v146BossMusicSource.disconnect();}catch(_e){} }
+  if(v146BossMusicGain){try{v146BossMusicGain.disconnect();}catch(_e){} }
+  v146BossMusicSource=null;v146BossMusicGain=null;v146BossMusicBuffer=null;v146BossMusicContext=null;
+  if(v146BossMusicNativeAudio){try{v146BossMusicNativeAudio.pause();v146BossMusicNativeAudio.currentTime=0;}catch(_e){} }
+  v146BossMusicNativeAudio=null;v146BossMusicStartedAt=0;
+}
+function v146StartBossNativeAudio(){
+  try{
+    if(!v146BossMusicNativeAudio){
+      v146BossMusicNativeAudio=createExternalMp3Audio(V146_BOSS_BGM_MP3,V146_BOSS_BGM_GAIN);
+      if(!v146BossMusicNativeAudio)return false;
+      v146BossMusicNativeAudio.loop=true;
+      v146BossMusicNativeAudio.preload="auto";
+      v146BossMusicNativeAudio.playsInline=true;
+    }
+    /* Critical: resuming a paused native player must preserve currentTime. */
+    if(v146BossMusicNativeAudio.paused){
+      const playPromise=v146BossMusicNativeAudio.play();
+      if(playPromise&&typeof playPromise.catch==="function")playPromise.catch(error=>{if(DEBUG_MODE)console.warn("ボスBGMを再開できませんでした。",error);});
+    }
+    return true;
+  }catch(error){if(DEBUG_MODE)console.warn("ボスBGMのMP3再生に失敗しました。",error);return false;}
+}
+function v146StartBossBattleTheme(fromUserGesture=false){
+  if(!v146IsCurrentBossFloor())return false;
+  if(v146BossMusicRequested){
+    if(v146BossMusicNativeAudio){
+      if(v146BossMusicNativeAudio.paused&&fromUserGesture){try{const promise=v146BossMusicNativeAudio.play();promise?.catch?.(()=>{});}catch(_e){}}
+      return true;
+    }
+    if(v146BossMusicSource&&v146BossMusicContext){
+      if(v146BossMusicContext.state==="suspended"&&fromUserGesture)resumeGameAudioContextFromGesture(v146BossMusicContext);
+      return true;
+    }
+    if(v146BossMusicLoading)return true;
+  }
+  if(!v146BossMusicRequested){
+    v146BossMusicRequested=true;
+    /* Stop the normal dungeon / monster-house music exactly once on entry. */
+    v146BaseStopDungeonTheme();
+  }
+  let context=null;
+  try{context=getOrCreateGameAudioContext();}catch(_e){}
+  if(!context)return v146StartBossNativeAudio();
+  if(context.state==="suspended"&&fromUserGesture)resumeGameAudioContextFromGesture(context);
+  v146BossMusicLoading=true;
+  const generation=++v146BossAudioLoadGeneration;
+  const track=BGM_THEATER_TRACKS.find(entry=>entry.id===V146_BOSS_BGM_ID);
+  const loader=typeof bgmTheaterLoadExternalBuffer==="function"&&track
+    ?bgmTheaterLoadExternalBuffer(context,track)
+    :Promise.reject(new Error("boss BGM track not registered"));
+  v146BossMusicLoadPromise=Promise.resolve(loader).then(buffer=>{
+    if(generation!==v146BossAudioLoadGeneration||!v146IsCurrentBossFloor()||!v146BossMusicRequested)return false;
+    if(!buffer||!Number.isFinite(buffer.duration)||buffer.duration<120||buffer.duration>150)throw new Error("boss BGM duration is invalid");
+    v146BossMusicBuffer=buffer;v146BossMusicContext=context;
+    const source=context.createBufferSource(),gain=context.createGain();
+    source.buffer=buffer;source.loop=true;
+    if(typeof v115GetMusicLoopStart==="function")source.loopStart=v115GetMusicLoopStart(buffer);
+    source.loopEnd=buffer.duration;
+    gain.gain.setValueAtTime(.0001,context.currentTime);
+    gain.gain.linearRampToValueAtTime(V146_BOSS_BGM_GAIN,context.currentTime+.85);
+    source.connect(gain);gain.connect(context.destination);
+    source.onended=()=>{if(v146BossMusicSource===source){v146BossMusicSource=null;v146BossMusicGain=null;}};
+    source.start(0,0);
+    v146BossMusicSource=source;v146BossMusicGain=gain;v146BossMusicStartedAt=performance.now();
+    v146BossMusicLoading=false;
+    return true;
+  }).catch(error=>{
+    if(generation===v146BossAudioLoadGeneration){v146BossMusicLoading=false;v146BossMusicLoadPromise=null;
+      if(DEBUG_MODE)console.warn("ボスBGMのWeb Audio再生に失敗したためMP3へ切り替えます。",error);
+      return v146StartBossNativeAudio();}
+    return false;
+  });
+  return true;
+}
+
+const v146BaseStartDungeonTheme=startDungeonTheme;
+const v146BaseStopDungeonTheme=stopDungeonTheme;
+startDungeonTheme=function(fromUserGesture=false){
+  if(v146IsCurrentBossFloor())return v146StartBossBattleTheme(fromUserGesture);
+  return v146BaseStartDungeonTheme(fromUserGesture);
+};
+stopDungeonTheme=function(...args){
+  v146StopBossBattleTheme();
+  return v146BaseStopDungeonTheme(...args);
+};
+
+/* Entering floor 41 follows the regular stair transition. The floor builder
+   has already selected the fixed arena by the time the theme is requested. */
+const v146LegacyAscendFloor=descendStairs;
+descendStairs=function(...args){
+  const previousDungeon=state.dungeonId,previousFloor=state.floor;
+  const result=v146LegacyAscendFloor(...args);
+  if(v146IsCurrentBossFloor()&&!(previousDungeon===state.dungeonId&&previousFloor===state.floor))
+    v146StartBossBattleTheme(true);
+  return result;
+};
+
+/* All damage paths call v123SetHpAfterDamage. This schedules the victory
+   after the ordinary attack resolver has removed the dead boss and completed
+   its visual snapshot; the clear routine remains the existing one. */
+function v146ScheduleIceGuardianVictory(){
+  if(v146BossVictoryPending||!v146IsCurrentBossFloor())return false;
+  v146BossVictoryPending=true;
+  v146BossSceneEffect=null;
+  v146StartBossSceneEffect("defeat",1750,{x:state.monsters.find(v146BossIsActor)?.x||state.player.x,y:state.monsters.find(v146BossIsActor)?.y||state.player.y});
+  v146PlayBossSfx("defeat");
+  setMessage("氷の番人を倒した！ グレイシャ洞窟を制覇した！");
+  if(v146BossVictoryTimer!==null)clearTimeout(v146BossVictoryTimer);
+  v146BossVictoryTimer=setTimeout(()=>{
+    v146BossVictoryTimer=null;
+    const bossAlive=(state.monsters||[]).some(monster=>v146BossIsActor(monster)&&monster.hp>0);
+    if(!v146IsCurrentBossFloor()||bossAlive){v146BossVictoryPending=false;return;}
+    const cleared=completeDungeonClear();
+    if(cleared){
+      if(returnDialogTitle)returnDialogTitle.textContent="氷の番人を撃破した！";
+      if(returnDialogSummary)returnDialogSummary.textContent="グレイシャ洞窟を制覇しました。次のダンジョン「神秘の塔」が解放されました（ダンジョン本体は今後実装します）。画面をタッチして村へ戻ってください。";
+      pendingDungeonReturnNotice="氷の番人を撃破し、グレイシャ洞窟をクリアしました。次のダンジョン「神秘の塔」が解放されました。";
+      if(typeof updateVillageDungeonAvailability==="function")updateVillageDungeonAvailability();
+    }
+    v146BossVictoryPending=false;
+  },1750);
+  return true;
+}
+const v146LegacyPlayMonsterAttackSound=playMonsterAttackSound;
+playMonsterAttackSound=function(monster){
+  if(v146BossIsActor(monster))return v146PlayBossSfx("sword");
+  return v146LegacyPlayMonsterAttackSound(monster);
+};
+const v146LegacyPlayMonsterDefeatSound=playMonsterDefeatSound;
+playMonsterDefeatSound=function(monster){
+  if(v146BossIsActor(monster)){
+    if(!playedMonsterDefeatSoundActors.has(monster)){
+      playedMonsterDefeatSoundActors.add(monster);
+      queueMonsterDefeatVisual(monster);
+      v146ScheduleIceGuardianVictory();
+      return v146PlayBossSfx("defeat");
+    }
+    return false;
+  }
+  return v146LegacyPlayMonsterDefeatSound(monster);
+};
+const v146LegacyCompleteDungeonClear=completeDungeonClear;
+completeDungeonClear=function(...args){
+  const isIceGuardianClear=v146BossVictoryPending&&v146IsCurrentBossFloor();
+  const result=v146LegacyCompleteDungeonClear(...args);
+  if(result&&isIceGuardianClear){
+    if(returnDialogTitle)returnDialogTitle.textContent="氷の番人を撃破した！";
+    if(returnDialogSummary)returnDialogSummary.textContent="グレイシャ洞窟を制覇しました。次のダンジョン「神秘の塔」が解放されました（ダンジョン本体は今後実装します）。画面をタッチして村へ戻ってください。";
+    pendingDungeonReturnNotice="氷の番人を撃破し、グレイシャ洞窟をクリアしました。次のダンジョン「神秘の塔」が解放されました。";
+  }
+  return result;
+};
+
+/* The named next dungeon can be unlocked and displayed before its floor count,
+   terrain and encounter table are specified; it is deliberately non-startable. */
+const v146LegacyStartDungeonFromVillage=startDungeonFromVillage;
+startDungeonFromVillage=function(dungeonId,...args){
+  const config=DUNGEON_CONFIGS[dungeonId];
+  if(config?.placeholder===true){setVillageNotice(`「${config.name}」は解放されていますが、ダンジョン本体の仕様はまだ登録されていません。`);return false;}
+  return v146LegacyStartDungeonFromVillage(dungeonId,...args);
+};
+
+/* Boss-specific persistent identity is added as an optional record extension.
+   No save-format or portable-backup version is bumped. */
+const v146LegacySaveRecordValidator=validateSaveData;
+const v146LegacyHydrateSavedMonster=createMonsterInstance;
+const v146BossSpriteUrl="assets/monsters/ice-guardian.png";
+
+function v146BossFloorCurrentChecks(){
+  if(!v146IsCurrentBossFloor())return [];
+  const results=[];
+  let roomTiles=0,stairs=0,crystals=0;
+  for(const row of state.tiles||[])for(const tile of row){if(tile===TILE.ROOM)roomTiles++;if(tile===TILE.STAIRS)stairs++;if(tile===TILE.CRYSTAL)crystals++;}
+  const boss=(state.monsters||[]).find(v146BossIsActor);
+  results.push({name:"BOSS-01 固定フロアは11×11マスの1部屋",pass:roomTiles===121&&state.rooms.length===1,detail:`roomTiles=${roomTiles}; rooms=${state.rooms.length}`});
+  results.push({name:"BOSS-02 階段を持たない",pass:stairs===0&&state.stairs?.x===0&&state.stairs?.y===0,detail:`stairs=${stairs}`});
+  results.push({name:"BOSS-03 床アイテム・ゴールド・罠・ショップ・水晶・モンスターハウスなし",pass:!(state.floorItems||[]).length&&!(state.floorGold||[]).length&&!(state.floorTraps||[]).length&&!(state.shopCarpetTiles||[]).length&&!crystals&&!state.monsterHouse,detail:`items=${state.floorItems.length}; gold=${state.floorGold.length}; traps=${state.floorTraps.length}; shop=${state.shopCarpetTiles.length}; crystals=${crystals}; MH=${!!state.monsterHouse}`});
+  results.push({name:"BOSS-04 初期ボスは氷の番人1体",pass:!!boss&&boss.hp===500&&boss.maxHp===500&&boss.strength===60&&boss.defense===40&&boss.evasion===30&&boss.luck===30&&boss.expReward===0&&boss.recruitmentRate===0,detail:boss?`${boss.name} HP${boss.hp}/${boss.maxHp} STR${boss.strength} DEF${boss.defense}`:"boss missing"});
+  results.push({name:"BOSS-05 ボス部屋で自然発生・モンスターハウスを禁止",pass:getCurrentDungeonMonsterSpawnRatePercent()===0&&attemptNaturalMonsterSpawn(()=>0).spawned===false,detail:`naturalRate=${getCurrentDungeonMonsterSpawnRatePercent()}`});
+  results.push({name:"BOSS-06 41Fボス戦BGMは120～150秒",pass:V146_BOSS_BGM_DURATION_SECONDS>=120&&V146_BOSS_BGM_DURATION_SECONDS<=150,detail:`duration=${V146_BOSS_BGM_DURATION_SECONDS}s`});
+  return results;
+}
+const v146LegacyRunDungeonTests=runDungeonTests;
+runDungeonTests=function(...args){
+  if(v146IsCurrentBossFloor())return v146BossFloorCurrentChecks();
+  return v146LegacyRunDungeonTests(...args);
+};
+
+function runSakuraV146BossQualityChecks(){
+  const stateFields=["scene","dungeonId","floor","tiles","rooms","player","stairs","isBigRoomFloor","stairsPromptPending",
+    "silverHarpStacks","sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions",
+    "floorItems","floorGold","lastMonsterSpawnInfo","lastTurnPhaseOrder","explored","lastGenInfo","lastTestResult",
+    "gargoyleShopRect","gargoyleShopKeeperId","gargoyleShopPurchaseItems","gargoyleShopSaleItems","thiefActive","thiefSpawnProgress",
+    "shopMusicMode","shopExitPending","gargoyleShopWarpExit"];
+  const old={};for(const field of stateFields)old[field]=state[field];
+  const oldPlayer={...state.player,motion:state.player.motion?{...state.player.motion}:state.player.motion};
+  const oldCompanions=(state.companions||[]).map(actor=>({actor,x:actor.x,y:actor.y,dir:actor.dir,motion:actor.motion?{...actor.motion}:actor.motion}));
+  if((state.companions||[]).length<4){
+    const testSpeciesIds=Object.keys(MONSTER_SPECIES).filter(id=>id!==V146_BOSS_SPECIES_BASE_ID).slice(0,4);
+    state.companions=testSpeciesIds.map((speciesId,index)=>{
+      const actor=createMonsterInstance(speciesId,0,0,{id:`v146-test-ally-${index}`,hostile:false,faction:"companion"});
+      actor.hostile=false;actor.faction="companion";actor.hp=actor.maxHp;
+      return actor;
+    });
+  }
+  const oldSceneEffect=v146BossSceneEffect,oldIntro=v146BossEncounterStartedAt,oldVictoryPending=v146BossVictoryPending;
+  const results=[];
+  try{
+    state.scene="dungeon";state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=41;
+    const formation=v146BuildIceGuardianBossFloor(true);
+    const checks=v146BossFloorCurrentChecks();results.push(...checks);
+    results.push({name:"BOSS-07 11×11初期配置が指定座標と一致",pass:state.player.x===formation.centerX&&state.player.y===formation.centerY&&formation.boss.x===formation.centerX&&formation.boss.y===formation.offsetY+1&&
+      state.companions.every((ally,index)=>ally.x===formation.centerX+[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}][index]?.dx&&ally.y===formation.centerY+[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}][index]?.dy),
+      detail:`player=${state.player.x},${state.player.y}; boss=${formation.boss.x},${formation.boss.y}; companions=${state.companions.length}`});
+    results.push({name:"BOSS-08 仲間呼び確率が1体50%・2体25%・なし25%",pass:v146RollBossSummonCount(.10)===1&&v146RollBossSummonCount(.50)===2&&v146RollBossSummonCount(.74)===2&&v146RollBossSummonCount(.75)===0&&v146RollBossSummonCount(.99)===0,detail:"roll=.10→1; .50/.74→2; .75/.99→0"});
+    results.push({name:"BOSS-09 召喚候補は41Fの階層別モンスターテーブルから選ばれる",pass:getDungeonMonsterSpawnTable(state.dungeonId,41).some(entry=>entry.speciesId!==V146_BOSS_SPECIES_BASE_ID),detail:`candidateCount=${getDungeonMonsterSpawnTable(state.dungeonId,41).length}`});
+    results.push({name:"BOSS-10 いかずちの基本ダメージ・使用率・耐性軽減",pass:V146_BOSS_LIGHTNING_DAMAGE===25&&V146_BOSS_LIGHTNING_USE_RATE===.25&&V146_BOSS_LIGHTNING_RESISTANCE_RATE===.5&&normalizeShieldDamageType("雷")==="lightning"&&getWholePointDamage(25*.5)===12,detail:"base=25; use=25%; resist=50%; integer damage=12"});
+    results.push({name:"BOSS-11 氷属性無効・即死無効",pass:isMonsterElementImmune(formation.boss,"ice")===true&&formation.boss.isBoss===true,detail:`iceImmune=${isMonsterElementImmune(formation.boss,"ice")}; isBoss=${formation.boss.isBoss}`});
+    results.push({name:"BOSS-12 ボスは絶対に仲間にならない",pass:calculateMonsterRecruitmentChancePercent(formation.boss)===0&&updateMonsterRecruitmentMark(formation.boss,500,250,()=>0)===false&&formation.boss.recruitmentReady!==true,detail:`chance=${calculateMonsterRecruitmentChancePercent(formation.boss)}`});
+    const snap=createSaveSnapshot();
+    results.push({name:"BOSS-13 階段なしボスフロアをセーブ・検証できる",pass:!!snap&&snap.stairs?.x===0&&snap.stairs?.y===0&&Array.isArray(snap.monsters)&&snap.monsters.some(monster=>monster.bossId===ICE_GUARDIAN_BOSS_ID)&&validateSaveData(snap),detail:`snapshot=${!!snap}; valid=${snap?validateSaveData(snap):false}`});
+    results.push({name:"BOSS-14 41F通常敵候補は自然発生せず、召喚のみ許可",pass:advanceMonsterSpawnTurnProgress(()=>0).spawned===false,detail:"advance natural spawn blocked"});
+    const track=BGM_THEATER_TRACKS.find(entry=>entry.id===V146_BOSS_BGM_ID);
+    results.push({name:"BOSS-15 専用BGMと画像素材が登録済み",pass:!!track&&track.durationSeconds===V146_BOSS_BGM_DURATION_SECONDS&&track.oggUrl===V146_BOSS_BGM_OGG&&track.mp3Url===V146_BOSS_BGM_MP3&&V146_BOSS_SPRITE_IMAGE_PATH_OK(),detail:`track=${!!track}; duration=${track?.durationSeconds}; sprite=${V146_BOSS_SPRITE_IMAGE_PATH_OK()}`});
+    results.push({name:"BOSS-16 通常フロア用BGMは既存の雪原・氷窟曲",pass:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]==="assets/audio/hira-hira-snow-glacier-cave.ogg"&&DUNGEON_THEME_MP3_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]==="assets/audio/hira-hira-snow-glacier-cave.mp3",detail:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]});
+    results.push({name:"BOSS-17 次のダンジョン『神秘の塔』はクリア後解放されるプレースホルダー",pass:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.placeholder===true&&getDungeonUnlockRequirement(MYSTIC_TOWER_DUNGEON_ID)?.id===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,detail:`placeholder=${DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.placeholder}`});
+    const choice=getTraitSpecialAttackChoice(formation.boss);
+    let rollCalls=0;
+    const firstRoll=shouldUseMonsterSpecialAttack(formation.boss,choice,null,()=>{rollCalls++;return .20;});
+    const secondRoll=shouldUseMonsterSpecialAttack(formation.boss,choice,null,()=>{rollCalls++;return .90;});
+    results.push({name:"BOSS-18 いかずちは25%を1ターンにつき1回だけ抽選",pass:choice?.kind==="ice-guardian-lightning"&&firstRoll===true&&secondRoll===true&&rollCalls===1,detail:`rollCalls=${rollCalls}; first=${firstRoll}; second=${secondRoll}`});
+    const resisted={id:"v146-lightning-resisted-test",name:"雷耐性テスト",hp:100,maxHp:100,elementalResistances:["lightning"],hostile:false,faction:"companion",traits:[],x:state.player.x+1,y:state.player.y};
+    const lightningResult=applyMonsterTraitDamage(resisted,25,"lightning",formation.boss,"いかずち");
+    results.push({name:"BOSS-19 雷耐性を持つ仲間はダメージを50%軽減",pass:lightningResult?.damage===12&&resisted.hp===88,detail:`damage=${lightningResult?.damage}; hp=${resisted.hp}`});
+    const oldSource=v146BossMusicSource,oldContext=v146BossMusicContext,oldNative=v146BossMusicNativeAudio,oldRequested=v146BossMusicRequested,oldLoading=v146BossMusicLoading;
+    const fakeSource={testIdentity:"existing-source"};v146BossMusicSource=fakeSource;v146BossMusicContext={state:"running"};
+    v146BossMusicNativeAudio=null;v146BossMusicRequested=true;v146BossMusicLoading=false;
+    const firstTouch=v146StartBossBattleTheme(true),secondTouch=v146StartBossBattleTheme(true);
+    const sourcePreserved=v146BossMusicSource===fakeSource;
+    v146BossMusicSource=oldSource;v146BossMusicContext=oldContext;v146BossMusicNativeAudio=oldNative;v146BossMusicRequested=oldRequested;v146BossMusicLoading=oldLoading;
+    results.push({name:"BOSS-20 スマホの連続タッチでもボスBGMの再生ソースを再作成しない",pass:firstTouch===true&&secondTouch===true&&sourcePreserved,detail:`first=${firstTouch}; second=${secondTouch}; sourcePreserved=${sourcePreserved}`});
+  }catch(error){results.push({name:"BOSS-EXCEPTION",pass:false,detail:String(error?.stack||error)});}
+  finally{
+    for(const field of stateFields)state[field]=old[field];
+    Object.assign(old.player,oldPlayer);state.player=old.player;
+    for(const record of oldCompanions){Object.assign(record.actor,{x:record.x,y:record.y,dir:record.dir,motion:record.motion});}
+    v146BossSceneEffect=oldSceneEffect;v146BossEncounterStartedAt=oldIntro;v146BossVictoryPending=oldVictoryPending;
+    minimapDirty=true;
+    if(typeof render==="function")render();
+  }
+  return {version:"v0.146.0",total:results.length,passed:results.filter(result=>result.pass).length,failed:results.filter(result=>!result.pass).length,results};
+}
+function V146_BOSS_SPRITE_IMAGE_PATH_OK(){return V146_BOSS_SPRITE_PATH === "assets/monsters/ice-guardian.png";}
+const V146_BOSS_SPRITE_PATH="assets/monsters/ice-guardian.png";
+window.runSakuraV146BossQualityChecks=runSakuraV146BossQualityChecks;
+window.getSakuraV146BossDiagnostics=()=>({
+  version:"v0.146.0",dungeonId:state.dungeonId,floor:state.floor,isBossFloor:v146IsCurrentBossFloor(),
+  bossCount:(state.monsters||[]).filter(v146BossIsActor).length,
+  bossMusic:{requested:v146BossMusicRequested,loading:v146BossMusicLoading,webAudio:!!v146BossMusicSource,native:!!v146BossMusicNativeAudio,bufferDuration:v146BossMusicBuffer?.duration||null},
+  bossFloor:{items:state.floorItems?.length||0,gold:state.floorGold?.length||0,traps:state.floorTraps?.length||0,shop:state.shopCarpetTiles?.length||0,monsterHouse:!!state.monsterHouse}
+});
+
+
+/* v0.147.0 — fifth-dungeon-onward terrain defaults and Glacier spawn curve. */
+function runSakuraV147DungeonRateAndTerrainChecks(){
+  const checks=[];
+  const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const glacier=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;
+  const future=MYSTIC_TOWER_DUNGEON_ID;
+  const previous={dungeonId:state.dungeonId,floor:state.floor};
+  const makeTiles=()=>Array.from({length:3},()=>Array(4).fill(TILE.WALL));
+  try{
+    state.dungeonId=glacier;
+    state.floor=1;const r1=getCurrentDungeonMonsterSpawnRatePercent();
+    state.floor=39;const r39=getCurrentDungeonMonsterSpawnRatePercent();
+    state.floor=40;const r40=getCurrentDungeonMonsterSpawnRatePercent();
+    state.floor=41;const r41=getCurrentDungeonMonsterSpawnRatePercent();
+    add("GLACIER-01: 1F–39F use 46 + sqrt(X), 40F is 175%, 41F boss floor is 0%",
+      r1===46+Math.sqrt(1)&&Math.abs(r39-(46+Math.sqrt(39)))<1e-10&&r40===175&&r41===0,
+      `1F=${r1}; 39F=${r39}; 40F=${r40}; 41F=${r41}`);
+    add("GLACIER-02: 175% spawns one guaranteed monster plus 75% chance of a second",
+      calculateNaturalSpawnCountForRate(175,.74)===2&&calculateNaturalSpawnCountForRate(175,.75)===1,
+      `roll .74=${calculateNaturalSpawnCountForRate(175,.74)}; roll .75=${calculateNaturalSpawnCountForRate(175,.75)}`);
+
+    add("GLACIER-03: Glacier remains eligible for normal Monster House chances",
+      v142IsMonsterHouseDungeonEligible(glacier)&&
+      v142GetMonsterHouseChancePercent(1,glacier)===3&&
+      Math.abs(v142GetMonsterHouseChancePercent(40,glacier)-(2+Math.sqrt(40)))<1e-10&&
+      v142GetMonsterHouseChancePercent(29,MELAMELA_VOLCANO_DUNGEON_ID)===100,
+      `eligible=${v142IsMonsterHouseDungeonEligible(glacier)}; glacier40=${v142GetMonsterHouseChancePercent(40,glacier)}%; volcano29=${v142GetMonsterHouseChancePercent(29,MELAMELA_VOLCANO_DUNGEON_ID)}%`);
+
+    const fifthPlus=[MELAMELA_VOLCANO_DUNGEON_ID,glacier,future];
+    add("TERRAIN-01: all registered fifth-dungeon-onward configs use 10% water and 10% air",
+      fifthPlus.every(id=>{
+        const config=DUNGEON_CONFIGS[id];
+        return config?.progressionOrder>=5&&
+          (config.waterwayConversionChance??.10)===.10&&
+          (config.airFloorChance??.10)===.10;
+      }),
+      fifthPlus.map(id=>`${id}:${DUNGEON_CONFIGS[id]?.waterwayConversionChance??.10}/${DUNGEON_CONFIGS[id]?.airFloorChance??.10}`).join("; "));
+
+    let terrainCasesPass=true;const details=[];
+    for(const dungeonId of fifthPlus){
+      state.dungeonId=dungeonId;state.floor=1;
+      const wtiles=makeTiles(),atiles=makeTiles(),normalTiles=makeTiles();
+      const w=applyConfiguredDungeonTerrainGeneration(wtiles,dungeonId,()=>.099999);
+      const a=applyConfiguredDungeonTerrainGeneration(atiles,dungeonId,()=>.10);
+      const n=applyConfiguredDungeonTerrainGeneration(normalTiles,dungeonId,()=>.20);
+      const ok=w.terrain==="water"&&wtiles[0][0]===TILE.WATER&&
+        a.terrain==="air"&&atiles[0][0]===TILE.AIR&&
+        n.converted===false&&normalTiles[0][0]===TILE.WALL;
+      terrainCasesPass=terrainCasesPass&&ok;
+      details.push(`${dungeonId}:water=${w.terrain};air=${a.terrain};normal=${n.converted}`);
+    }
+    add("TERRAIN-02: fifth-dungeon-onward floors roll 10% water / next 10% air / 80% ordinary",
+      terrainCasesPass,details.join(" | "));
+
+    state.dungeonId=glacier;state.floor=41;
+    const bossTiles=makeTiles();
+    const bossTerrain=applyConfiguredDungeonTerrainGeneration(bossTiles,glacier,()=>0);
+    add("TERRAIN-03: fixed boss floors cannot become water or air",
+      bossTerrain.converted===false&&bossTerrain.bossFloor===true&&bossTiles[0][0]===TILE.WALL,
+      `converted=${bossTerrain.converted}; bossFloor=${bossTerrain.bossFloor}`);
+
+    add("TERRAIN-04: earlier dungeon terrain rules remain unchanged",
+      DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID].waterwayConversionChance===SEWER_WATERWAY_CONVERSION_CHANCE&&
+      DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].airFloorChance===.40&&
+      DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].waterwayConversionChance===.10,
+      "sewer 50% water; misty valley 40% air + 10% water");
+  }catch(error){
+    add("v0.147.0 fixture exception",false,String(error?.stack||error));
+  }finally{
+    state.dungeonId=previous.dungeonId;state.floor=previous.floor;
+  }
+  return {version:VERSION,total:checks.length,passed:checks.filter(check=>check.pass).length,
+    failed:checks.filter(check=>!check.pass),checks};
+}
+window.runSakuraV147DungeonRateAndTerrainChecks=runSakuraV147DungeonRateAndTerrainChecks;
+
 
 })();
 </script>

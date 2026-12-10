@@ -1,5 +1,5 @@
 {
-  "version": "v0.144.0",
+  "version": "v0.146.0",
   "asset_base_path": "assets/audio/",
   "assets": [
     {
@@ -77,6 +77,26 @@
       "bytes": 2694991,
       "sha256": "111e6a600c68364a4c2ce22f25e258be55872232133e59541c4e72d1493f3bcb",
       "duration_seconds": 145.454535,
+      "format": "vorbis",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 160000
+    },
+    {
+      "file": "ice-guardian-boss-theme.mp3",
+      "bytes": 3292725,
+      "sha256": "2ddd04aa867ec0d992055d696b4253afdfd685b7dc75073e3f180d9f19c08040",
+      "duration_seconds": 137.16898,
+      "format": "mp3",
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_rate": 192000
+    },
+    {
+      "file": "ice-guardian-boss-theme.ogg",
+      "bytes": 1887509,
+      "sha256": "a83ee91e0ba58c2e573b50f74f2c6626cd7ddaeccc4d1a1a2f3ade3211b87e83",
+      "duration_seconds": 137.142857,
       "format": "vorbis",
       "sample_rate": 44100,
       "channels": 2,
