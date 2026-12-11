@@ -1196,7 +1196,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.147.0";
+const VERSION = "v0.148.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -38772,7 +38772,7 @@ window.runSakuraV145QualityChecks=function(){
     inventory:state.inventory,turn:state.turnCount,rooms:state.rooms,random:Math.random,version:VERSION,gameStarted};
   try{
     state.floorItems=[];state.floorGold=[];state.floorTraps=[];state.inventory=[...(state.inventory||[])];
-    add("version is v0.147.0",VERSION==="v0.147.0",VERSION);
+    add("version is v0.148.0",VERSION==="v0.148.0",VERSION);
     add("Momonga no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-011",traits:["さそうおどり"]},"さそうおどり"));
     add("Daxbill no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-016",traits:["さそうおどり"]},"さそうおどり"));
     const breathExpected={"ひのいき":10,"かえんのいき":20,"はげしいほのお":30,"しゃくねつ":40,
@@ -39924,6 +39924,325 @@ function runSakuraV147DungeonRateAndTerrainChecks(){
     failed:checks.filter(check=>!check.pass),checks};
 }
 window.runSakuraV147DungeonRateAndTerrainChecks=runSakuraV147DungeonRateAndTerrainChecks;
+
+
+/* =====================================================================
+   v0.148.0 — Glacier visual split: Hira-Hira Snowfield (1F–20F) and
+   Glacier Cave (21F–41F). Rendering only; tile IDs, movement, generation,
+   actors, combat, and save data remain on the shared implementation.
+   ===================================================================== */
+function v148GetGlacierVisualTheme(floor=state.floor){
+  return Number.isInteger(floor)&&floor>=1&&floor<=20?"snowfield":"cave";
+}
+function v148IsSnowfieldFloor(dungeonId=state.dungeonId,floor=state.floor){
+  return dungeonId===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID&&Number.isInteger(floor)&&floor>=1&&floor<=20;
+}
+function v148IsGlacierVisualFloor(dungeonId=state.dungeonId,floor=state.floor){
+  return dungeonId===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID&&Number.isInteger(floor)&&floor>=1&&floor<=41;
+}
+function v148GetGlacierVisualPalette(floor=state.floor){
+  if(v148GetGlacierVisualTheme(floor)==="snowfield")return Object.freeze({
+    theme:"snowfield",
+    wallFace:"#142f49",wallShadow:"#0b2034",wallFacet:"#2b526d",wallLight:"#719ab2",wallTop:"#d9f0f8",wallTopShade:"#9fc9dd",
+    room:"#f5fbff",roomEdge:"#c5dce8",corridor:"#6da4c2",corridorEdge:"#477b9a",floorShadow:"#31536b",
+    water:"#286f91",waterLight:"#a9e9fa",air:"#263d70",airLight:"#b6d8ff",
+    crystal:"#8eeaff",crystalDark:"#3c8fb0",
+    minimapWall:"#142f49",minimapRoom:"#f5fbff",minimapCorridor:"#6da4c2"
+  });
+  return Object.freeze({
+    theme:"cave",
+    wallFace:"#0d263d",wallShadow:"#061827",wallFacet:"#1e536e",wallLight:"#3d829d",wallTop:"#4b9ab8",wallTopShade:"#23627d",
+    room:"#d7eaf2",roomEdge:"#91b6c6",corridor:"#5e9fc0",corridorEdge:"#2d7191",floorShadow:"#183c52",
+    water:"#155d83",waterLight:"#8de0f4",air:"#222f66",airLight:"#a8c9ff",
+    crystal:"#a0f0ff",crystalDark:"#267da4",
+    minimapWall:"#0d263d",minimapRoom:"#d7eaf2",minimapCorridor:"#5e9fc0"
+  });
+}
+function v148HexRgb(hex){
+  const value=String(hex||"").replace("#","");
+  if(!/^[0-9a-f]{6}$/i.test(value))return [0,0,0];
+  return [parseInt(value.slice(0,2),16),parseInt(value.slice(2,4),16),parseInt(value.slice(4,6),16)];
+}
+function v148RelativeLuminance(hex){
+  const rgb=v148HexRgb(hex).map(v=>v/255).map(v=>v<=0.04045?v/12.92:Math.pow((v+0.055)/1.055,2.4));
+  return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];
+}
+function v148ContrastRatio(a,b){
+  const x=v148RelativeLuminance(a),y=v148RelativeLuminance(b);
+  return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+}
+function v148DrawGlacierSnowfieldWall(ctx,sx,sy,size,mapX,mapY){
+  const p=v148GetGlacierVisualPalette(1),x=sx*size,y=sy*size,seed=tileHash(mapX*47+13,mapY*61+7);
+  const topH=size*WALL_HEIGHT_RATIO;
+  ctx.save();
+  ctx.fillStyle=p.wallShadow;ctx.fillRect(x,y,size,size);
+  const body=ctx.createLinearGradient(x,y,x+size,y+size);
+  body.addColorStop(0,p.wallFacet);body.addColorStop(.28,p.wallFace);body.addColorStop(.78,p.wallFace);body.addColorStop(1,p.wallShadow);
+  ctx.fillStyle=body;ctx.fillRect(x+size*.025,y+size*.08,size*.95,size*.92);
+  // Jagged, dark blue-gray cliff facets; their value remains well below the snow path.
+  ctx.fillStyle="rgba(76,128,157,.22)";ctx.beginPath();
+  ctx.moveTo(x+size*.04,y+size*.24);ctx.lineTo(x+size*(.24+seed*.18),y+size*.11);
+  ctx.lineTo(x+size*.37,y+size*.83);ctx.lineTo(x+size*.20,y+size*.94);ctx.closePath();ctx.fill();
+  ctx.fillStyle="rgba(4,20,35,.34)";ctx.beginPath();
+  ctx.moveTo(x+size*.68,y+size*.08);ctx.lineTo(x+size*.96,y+size*.19);ctx.lineTo(x+size*.88,y+size*.91);
+  ctx.lineTo(x+size*.58,y+size*.78);ctx.closePath();ctx.fill();
+  // Frost veins and a thick snow-covered cliff lip identify the outdoor region.
+  ctx.strokeStyle="rgba(166,218,239,.42)";ctx.lineWidth=Math.max(.8,size*.018);ctx.beginPath();
+  ctx.moveTo(x+size*(.18+seed*.10),y+size*.27);ctx.lineTo(x+size*.31,y+size*.42);ctx.lineTo(x+size*.25,y+size*.64);
+  ctx.moveTo(x+size*.72,y+size*.30);ctx.lineTo(x+size*.62,y+size*.48);ctx.lineTo(x+size*.69,y+size*.72);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(x,y+size*.12);ctx.lineTo(x+size,y+size*.12);
+  ctx.lineTo(x+size*.94,y-topH);ctx.lineTo(x+size*.08,y-topH);ctx.closePath();
+  const cap=ctx.createLinearGradient(x,y-topH,x,y+size*.14);
+  cap.addColorStop(0,"#f7fdff");cap.addColorStop(.55,p.wallTop);cap.addColorStop(1,p.wallTopShade);
+  ctx.fillStyle=cap;ctx.fill();ctx.strokeStyle="rgba(7,31,49,.75)";ctx.lineWidth=Math.max(.8,size*.016);ctx.stroke();
+  // Uneven snowdrifts and short icicles avoid a repetitive brick-wall appearance.
+  ctx.fillStyle="rgba(255,255,255,.72)";ctx.beginPath();
+  ctx.moveTo(x+size*.06,y-size*.08);ctx.quadraticCurveTo(x+size*.25,y-size*.18,x+size*.43,y-size*.07);
+  ctx.quadraticCurveTo(x+size*.68,y-size*.16,x+size*.95,y-size*.055);ctx.lineTo(x+size*.93,y+size*.02);
+  ctx.quadraticCurveTo(x+size*.72,y-size*.02,x+size*.55,y+size*.025);ctx.quadraticCurveTo(x+size*.27,y-size*.015,x+size*.06,y+size*.04);ctx.closePath();ctx.fill();
+  for(let i=0;i<3;i++){
+    const ix=x+size*(.22+((seed*11+i*.29)% .64)),iy=y+size*.13;
+    ctx.fillStyle=i%2?"rgba(218,244,255,.88)":"rgba(164,213,235,.80)";
+    ctx.beginPath();ctx.moveTo(ix-size*.035,iy);ctx.lineTo(ix+size*.035,iy);ctx.lineTo(ix,iy+size*(.10+(i%2)*.035));ctx.closePath();ctx.fill();
+  }
+  ctx.fillStyle="rgba(231,248,255,.28)";ctx.fillRect(x+size*.04,y+size*.90,size*.92,size*.035);
+  ctx.restore();
+}
+function v148DrawGlacierCaveWall(ctx,sx,sy,size,mapX,mapY){
+  const p=v148GetGlacierVisualPalette(21),x=sx*size,y=sy*size,seed=tileHash(mapX*53+19,mapY*37+23);
+  const topH=size*WALL_HEIGHT_RATIO;
+  ctx.save();
+  ctx.fillStyle=p.wallShadow;ctx.fillRect(x,y,size,size);
+  const body=ctx.createLinearGradient(x,y,x+size,y+size);
+  body.addColorStop(0,p.wallFacet);body.addColorStop(.34,p.wallFace);body.addColorStop(.78,p.wallFace);body.addColorStop(1,p.wallShadow);
+  ctx.fillStyle=body;ctx.fillRect(x+size*.025,y+size*.08,size*.95,size*.92);
+  // Large angular ice strata create a cave wall, not a snow-covered outdoor cliff.
+  ctx.fillStyle="rgba(78,161,190,.23)";ctx.beginPath();
+  ctx.moveTo(x+size*.08,y+size*.20);ctx.lineTo(x+size*(.28+seed*.12),y+size*.06);
+  ctx.lineTo(x+size*.46,y+size*.56);ctx.lineTo(x+size*.30,y+size*.89);ctx.closePath();ctx.fill();
+  ctx.fillStyle="rgba(2,18,32,.45)";ctx.beginPath();
+  ctx.moveTo(x+size*.62,y+size*.08);ctx.lineTo(x+size*.97,y+size*.19);ctx.lineTo(x+size*.86,y+size*.92);
+  ctx.lineTo(x+size*.59,y+size*.76);ctx.closePath();ctx.fill();
+  ctx.strokeStyle="rgba(127,218,237,.52)";ctx.lineWidth=Math.max(.8,size*.018);ctx.beginPath();
+  ctx.moveTo(x+size*.19,y+size*.26);ctx.lineTo(x+size*.40,y+size*.44);ctx.lineTo(x+size*.31,y+size*.68);
+  ctx.moveTo(x+size*.78,y+size*.24);ctx.lineTo(x+size*.64,y+size*.50);ctx.lineTo(x+size*.73,y+size*.77);ctx.stroke();
+  // Cold blue ice shelf replaces the snow lip from the outdoor zone.
+  ctx.beginPath();ctx.moveTo(x,y+size*.12);ctx.lineTo(x+size,y+size*.12);
+  ctx.lineTo(x+size*.94,y-topH);ctx.lineTo(x+size*.06,y-topH);ctx.closePath();
+  const cap=ctx.createLinearGradient(x,y-topH,x+size,y+size*.12);
+  cap.addColorStop(0,"#8bd5e9");cap.addColorStop(.50,p.wallTop);cap.addColorStop(1,p.wallTopShade);
+  ctx.fillStyle=cap;ctx.fill();ctx.strokeStyle="rgba(2,21,37,.84)";ctx.lineWidth=Math.max(.8,size*.018);ctx.stroke();
+  // Occasional prismatic facets / hanging frozen points add depth without crowding the tile.
+  if(seed>.22){
+    const cx=x+size*(.18+seed*.58),cy=y+size*(.23+(1-seed)*.13),w=size*(.10+seed*.035),h=size*(.24+seed*.10);
+    const shard=ctx.createLinearGradient(cx-w,cy,cx+w,cy+h);
+    shard.addColorStop(0,"rgba(164,242,255,.10)");shard.addColorStop(.5,"rgba(99,198,223,.72)");shard.addColorStop(1,"rgba(25,91,123,.16)");
+    ctx.fillStyle=shard;ctx.beginPath();ctx.moveTo(cx,cy-h*.55);ctx.lineTo(cx+w,cy+h*.25);ctx.lineTo(cx+w*.20,cy+h);ctx.lineTo(cx-w*.62,cy+h*.22);ctx.closePath();ctx.fill();
+    ctx.strokeStyle="rgba(203,250,255,.58)";ctx.lineWidth=Math.max(.7,size*.012);ctx.stroke();
+  }
+  ctx.fillStyle="rgba(100,205,231,.18)";ctx.fillRect(x+size*.04,y+size*.90,size*.92,size*.035);
+  ctx.restore();
+}
+function v148DrawGlacierCrystal(ctx,sx,sy,size,mapX,mapY,p){
+  const x=sx*size,y=sy*size,seed=tileHash(mapX*67+5,mapY*41+13),cx=x+size*.5,cy=y+size*.52;
+  const floor=ctx.createLinearGradient(x,y,x+size,y+size);
+  floor.addColorStop(0,p.room);floor.addColorStop(1,p.corridor);ctx.fillStyle=floor;ctx.fillRect(x,y,size,size);
+  const halo=ctx.createRadialGradient(cx,cy,0,cx,cy,size*.48);
+  halo.addColorStop(0,"rgba(169,245,255,.56)");halo.addColorStop(1,"rgba(70,172,211,0)");
+  ctx.fillStyle=halo;ctx.beginPath();ctx.arc(cx,cy,size*.48,0,Math.PI*2);ctx.fill();
+  const shards=[
+    {dx:-.12,dy:.03,w:.15,h:.39,shade:0},{dx:.02,dy:-.03,w:.12,h:.52,shade:1},
+    {dx:.15,dy:.08,w:.13,h:.31,shade:2},{dx:-.24,dy:.16,w:.08,h:.20,shade:1}
+  ];
+  for(const shard of shards){
+    const px=cx+size*shard.dx,py=cy+size*shard.dy,w=size*shard.w,h=size*shard.h;
+    const grad=ctx.createLinearGradient(px-w,py-h*.5,px+w,py+h*.5);
+    grad.addColorStop(0,shard.shade===0?"#d9fbff":p.crystalDark);
+    grad.addColorStop(.5,p.crystal);grad.addColorStop(1,"rgba(36,113,151,.76)");
+    ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(px,py-h*.58);ctx.lineTo(px+w,py+h*.20);
+    ctx.lineTo(px+w*.16,py+h*.50);ctx.lineTo(px-w*.66,py+h*.18);ctx.closePath();ctx.fill();
+    ctx.strokeStyle="rgba(226,253,255,.92)";ctx.lineWidth=Math.max(.7,size*.012);ctx.stroke();
+  }
+  ctx.fillStyle=`rgba(255,255,255,${.42+seed*.25})`;ctx.beginPath();ctx.arc(cx-size*.11,cy-size*.19,size*.025,0,Math.PI*2);ctx.fill();
+}
+function v148DrawGlacierFloorTile(ctx,sx,sy,size,mapX,mapY,tileType){
+  const p=v148GetGlacierVisualPalette(),x=sx*size,y=sy*size;
+  const seed=tileHash(mapX*17+23,mapY*31+5),snowfield=p.theme==="snowfield";
+  if(tileType===TILE.CRYSTAL){v148DrawGlacierCrystal(ctx,sx,sy,size,mapX,mapY,p);return;}
+  if(tileType===TILE.WATER||tileType===TILE.AIR){
+    const colorA=tileType===TILE.WATER?p.water:p.air,colorB=tileType===TILE.WATER?p.waterLight:p.airLight;
+    const grad=ctx.createLinearGradient(x,y,x+size,y+size);
+    grad.addColorStop(0,colorA);grad.addColorStop(1,snowfield&&tileType===TILE.AIR?"#16294e":p.wallShadow);
+    ctx.fillStyle=grad;ctx.fillRect(x,y,size,size);
+    if(tileType===TILE.WATER){
+      ctx.fillStyle="rgba(184,241,255,.12)";ctx.fillRect(x+size*.05,y+size*.05,size*.90,size*.90);
+      ctx.strokeStyle="rgba(199,246,255,.72)";ctx.lineWidth=Math.max(.8,size*.018);
+      for(let i=0;i<3;i++){const yy=y+size*(.25+i*.23)+(seed-.5)*size*.06;ctx.beginPath();
+        ctx.moveTo(x+size*.09,yy);ctx.quadraticCurveTo(x+size*.42,yy-size*.07,x+size*.91,yy+size*.015);ctx.stroke();}
+      if(seed>.56){ctx.fillStyle="rgba(255,255,255,.70)";ctx.beginPath();ctx.arc(x+size*(.24+seed*.45),y+size*.28,size*.025,0,Math.PI*2);ctx.fill();}
+    }else{
+      ctx.strokeStyle="rgba(192,224,255,.68)";ctx.lineWidth=Math.max(.8,size*.018);
+      ctx.beginPath();ctx.arc(x+size*.5,y+size*.5,size*.27,-.8,1.25);ctx.stroke();
+      ctx.beginPath();ctx.arc(x+size*.55,y+size*.45,size*.14,2.0,4.6);ctx.stroke();
+      ctx.fillStyle="rgba(232,249,255,.58)";ctx.beginPath();ctx.arc(x+size*.5,y+size*.5,size*.035,0,Math.PI*2);ctx.fill();
+    }
+    return;
+  }
+  const corridor=tileType===TILE.CORRIDOR;
+  const base=corridor?p.corridor:p.room;
+  ctx.fillStyle=p.floorShadow;ctx.fillRect(x,y,size,size);
+  const inset=size*.045,slab=ctx.createLinearGradient(x,y,x+size,y+size);
+  slab.addColorStop(0,base);slab.addColorStop(.55,snowfield?(corridor?"#78aec9":"#f9fdff"):(corridor?"#67a8c6":"#e4f2f7"));
+  slab.addColorStop(1,corridor?p.corridorEdge:p.roomEdge);
+  ctx.fillStyle=slab;ctx.fillRect(x+inset,y+inset,size-inset*2,size-inset*2);
+  ctx.strokeStyle=snowfield?"rgba(246,253,255,.82)":"rgba(219,247,255,.78)";
+  ctx.lineWidth=Math.max(.8,size*.018);ctx.strokeRect(x+inset,y+inset,size-inset*2,size-inset*2);
+  if(snowfield){
+    if(corridor){
+      // Compressed snow forms a clearly bounded trail through the white snowfield.
+      ctx.fillStyle="rgba(238,250,255,.30)";ctx.beginPath();ctx.moveTo(x+size*.15,y+size*.10);
+      ctx.lineTo(x+size*.77,y+size*.07);ctx.lineTo(x+size*.90,y+size*.92);
+      ctx.lineTo(x+size*.23,y+size*.95);ctx.closePath();ctx.fill();
+      ctx.strokeStyle="rgba(48,91,120,.40)";ctx.lineWidth=Math.max(.8,size*.014);ctx.beginPath();
+      ctx.moveTo(x+size*.22,y+size*.18);ctx.lineTo(x+size*.34,y+size*.51);ctx.lineTo(x+size*.26,y+size*.80);
+      ctx.moveTo(x+size*.74,y+size*.20);ctx.lineTo(x+size*.64,y+size*.52);ctx.lineTo(x+size*.75,y+size*.83);ctx.stroke();
+      for(let i=0;i<3;i++){const fx=x+size*(.35+i*.10),fy=y+size*(.37+(i%2)*.20);ctx.fillStyle="rgba(255,255,255,.36)";ctx.beginPath();ctx.ellipse(fx,fy,size*.035,size*.018,-.3,0,Math.PI*2);ctx.fill();}
+    }else{
+      // Open room tiles show soft wind-carved drifts and reflective snow crystals.
+      for(let i=0;i<3;i++){const fx=x+size*(.16+((seed*13+i*.31)% .68)),fy=y+size*(.20+((seed*7+i*.22)% .62));
+        ctx.fillStyle=i%2?"rgba(170,211,231,.18)":"rgba(255,255,255,.62)";ctx.beginPath();
+        ctx.ellipse(fx,fy,size*(.12+i*.025),size*.035,seed*2+i,0,Math.PI*2);ctx.fill();}
+      ctx.strokeStyle="rgba(123,177,204,.23)";ctx.lineWidth=Math.max(.7,size*.010);ctx.beginPath();
+      ctx.moveTo(x+size*.18,y+size*.73);ctx.quadraticCurveTo(x+size*.45,y+size*.62,x+size*.80,y+size*.72);ctx.stroke();
+    }
+  }else{
+    if(corridor){
+      // Polished blue ice corridor with twin darker bevels and a bright center reflection.
+      const shine=ctx.createLinearGradient(x,y,x+size,y+size);
+      shine.addColorStop(0,"rgba(11,59,83,.30)");shine.addColorStop(.48,"rgba(222,250,255,.38)");shine.addColorStop(1,"rgba(16,76,104,.30)");
+      ctx.fillStyle=shine;ctx.fillRect(x+size*.08,y+size*.08,size*.84,size*.84);
+      ctx.strokeStyle="rgba(227,250,255,.60)";ctx.lineWidth=Math.max(.7,size*.012);ctx.beginPath();
+      ctx.moveTo(x+size*.18,y+size*.26);ctx.lineTo(x+size*.43,y+size*.43);ctx.lineTo(x+size*.36,y+size*.76);
+      ctx.moveTo(x+size*.76,y+size*.19);ctx.lineTo(x+size*.63,y+size*.50);ctx.lineTo(x+size*.79,y+size*.78);ctx.stroke();
+    }else{
+      // Cave chambers are broader, paler sheets of ice with angular frozen seams.
+      ctx.fillStyle="rgba(255,255,255,.18)";ctx.beginPath();ctx.ellipse(x+size*.5,y+size*.5,size*.31,size*.19,seed*2,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="rgba(55,128,157,.30)";ctx.lineWidth=Math.max(.7,size*.012);ctx.beginPath();
+      ctx.moveTo(x+size*.18,y+size*.28);ctx.lineTo(x+size*.41,y+size*.42);ctx.lineTo(x+size*.53,y+size*.31);
+      ctx.moveTo(x+size*.55,y+size*.70);ctx.lineTo(x+size*.71,y+size*.56);ctx.lineTo(x+size*.83,y+size*.68);ctx.stroke();
+    }
+  }
+  if(tileType===TILE.STAIRS){
+    ctx.strokeStyle=snowfield?"rgba(255,255,255,.88)":"rgba(191,245,255,.88)";
+    ctx.lineWidth=Math.max(1,size*.025);ctx.strokeRect(x+size*.11,y+size*.11,size*.78,size*.78);
+  }
+  ctx.fillStyle="rgba(255,255,255,.42)";ctx.fillRect(x+size*.12,y+size*.12,size*.08,Math.max(1,size*.012));
+}
+
+const v148LegacyDrawWallTile=drawWallTile;
+drawWallTile=function(ctx,sx,sy,size,mapX,mapY){
+  if(!v148IsGlacierVisualFloor())return v148LegacyDrawWallTile(ctx,sx,sy,size,mapX,mapY);
+  if(v148GetGlacierVisualTheme()==="snowfield")return v148DrawGlacierSnowfieldWall(ctx,sx,sy,size,mapX,mapY);
+  return v148DrawGlacierCaveWall(ctx,sx,sy,size,mapX,mapY);
+};
+const v148LegacyDrawFloorTile=drawFloorTile;
+drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType=state.tiles?.[mapY]?.[mapX]){
+  if(!v148IsGlacierVisualFloor())return v148LegacyDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
+  return v148DrawGlacierFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
+};
+const v148LegacyMinimapTileColor=minimapTileColor;
+minimapTileColor=function(tileType){
+  if(v148IsGlacierVisualFloor()){
+    const p=v148GetGlacierVisualPalette();
+    if(tileType===TILE.WALL)return p.minimapWall;
+    if(tileType===TILE.ROOM)return p.minimapRoom;
+    if(tileType===TILE.CORRIDOR)return p.minimapCorridor;
+    if(tileType===TILE.STAIRS)return "#fff1bc";
+    if(tileType===TILE.WATER)return "#236f91";
+    if(tileType===TILE.AIR)return "#454a8a";
+    if(tileType===TILE.CRYSTAL)return "#8eeaff";
+  }
+  return v148LegacyMinimapTileColor(tileType);
+};
+
+function v148ShouldDrawSnowfall(){
+  return state.scene==="dungeon"&&v148IsSnowfieldFloor()&&!hasPlayerStatusEffect("ink");
+}
+function v148DrawSnowfall(ctx,width,height,now=performance.now()){
+  if(!ctx||!v148ShouldDrawSnowfall())return false;
+  const seconds=now/1000;
+  ctx.save();ctx.globalCompositeOperation="source-over";ctx.lineCap="round";
+  for(let i=0;i<34;i++){
+    const sx=tileHash(i*31+17, i*13+5),sy=tileHash(i*19+7,i*37+11);
+    const speed=13+(i%6)*5.5,drift=Math.sin(seconds*.72+i*1.31)*width*.022;
+    const x=((sx*width+drift+width)%width);
+    const y=((sy*height+seconds*speed)%(height+24))-12;
+    const radius=.65+(i%5)*.27,alpha=.26+(i%4)*.10;
+    ctx.globalAlpha=alpha;ctx.fillStyle=i%3?"#f6fdff":"#d7f3ff";
+    ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();
+    if(i%7===0){
+      ctx.strokeStyle="rgba(245,253,255,.76)";ctx.lineWidth=Math.max(.6,radius*.65);
+      ctx.beginPath();ctx.moveTo(x-radius*1.9,y);ctx.lineTo(x+radius*1.9,y);
+      ctx.moveTo(x,y-radius*1.9);ctx.lineTo(x,y+radius*1.9);ctx.stroke();
+    }
+  }
+  ctx.restore();return true;
+}
+const v148LegacyDrawLightingOverlay=drawLightingOverlay;
+drawLightingOverlay=function(ctx,canvasW,canvasH){
+  if(!v148IsGlacierVisualFloor())return v148LegacyDrawLightingOverlay(ctx,canvasW,canvasH);
+  if(v148ShouldDrawSnowfall())v148DrawSnowfall(ctx,canvasW,canvasH,performance.now());
+  const cx=canvasW/2,cy=canvasH/2,maxR=Math.sqrt(cx*cx+cy*cy);
+  ctx.save();
+  const cold=ctx.createRadialGradient(cx,cy,0,cx,cy,maxR*.94);
+  cold.addColorStop(0,"rgba(172,232,255,.095)");cold.addColorStop(.48,"rgba(103,183,218,.035)");cold.addColorStop(1,"rgba(54,127,169,0)");
+  ctx.fillStyle=cold;ctx.fillRect(0,0,canvasW,canvasH);
+  const vignette=ctx.createRadialGradient(cx,cy,maxR*.34,cx,cy,maxR*1.04);
+  vignette.addColorStop(0,"rgba(0,12,28,0)");vignette.addColorStop(.62,"rgba(0,18,36,.10)");vignette.addColorStop(1,"rgba(0,15,32,.42)");
+  ctx.fillStyle=vignette;ctx.fillRect(0,0,canvasW,canvasH);
+  ctx.restore();
+};
+
+function runSakuraV148GlacierVisualChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const previous={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene};
+  try{
+    state.scene="dungeon";state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=1;
+    add("VERSION: visual update is v0.148.0",VERSION==="v0.148.0",VERSION);
+    add("FLOOR-01: 1F and 20F use snowfield; 21F, 40F and 41F use cave",
+      v148GetGlacierVisualTheme(1)==="snowfield"&&v148GetGlacierVisualTheme(20)==="snowfield"&&
+      v148GetGlacierVisualTheme(21)==="cave"&&v148GetGlacierVisualTheme(40)==="cave"&&v148GetGlacierVisualTheme(41)==="cave",
+      [1,20,21,40,41].map(f=>`${f}F=${v148GetGlacierVisualTheme(f)}`).join("; "));
+    const snow=v148GetGlacierVisualPalette(1),cave=v148GetGlacierVisualPalette(21);
+    add("COLOR-01: wall and corridor are clearly separated in both regions (contrast >= 4.5:1)",
+      v148ContrastRatio(snow.wallFace,snow.corridor)>=4.5&&v148ContrastRatio(cave.wallFace,cave.corridor)>=4.5,
+      `snowfield=${v148ContrastRatio(snow.wallFace,snow.corridor).toFixed(2)}:1; cave=${v148ContrastRatio(cave.wallFace,cave.corridor).toFixed(2)}:1`);
+    add("COLOR-02: room floor and corridor use separate colors in both regions",
+      snow.room!==snow.corridor&&cave.room!==cave.corridor&&snow.minimapRoom!==snow.minimapCorridor&&cave.minimapRoom!==cave.minimapCorridor,
+      `snow room=${snow.room}; corridor=${snow.corridor}; cave room=${cave.room}; corridor=${cave.corridor}`);
+    add("ROUTE-01: snowfield wall/floor renderers are installed",drawWallTile.toString().includes("v148DrawGlacierSnowfieldWall")&&drawFloorTile.toString().includes("v148DrawGlacierFloorTile"),"dedicated wall + floor draw routes");
+    state.floor=21;
+    add("ROUTE-02: cave wall/floor renderers are installed",drawWallTile.toString().includes("v148DrawGlacierCaveWall")&&v148GetGlacierVisualPalette().theme==="cave","cave renderer active from 21F");
+    state.floor=41;
+    add("BOSS-01: 41F reuses the cave theme without snowfall",v148GetGlacierVisualTheme()==="cave"&&!v148ShouldDrawSnowfall(),"41F is visually in the cave family");
+    state.floor=1;
+    const snowfallStarts=v148ShouldDrawSnowfall();
+    state.floor=21;const snowfallStopsAt21=!v148ShouldDrawSnowfall();
+    state.floor=41;const snowfallStopsAtBoss=!v148ShouldDrawSnowfall();
+    add("SNOW-01: snowfall is active on 1F–20F and stops at 21F / boss floor",snowfallStarts&&snowfallStopsAt21&&snowfallStopsAtBoss,"active at 1F; inactive at 21F and 41F");
+    state.floor=1;
+    add("MINIMAP-01: minimap also distinguishes wall / room / corridor",minimapTileColor(TILE.WALL)!==minimapTileColor(TILE.ROOM)&&minimapTileColor(TILE.ROOM)!==minimapTileColor(TILE.CORRIDOR),"three separate map colors");
+    add("SAVE-01: save format versions and terrain IDs remain unchanged",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2&&TILE.WALL===0&&TILE.ROOM===1&&TILE.CORRIDOR===2&&TILE.STAIRS===3,"save v1 / portable backup v2 / base terrain IDs preserved");
+  }catch(error){add("v0.148.0 visual check exception",false,String(error?.stack||error));}
+  finally{state.dungeonId=previous.dungeonId;state.floor=previous.floor;state.scene=previous.scene;}
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV148GlacierVisualChecks=runSakuraV148GlacierVisualChecks;
+window.getSakuraV148GlacierVisualInfo=()=>({
+  version:VERSION,dungeonId:state.dungeonId,floor:state.floor,theme:v148GetGlacierVisualTheme(),
+  snowfall:v148ShouldDrawSnowfall(),palette:v148GetGlacierVisualPalette(),
+  wallCorridorContrast:v148ContrastRatio(v148GetGlacierVisualPalette().wallFace,v148GetGlacierVisualPalette().corridor)
+});
 
 
 })();
