@@ -1196,7 +1196,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.148.0";
+const VERSION = "v0.149.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -38772,7 +38772,7 @@ window.runSakuraV145QualityChecks=function(){
     inventory:state.inventory,turn:state.turnCount,rooms:state.rooms,random:Math.random,version:VERSION,gameStarted};
   try{
     state.floorItems=[];state.floorGold=[];state.floorTraps=[];state.inventory=[...(state.inventory||[])];
-    add("version is v0.148.0",VERSION==="v0.148.0",VERSION);
+    add("version is v0.149.0",VERSION==="v0.149.0",VERSION);
     add("Momonga no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-011",traits:["さそうおどり"]},"さそうおどり"));
     add("Daxbill no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-016",traits:["さそうおどり"]},"さそうおどり"));
     const breathExpected={"ひのいき":10,"かえんのいき":20,"はげしいほのお":30,"しゃくねつ":40,
@@ -40208,7 +40208,7 @@ function runSakuraV148GlacierVisualChecks(){
   const previous={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene};
   try{
     state.scene="dungeon";state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=1;
-    add("VERSION: visual update is v0.148.0",VERSION==="v0.148.0",VERSION);
+    add("VERSION: v0.149.0 retains the Glacier visual baseline",VERSION==="v0.149.0"&&typeof v148GetGlacierVisualTheme==="function",VERSION);
     add("FLOOR-01: 1F and 20F use snowfield; 21F, 40F and 41F use cave",
       v148GetGlacierVisualTheme(1)==="snowfield"&&v148GetGlacierVisualTheme(20)==="snowfield"&&
       v148GetGlacierVisualTheme(21)==="cave"&&v148GetGlacierVisualTheme(40)==="cave"&&v148GetGlacierVisualTheme(41)==="cave",
@@ -40242,6 +40242,340 @@ window.getSakuraV148GlacierVisualInfo=()=>({
   version:VERSION,dungeonId:state.dungeonId,floor:state.floor,theme:v148GetGlacierVisualTheme(),
   snowfall:v148ShouldDrawSnowfall(),palette:v148GetGlacierVisualPalette(),
   wallCorridorContrast:v148ContrastRatio(v148GetGlacierVisualPalette().wallFace,v148GetGlacierVisualPalette().corridor)
+});
+
+
+/* -------------------------------------------------------------------------
+   v0.149.0 — Clear party status ailments on village return and show
+   unmistakable per-ailment effects over Sakura, companions and enemies.
+   This layer is presentation / exit cleanup only: status durations,
+   resistance rules, combat effects and save schema remain unchanged.
+------------------------------------------------------------------------- */
+const V149_STATUS_VISUAL_ALIASES=Object.freeze({
+  sleep:"sleep",sleeping:"sleep","眠り":"sleep","ねむり":"sleep","睡眠":"sleep",
+  confusion:"confusion","混乱":"confusion",
+  paralysis:"paralysis",paralyzed:"paralysis","麻痺":"paralysis","まひ":"paralysis",
+  poison:"poison","毒":"poison","どく":"poison",
+  dance:"dance","踊り":"dance","おどり":"dance","踊り状態":"dance",
+  freeze:"freeze",frozen:"freeze","凍結":"freeze","こおり":"freeze",
+  seal:"seal","封印":"seal",
+  blind:"blind","目つぶし":"blind","めつぶし":"blind","視界不良":"blind",
+  fear:"fear","おびえ":"fear","怯え":"fear","恐怖":"fear",
+  slow:"slow","鈍足":"slow","どんそく":"slow",
+  backward:"backward","うしろむき":"backward","後ろ向き":"backward",
+  pinned:"pinned","はりつけ":"pinned","貼り付け":"pinned",
+  defensedown:"defenseDown","defense-down":"defenseDown","守備力低下":"defenseDown","守備低下":"defenseDown",
+  iron:"iron","鉄化":"iron",
+  rage:"rage","ゲキド":"rage","激怒":"rage",
+  lost:"lost","迷子":"lost",
+  curse:"curse","呪い":"curse","のろい":"curse",
+  exploding:"exploding","自爆予告":"exploding",
+  ink:"ink","墨":"ink","目隠し":"ink",
+  "bear-trap":"bear-trap","トラバサミ":"bear-trap",
+  zeroed:"zeroed","zero":"zeroed","強化無効":"zeroed"
+});
+const V149_STATUS_VISUAL_STYLE=Object.freeze({
+  sleep:Object.freeze({glyph:"眠",color:"#8fb5ff"}),
+  confusion:Object.freeze({glyph:"混",color:"#f0cf55"}),
+  paralysis:Object.freeze({glyph:"痺",color:"#ffe45c"}),
+  poison:Object.freeze({glyph:"毒",color:"#8ee05d"}),
+  dance:Object.freeze({glyph:"踊",color:"#ff88d2"}),
+  freeze:Object.freeze({glyph:"凍",color:"#9ceaff"}),
+  seal:Object.freeze({glyph:"封",color:"#c79aff"}),
+  blind:Object.freeze({glyph:"盲",color:"#b2c0cd"}),
+  fear:Object.freeze({glyph:"怖",color:"#8cdcff"}),
+  slow:Object.freeze({glyph:"鈍",color:"#c4d0d6"}),
+  backward:Object.freeze({glyph:"逆",color:"#ffac75"}),
+  pinned:Object.freeze({glyph:"縛",color:"#d8dce4"}),
+  defenseDown:Object.freeze({glyph:"守",color:"#ff9b83"}),
+  iron:Object.freeze({glyph:"鉄",color:"#d2e0e8"}),
+  rage:Object.freeze({glyph:"怒",color:"#ff695b"}),
+  lost:Object.freeze({glyph:"迷",color:"#d8b6ff"}),
+  curse:Object.freeze({glyph:"呪",color:"#c58ae5"}),
+  exploding:Object.freeze({glyph:"爆",color:"#ff9c43"}),
+  ink:Object.freeze({glyph:"墨",color:"#b5b6d9"}),
+  "bear-trap":Object.freeze({glyph:"挟",color:"#c2ccd2"}),
+  zeroed:Object.freeze({glyph:"0",color:"#d1d8db"})
+});
+const V149_STATUS_VISUAL_ORDER=Object.freeze(Object.keys(V149_STATUS_VISUAL_STYLE));
+
+function v149NormalizeVisualStatusId(value){
+  if(typeof value!=="string")return null;
+  const raw=value.trim().toLowerCase();
+  if(!raw)return null;
+  const direct=V149_STATUS_VISUAL_ALIASES[raw];
+  if(direct)return direct;
+  const normalized=typeof normalizeMonsterStatusEffectId==="function"?normalizeMonsterStatusEffectId(value):raw;
+  if(typeof normalized!=="string")return null;
+  return V149_STATUS_VISUAL_ALIASES[normalized.toLowerCase()]||
+    (Object.prototype.hasOwnProperty.call(V149_STATUS_VISUAL_STYLE,normalized)?normalized:null);
+}
+function v149GetActorVisualStatusIds(actor,isPlayer=false){
+  const ids=[];
+  if(isPlayer||actor===state.player){
+    for(const [raw,entry] of Object.entries(state.playerEffects||{})){
+      if(entry&&Number.isInteger(entry.turns)&&entry.turns>0){
+        const id=v149NormalizeVisualStatusId(raw);if(id&&!ids.includes(id))ids.push(id);
+      }
+    }
+  }else if(actor&&Array.isArray(actor.statusEffects)){
+    for(const raw of actor.statusEffects){
+      const id=v149NormalizeVisualStatusId(raw);if(id&&!ids.includes(id))ids.push(id);
+    }
+  }
+  return ids.sort((a,b)=>V149_STATUS_VISUAL_ORDER.indexOf(a)-V149_STATUS_VISUAL_ORDER.indexOf(b));
+}
+
+function v149DrawStatusAilmentMark(context,cx,cy,size,statusId,phase,index,total){
+  const style=V149_STATUS_VISUAL_STYLE[statusId];
+  if(!context||!style)return false;
+  const u=size,pulse=.5+.5*Math.sin(phase*2.2+index*1.7);
+  context.save();context.translate(cx,cy);context.lineCap="round";context.lineJoin="round";
+  context.globalAlpha=.82;
+  const line=(points,color=style.color,width=u*.035)=>{
+    context.strokeStyle=color;context.lineWidth=Math.max(1,u*width/u);context.beginPath();
+    context.moveTo(points[0][0]*u,points[0][1]*u);
+    for(let i=1;i<points.length;i++)context.lineTo(points[i][0]*u,points[i][1]*u);
+    context.stroke();
+  };
+  const circle=(x,y,r,fill=null,stroke=style.color,width=u*.03)=>{
+    context.beginPath();context.arc(x*u,y*u,r*u,0,Math.PI*2);
+    if(fill){context.fillStyle=fill;context.fill();}
+    if(stroke){context.strokeStyle=stroke;context.lineWidth=Math.max(1,width);context.stroke();}
+  };
+  const text=(value,x,y,fontSize=u*.22,color=style.color)=>{
+    context.fillStyle=color;context.font=`900 ${Math.max(7,fontSize)}px sans-serif`;
+    context.textAlign="center";context.textBaseline="middle";context.fillText(value,x*u,y*u);
+  };
+  const ring=(r,color=style.color,width=u*.035,start=0,end=Math.PI*2)=>{
+    context.strokeStyle=color;context.lineWidth=Math.max(1,width);context.beginPath();context.arc(0,0,r*u,start,end);context.stroke();
+  };
+  switch(statusId){
+    case "sleep":
+      text("Z",.23,-.47+Math.sin(phase*1.4)*.035,u*.28);
+      text("z",.37,-.62+Math.sin(phase*1.4+1)*.025,u*.19,"#c7d8ff");
+      circle(.12,-.36,.025,"#e9f1ff",null);break;
+    case "confusion":
+      for(let i=0;i<3;i++){const a=phase*1.35+i*Math.PI*2/3;const x=Math.cos(a)*.39,y=-.38+Math.sin(a)*.16;
+        text(i===1?"?":"✦",x,y,u*(i===1?.20:.14),i%2?"#ffe58a":"#fff4bd");}
+      break;
+    case "paralysis":
+      line([[-.37,-.22],[-.24,-.34],[-.30,-.08],[-.12,-.18]],"#fff07a",u*.055);
+      line([[.37,-.20],[.23,-.31],[.29,-.04],[.12,-.16]],"#fff07a",u*.055);
+      for(let i=0;i<3;i++)circle((i-1)*.18,.30+Math.sin(phase*4+i)*.025,.025,"#fff6a5",null);
+      break;
+    case "poison":
+      for(let i=0;i<4;i++){const side=i%2?1:-1;const x=side*(.31+(i%3)*.055);const y=.13-((phase*.22+i*.27)%1)*.48;
+        circle(x,y,.035+(i%2)*.012,"rgba(122,225,86,.22)","#a5f06f",u*.025);}
+      context.fillStyle="rgba(91,190,68,.14)";context.beginPath();context.ellipse(0,.08,u*.38,u*.40,0,0,Math.PI*2);context.fill();
+      break;
+    case "dance":
+      ring(.43,"rgba(255,136,210,.9)",u*.025,phase,phase+Math.PI*1.5);
+      text("♪",-.37,-.32+Math.sin(phase*2)*.035,u*.24,"#ff95d9");
+      text("♫",.36,-.24+Math.sin(phase*2+1)*.04,u*.23,"#a8e8ff");
+      break;
+    case "freeze": {
+      context.fillStyle=`rgba(116,218,255,${.11+.04*pulse})`;context.beginPath();
+      context.moveTo(-.27,-.43);context.lineTo(.27,-.43);context.lineTo(.43,-.18);context.lineTo(.36,.31);
+      context.lineTo(.17,.44);context.lineTo(-.20,.44);context.lineTo(-.42,.16);context.closePath();context.fill();
+      context.strokeStyle="rgba(184,244,255,.95)";context.lineWidth=Math.max(1,u*.035);context.stroke();
+      line([[-.18,-.30],[.02,-.05],[-.08,.10],[.16,.34]],"rgba(224,251,255,.95)",u*.025);
+      line([[.25,-.20],[.08,-.05],[.22,.10]],"rgba(224,251,255,.85)",u*.022);
+      text("❄",0,-.49,u*.23,"#dffaff");break;
+    }
+    case "seal":
+      ring(.47,"rgba(199,154,255,.9)",u*.028,phase*.3,phase*.3+Math.PI*1.65);
+      ring(.35,"rgba(224,195,255,.8)",u*.018,-phase*.22,-phase*.22+Math.PI*1.2);
+      text("封",0,-.48,u*.23,"#eddcff");
+      for(let i=0;i<4;i++){const a=phase*.3+i*Math.PI/2;circle(Math.cos(a)*.46,Math.sin(a)*.22-.06,.022,"#f0dcff",null);}
+      break;
+    case "blind":
+      context.fillStyle="rgba(20,24,37,.78)";context.fillRect(-u*.30,-u*.27,u*.60,u*.105);
+      line([[-.28,-.29],[.28,-.29]],"#b7c0cf",u*.025);text("×",0,-.43,u*.16,"#d7dde7");break;
+    case "fear":
+      text("!",0,-.47,u*.25,"#bceaff");
+      for(let i=0;i<3;i++){const x=(i-1)*.28;circle(x,-.27+Math.sin(phase*3+i)*.02,.025,"#93ddff",null);}
+      line([[-.43,.02],[-.36,-.02],[-.43,-.07]],"#9edfff",u*.025);
+      line([[.43,.02],[.36,-.02],[.43,-.07]],"#9edfff",u*.025);break;
+    case "slow":
+      ring(.27,style.color,u*.035,0,Math.PI*2);
+      for(let i=0;i<8;i++){const a=i*Math.PI/4;line([[Math.cos(a)*.23,Math.sin(a)*.14-.42],[Math.cos(a)*.28,Math.sin(a)*.17-.42]],style.color,u*.022);}
+      line([[0,-.42],[.10,-.49],[.10,-.42]],"#f5f2d8",u*.03);break;
+    case "backward":
+      context.strokeStyle=style.color;context.lineWidth=Math.max(1,u*.035);context.beginPath();
+      context.arc(0,-.03,u*.43,Math.PI*.12,Math.PI*1.55,true);context.stroke();
+      line([[-.34,-.29],[-.43,-.30],[-.40,-.19]],style.color,u*.04);text("↶",0,-.48,u*.22);break;
+    case "pinned":
+      line([[-.36,.18],[-.22,.10],[-.08,.20],[.08,.10],[.22,.20],[.36,.12]],"#dfe7ee",u*.06);
+      line([[0,-.43],[0,-.18]],"#eef4f7",u*.06);circle(0,-.44,.055,"#8998a3","#edf4f7",u*.02);break;
+    case "defenseDown":
+      context.strokeStyle=style.color;context.lineWidth=Math.max(1,u*.04);context.beginPath();
+      context.moveTo(-.23,-.45);context.lineTo(0,-.53);context.lineTo(.23,-.45);context.lineTo(.18,-.24);
+      context.lineTo(0,-.12);context.lineTo(-.18,-.24);context.closePath();context.stroke();
+      line([[-.04,-.43],[.03,-.32],[-.04,-.24],[.06,-.18]],"#fff0dc",u*.035);break;
+    case "iron":
+      ring(.40,"rgba(205,222,231,.86)",u*.055,phase*.1,phase*.1+Math.PI*1.9);
+      line([[-.22,-.34],[.18,-.34],[.30,-.12]],"#f4fbff",u*.045);
+      text("鋼",0,-.49,u*.18,"#f0f6f9");break;
+    case "rage":
+      ring(.45,`rgba(255,91,75,${.45+.35*pulse})`,u*.05,phase*.5,phase*.5+Math.PI*1.45);
+      text("！",0,-.48,u*.26,"#ff8a66");
+      line([[-.27,-.31],[-.14,-.22],[-.27,-.18]],"#ff725d",u*.04);
+      line([[.27,-.31],[.14,-.22],[.27,-.18]],"#ff725d",u*.04);break;
+    case "lost":
+      text("?",-.31,-.40+Math.sin(phase)*.035,u*.20,"#d8b6ff");
+      text("?",.32,-.50+Math.sin(phase+1)*.035,u*.17,"#f0dcff");break;
+    case "curse":
+      ring(.42,"rgba(197,138,229,.72)",u*.035,phase,phase+Math.PI*1.35);
+      text("呪",0,-.47,u*.19,"#e4c0ff");
+      circle(-.33,.17,.04,"rgba(180,112,219,.24)","#d7a0f1",u*.02);
+      circle(.34,.12,.03,"rgba(180,112,219,.24)","#d7a0f1",u*.02);break;
+    case "exploding":
+      ring(.37,`rgba(255,156,67,${.48+.4*pulse})`,u*.045,phase*.4,phase*.4+Math.PI*1.8);
+      text("爆",0,-.48,u*.21,"#ffd18c");
+      for(let i=0;i<6;i++){const a=i*Math.PI/3+phase*.45;line([[Math.cos(a)*.29,Math.sin(a)*.18-.05],[Math.cos(a)*.42,Math.sin(a)*.25-.05]],"#ffb35e",u*.03);}break;
+    case "ink":
+      context.fillStyle="rgba(32,28,57,.42)";context.beginPath();context.ellipse(0,-.04,u*.42,u*.43,0,0,Math.PI*2);context.fill();
+      circle(-.26,-.35,.07,"rgba(87,77,130,.50)","#aaa4d7",u*.02);circle(.26,-.36,.06,"rgba(87,77,130,.50)","#aaa4d7",u*.02);
+      text("墨",0,-.48,u*.18,"#d4cfff");break;
+    case "bear-trap":
+      context.strokeStyle=style.color;context.lineWidth=Math.max(1,u*.055);context.beginPath();
+      context.arc(0,.28,u*.29,Math.PI,Math.PI*2);context.stroke();
+      line([[-.27,.28],[-.17,.14],[-.07,.28],[.03,.14],[.13,.28],[.23,.14]],style.color,u*.045);break;
+    case "zeroed":
+      circle(0,-.45,.15,"rgba(57,67,75,.72)","#d6e0e5",u*.025);text("0",0,-.45,u*.17,"#f1f5f7");break;
+  }
+  // Small labeled chips remain visible even when several ailments overlap.
+  const angle=-Math.PI/2+(total>1?(index/(total))*Math.PI*1.55:0);
+  const bx=Math.cos(angle)*u*.49,by=Math.sin(angle)*u*.26-u*.30;
+  context.globalAlpha=.98;context.fillStyle="rgba(18,24,34,.88)";
+  context.beginPath();context.arc(bx,by,u*.115,0,Math.PI*2);context.fill();
+  context.strokeStyle=style.color;context.lineWidth=Math.max(1,u*.025);context.stroke();
+  context.fillStyle=style.color;context.font=`900 ${Math.max(7,u*.15)}px sans-serif`;
+  context.textAlign="center";context.textBaseline="middle";context.fillText(style.glyph,bx,by+.2);
+  context.restore();return true;
+}
+function v149DrawActorStatusAilmentEffects(context,cx,cy,size,actor,isPlayer=false,now=performance.now()){
+  if(state.scene!=="dungeon")return 0;
+  const ids=v149GetActorVisualStatusIds(actor,isPlayer);if(!ids.length)return 0;
+  const phase=now/1000;
+  ids.forEach((id,index)=>v149DrawStatusAilmentMark(context,cx,cy,size,id,phase,index,ids.length));
+  return ids.length;
+}
+
+/* Draw after the species sprite so ailment cues remain legible for every
+   monster family, including the custom Ice Guardian boss art. */
+const v149LegacyDrawMonsterSprite=drawMonsterSprite;
+drawMonsterSprite=function(context,monster,cx,cy,size){
+  const result=v149LegacyDrawMonsterSprite(context,monster,cx,cy,size);
+  if(monster&&monster.hp>0)v149DrawActorStatusAilmentEffects(context,cx,cy,size,monster,false);
+  return result;
+};
+const v149LegacyDrawPlayerSprite=drawPlayerSprite;
+drawPlayerSprite=function(context,cx,cy,size,dir,motionState){
+  const result=v149LegacyDrawPlayerSprite(context,cx,cy,size,dir,motionState);
+  v149DrawActorStatusAilmentEffects(context,cx,cy,size,state.player,true);
+  return result;
+};
+
+function v149ClearActorStatusAilments(actor){
+  if(!actor||typeof actor!=="object")return 0;
+  const count=Array.isArray(actor.statusEffects)?actor.statusEffects.length:0;
+  actor.statusEffects=[];
+  actor.statusEffectTurns={};
+  actor.statusEffectAppliedAt={};
+  return count;
+}
+function v149ClearPartyStatusAilmentsOnVillageReturn(){
+  let cleared=0;const seen=new Set();
+  for(const list of [state.companions,state.companionStorage]){
+    if(!Array.isArray(list))continue;
+    for(const actor of list){
+      if(!actor||seen.has(actor))continue;
+      seen.add(actor);cleared+=v149ClearActorStatusAilments(actor);
+    }
+  }
+  // Sakura's status effects are already reset by the original exit commit;
+  // make the intent explicit and defensive for alternate return callers.
+  if(state.playerEffects&&typeof state.playerEffects==="object")state.playerEffects={};
+  return cleared;
+}
+const v149LegacyHealAllCompanionsOnVillageReturn=v112HealAllCompanionsOnVillageReturn;
+v112HealAllCompanionsOnVillageReturn=function(){
+  const healed=v149LegacyHealAllCompanionsOnVillageReturn();
+  v149ClearPartyStatusAilmentsOnVillageReturn();
+  return healed;
+};
+const v149LegacyCommitDungeonReturnToVillage=commitDungeonReturnToVillage;
+commitDungeonReturnToVillage=function(reason="dungeon-return",notice="ダンジョンから村へ戻りました。"){
+  // Clear active and stored allies before the first village save. The base
+  // return flow then moves fallen allies and its normal heal/save pass runs.
+  v149ClearPartyStatusAilmentsOnVillageReturn();
+  return v149LegacyCommitDungeonReturnToVillage(reason,notice);
+};
+
+function runSakuraV149StatusAilmentChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const old={companions:state.companions,storage:state.companionStorage,playerEffects:state.playerEffects,
+    status:state.status,scene:state.scene,player:state.player};
+  try{
+    add("VERSION: status ailment update is v0.149.0",VERSION==="v0.149.0",VERSION);
+    const examples=["眠り","混乱","麻痺","毒","踊り","凍結","封印"];
+    const normalized=examples.map(v149NormalizeVisualStatusId);
+    add("STATUS-01: sleep/confusion/paralysis/poison/dance/freeze/seal are recognized",
+      normalized.join(",")==="sleep,confusion,paralysis,poison,dance,freeze,seal",normalized.join(","));
+    const actor={statusEffects:[...examples],statusEffectTurns:Object.fromEntries(examples.map((_,i)=>[String(i),5])),statusEffectAppliedAt:{sleep:0}};
+    const actorIds=v149GetActorVisualStatusIds(actor,false);
+    add("VISUAL-01: every named ailment has a distinct on-character presentation",
+      actorIds.length===7&&actorIds.includes("seal")&&actorIds.includes("freeze")&&actorIds.includes("poison"),actorIds.join(","));
+    const mockMethods=new Set(["save","restore","translate","rotate","scale","beginPath","arc","fill","stroke","fillRect","moveTo","lineTo","closePath","ellipse","fillText"]);
+    const mockContext=new Proxy({}, {get(target,key){if(mockMethods.has(key))return ()=>{};return target[key];},set(target,key,value){target[key]=value;return true;}});
+    let drawOk=true;
+    try{for(const id of V149_STATUS_VISUAL_ORDER)v149DrawStatusAilmentMark(mockContext,20,20,48,id,1.25,V149_STATUS_VISUAL_ORDER.indexOf(id),V149_STATUS_VISUAL_ORDER.length);}catch(error){drawOk=false;}
+    add("VISUAL-02: all supported ailment renderers complete without canvas errors",drawOk,`${V149_STATUS_VISUAL_ORDER.length} visual types`);
+    let overlayTextCalls=0;
+    const overlayContext=new Proxy({}, {get(target,key){if(key==="fillText")return ()=>{overlayTextCalls++;};if(mockMethods.has(key))return ()=>{};return target[key];},set(target,key,value){target[key]=value;return true;}});
+    state.scene="dungeon";
+    drawMonsterSprite(overlayContext,{hp:10,statusEffects:["seal"],statusEffectTurns:{seal:4}},20,20,48);
+    const monsterOverlay=overlayTextCalls>0;overlayTextCalls=0;
+    state.playerEffects={freeze:{turns:3,appliedAt:1}};
+    drawPlayerSprite(overlayContext,20,20,48,"down",null);
+    const playerOverlay=overlayTextCalls>0;
+    add("VISUAL-03: enemy/companion sprite and Sakura sprite draw their status overlay",monsterOverlay&&playerOverlay,`monster=${monsterOverlay}; player=${playerOverlay}`);
+    const active={statusEffects:["眠り","封印","凍結"],statusEffectTurns:{sleep:5,seal:7,freeze:3},statusEffectAppliedAt:{sleep:1}};
+    const stored={statusEffects:["毒","麻痺"],statusEffectTurns:{poison:4,paralysis:2},statusEffectAppliedAt:{poison:1}};
+    state.companions=[active];state.companionStorage=[stored];state.playerEffects={sleep:{turns:5,appliedAt:1},seal:{turns:3,appliedAt:1}};
+    const cleared=v149ClearPartyStatusAilmentsOnVillageReturn();
+    const clearOk=cleared===5&&active.statusEffects.length===0&&stored.statusEffects.length===0&&
+      Object.keys(active.statusEffectTurns).length===0&&Object.keys(stored.statusEffectAppliedAt).length===0&&
+      Object.keys(state.playerEffects).length===0;
+    add("RETURN-01: village return clears Sakura, active companions and stored companions",clearOk,`cleared=${cleared}; player=${Object.keys(state.playerEffects).length}; active=${active.statusEffects.length}; stored=${stored.statusEffects.length}`);
+    const returnActive={maxHp:50,hp:12,statusEffects:["sleep","seal"],statusEffectTurns:{sleep:5,seal:3},statusEffectAppliedAt:{sleep:1}};
+    const returnStored={maxHp:40,hp:0,statusEffects:["poison","freeze"],statusEffectTurns:{poison:4,freeze:2},statusEffectAppliedAt:{poison:1}};
+    state.companions=[returnActive];state.companionStorage=[returnStored];state.playerEffects={poison:{turns:4,appliedAt:1}};
+    const healedOnReturn=v112HealAllCompanionsOnVillageReturn();
+    const returnHookOk=healedOnReturn===2&&returnActive.hp===50&&returnStored.hp===40&&
+      returnActive.statusEffects.length===0&&returnStored.statusEffects.length===0&&
+      Object.keys(returnActive.statusEffectTurns).length===0&&Object.keys(returnStored.statusEffectAppliedAt).length===0&&
+      Object.keys(state.playerEffects).length===0;
+    add("RETURN-02: the existing village-return healing hook also clears all stored/active ally status clocks",returnHookOk,`healed=${healedOnReturn}; active=${returnActive.hp}/${returnActive.maxHp}; stored=${returnStored.hp}/${returnStored.maxHp}`);
+    state.scene="dungeon";state.playerEffects={sleep:{turns:5,appliedAt:1},seal:{turns:2,appliedAt:1}};
+    add("VISUAL-04: Sakura playerEffects are read for the same status-effect overlay",
+      v149GetActorVisualStatusIds(state.player,true).join(",")==="sleep,seal",v149GetActorVisualStatusIds(state.player,true).join(","));
+    add("SAVE-01: save format versions remain unchanged",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,
+      `save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  }catch(error){add("v0.149.0 status ailment check exception",false,String(error?.stack||error));}
+  finally{
+    state.companions=old.companions;state.companionStorage=old.storage;state.playerEffects=old.playerEffects;
+    state.status=old.status;state.scene=old.scene;state.player=old.player;
+  }
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV149StatusAilmentChecks=runSakuraV149StatusAilmentChecks;
+window.getSakuraV149StatusAilmentInfo=()=>({
+  version:VERSION,visualStatuses:V149_STATUS_VISUAL_ORDER.map(id=>({id,...V149_STATUS_VISUAL_STYLE[id]})),
+  clearsOnVillageReturn:["Sakura","active companions","companion storage"],
+  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
 });
 
 
