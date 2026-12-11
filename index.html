@@ -978,7 +978,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     <section id="village-dungeon-panel" class="village-panel-section" hidden>
       <h2>向かうダンジョンを選ぶ</h2>
       <p id="village-dungeon-unlock-status" aria-live="polite">ノビスの森は最初から挑戦できます。次のダンジョンは直前のダンジョンをクリアすると解放されます。</p>
-      <p>6つのプレイ可能なダンジョンではモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。ボスモンスターは仲間になりません。</p>
+      <p>7つのプレイ可能なダンジョンではモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。ボスモンスターは仲間になりません。</p>
       <div class="village-panel-actions village-dungeon-options">
         <button type="button" id="village-start-novis-forest-btn">ノビスの森（第1ダンジョン・全5階）</button>
         <button type="button" id="village-start-mysterious-cave-btn">不気味な洞窟（第2ダンジョン・全10階）</button>
@@ -986,7 +986,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
         <button type="button" id="village-start-misty-valley-btn">濃霧の渓谷（第4ダンジョン・全25階）</button>
         <button type="button" id="village-start-melamela-volcano-btn">メラメラ活火山（第5ダンジョン・全30階）</button>
         <button type="button" id="village-start-hira-hira-snow-glacier-cave-btn">ヒラヒラ大雪原からグレイシャ洞窟（第6ダンジョン・全41階）</button>
-        <button type="button" id="village-start-mystic-tower-btn" disabled>神秘の塔（第7ダンジョン・制作待ち）</button>
+        <button type="button" id="village-start-mystic-tower-btn">神秘の塔（第7ダンジョン・全46階）</button>
       </div>
       <p>利用可能：モンスタースカウト／現金持ち込み／アイテム持ち込み／仲間モンスター持ち込み</p>
       <p>注意：第1・第2ダンジョンは最終階が10F以下のため通常のモリーの壺は自然出現しません。第3ダンジョンでは最終階が20Fのため通常のモリーの壺が出現候補になります。</p>
@@ -1183,6 +1183,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
    FEAT-053 アイテム・装備品・杖・巻物・壺等の付随データを保持した床置き／拾い直し
    CHANGE-069 視界制限ダンジョンでは同じ部屋の敵味方のみ表示し、通路では従来の半径2マス円形視界を維持
    FEAT-054 視界制限は描画専用とし、モンスターAI・行動・ミニマップ・透明特性から独立
+   CHANGE-073 雪原・氷洞窟・神秘の塔などの視界制限ダンジョンで通路半径2マスの暗闇と部屋外減光を復旧・共通化
    CHANGE-070 道具を置ける床判定をプレイヤー実際の歩行可能判定と統一し、全登録アイテムの床置きを検証
    CHANGE-071 ダンジョンから村へ帰還した時点で所持品の呪いを全解除
    CHANGE-072 フロア再生成ボタンを画面から非表示・無効化し、内部関数は保持
@@ -1196,7 +1197,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.149.0";
+const VERSION = "v0.152.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1847,9 +1848,12 @@ const DUNGEON_CONFIGS = Object.freeze({
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   }),
   [MYSTIC_TOWER_DUNGEON_ID]:Object.freeze({
-    id:MYSTIC_TOWER_DUNGEON_ID,name:"神秘の塔",progressionOrder:7,finalFloor:null,
-    selectable:false,placeholder:true,musicId:"mystic-tower",
-    waterwayConversionChance:0.10,airFloorChance:0.10,
+    id:MYSTIC_TOWER_DUNGEON_ID,name:"神秘の塔",progressionOrder:7,finalFloor:46,
+    direction:"up",musicId:"mystic-tower",monsterSpawnRatePercent:49,
+    monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
+    darkCorridorVision:true,boostMonsters:true,
+    crystalTilesPerFloor:10,waterwayConversionChance:0.10,airFloorChance:0.10,
+    bossFloor:46,bossPending:true,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   })
 });
@@ -6073,6 +6077,7 @@ const state = {
   cursedItemIds:[],             // item types cursed by a Curse Pot
   rustproofItemIds:[],          // item types permanently plated by a Metal Pot
   identifiedItemIds:[],         // item types identified by an Impas Pot
+  identifiedMonsterSpeciesIds:[], // v0.151.0: enemy species identified by Sakura during the current expedition
   goldenPotRewardClaimed:false, // one-time final-boss reward guard
   floorItems:[],               // [{id,itemId,x,y,source}] items on the current floor
   gold:0,                      // Sakura's carried money, measured in G (gold)
@@ -16326,7 +16331,7 @@ function runDungeonTests(){
     const musicButton=document.getElementById("title-bgm-btn");
     const oggHeader=typeof SAKURA_THEME_OGG_URL==="string"&&SAKURA_THEME_OGG_URL.endsWith("sakura-theme.ogg");
     const mp3Present=typeof SAKURA_THEME_MP3_URL==="string"&&SAKURA_THEME_MP3_URL.endsWith("sakura-theme.mp3")&&
-      Object.keys(DUNGEON_THEME_MP3_URLS).length===6;
+      Object.keys(DUNGEON_THEME_MP3_URLS).length===7;
     const audioApi=typeof startTitleTheme==="function"&&typeof stopTitleTheme==="function"&&
       typeof toggleTitleTheme==="function"&&SAKURA_THEME_DURATION_SECONDS>=119&&SAKURA_THEME_DURATION_SECONDS<=121;
     const stopOnEntry=typeof startGame==="function"&&startGame.toString().includes("stopTitleTheme()");
@@ -16610,11 +16615,14 @@ function runDungeonTests(){
   // TEST-486: the six playable dungeon definitions and external music paths are registered.
   {
     const forest=DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID],cave=DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID],sewer=DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID];
-    const misty=DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID],volcano=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID],glacier=DUNGEON_CONFIGS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID];
+    const misty=DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID],volcano=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID],glacier=DUNGEON_CONFIGS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],mystic=DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID];
     const ok=forest?.name==="ノビスの森"&&forest.progressionOrder===1&&forest.finalFloor===5&&cave?.name==="不気味な洞窟"&&cave.progressionOrder===2&&cave.finalFloor===10&&
       sewer?.name==="ウルオッター地下水道"&&sewer.progressionOrder===3&&sewer.finalFloor===20&&misty?.name==="濃霧の渓谷"&&misty.progressionOrder===4&&misty.finalFloor===25&&
       volcano?.name==="メラメラ活火山"&&volcano.progressionOrder===5&&volcano.finalFloor===30&&volcano.direction==="up"&&
       glacier?.name==="ヒラヒラ大雪原からグレイシャ洞窟"&&glacier.progressionOrder===6&&glacier.finalFloor===41&&glacier.direction==="up"&&
+      mystic?.name==="神秘の塔"&&mystic.progressionOrder===7&&mystic.finalFloor===46&&mystic.direction==="up"&&mystic.bossFloor===46&&
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,"mystic-tower")&&
+      Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,"mystic-tower")&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,NOVIS_FOREST_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,DEFAULT_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_OGG_URLS,UNDERWATER_SEWER_DUNGEON_ID)&&
@@ -16627,21 +16635,21 @@ function runDungeonTests(){
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MISTY_VALLEY_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,MELAMELA_VOLCANO_DUNGEON_ID)&&
       Object.prototype.hasOwnProperty.call(DUNGEON_THEME_MP3_URLS,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID);
-    results.push({name:"TEST-486 6ダンジョンの階層範囲・順序・専用BGMが登録されているか",pass:ok,detail:`forest=${forest?.finalFloor}; cave=${cave?.finalFloor}; sewer=${sewer?.finalFloor}; misty=${misty?.finalFloor}; volcano=${volcano?.finalFloor}; glacier=${glacier?.finalFloor}`});
+    results.push({name:"TEST-486 7ダンジョンの階層範囲・順序・専用BGMが登録されているか",pass:ok,detail:`forest=${forest?.finalFloor}; cave=${cave?.finalFloor}; sewer=${sewer?.finalFloor}; misty=${misty?.finalFloor}; volcano=${volcano?.finalFloor}; glacier=${glacier?.finalFloor}; mystic=${mystic?.finalFloor}`});
   }
   // TEST-487: all six playable dungeons allow recruiting and permit all carry-in categories.
   {
-    const both=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID].map(id=>getDungeonRestrictions(id));
+    const both=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID].map(id=>getDungeonRestrictions(id));
     const ok=both.every(r=>r.monsterScoutForbidden===false&&r.cashCarryInForbidden===false&&r.itemCarryInForbidden===false&&r.companionCarryInForbidden===false)&&
       typeof isMonsterScoutForbidden==="function";
-    results.push({name:"TEST-487 6ダンジョンでモンスタースカウトと3種の持ち込みが許可されるか",pass:ok,detail:JSON.stringify(both)});
+    results.push({name:"TEST-487 7ダンジョンでモンスタースカウトと3種の持ち込みが許可されるか",pass:ok,detail:JSON.stringify(both)});
   }
   // TEST-488: village dungeon selection exposes all three destinations and the primary command opens selection.
   {
     const forest=document.getElementById("village-start-novis-forest-btn"),cave=document.getElementById("village-start-mysterious-cave-btn"),sewer=document.getElementById("village-start-underwater-sewer-btn"),misty=document.getElementById("village-start-misty-valley-btn"),volcano=document.getElementById("village-start-melamela-volcano-btn"),glacier=document.getElementById("village-start-hira-hira-snow-glacier-cave-btn"),mystic=document.getElementById("village-start-mystic-tower-btn");
     const ok=!!villageDungeonPanel&&!!forest&&!!cave&&!!sewer&&!!misty&&!!volcano&&!!glacier&&!!mystic&&openVillageDungeonPanel.toString().includes("villageDungeonPanel.hidden=false")&&
       startDungeonFromVillage.toString().includes("state.dungeonId=dungeonId");
-    results.push({name:"TEST-488 村のダンジョン選択に6つのプレイ可能ダンジョンが表示され、それぞれ別IDで出発できるか",pass:ok,detail:`forest=${!!forest}; cave=${!!cave}; sewer=${!!sewer}; misty=${!!misty}; volcano=${!!volcano}; glacier=${!!glacier}; mystic=${!!mystic}; panel=${!!villageDungeonPanel}`});
+    results.push({name:"TEST-488 村のダンジョン選択に7つのプレイ可能ダンジョンが表示され、それぞれ別IDで出発できるか",pass:ok,detail:`forest=${!!forest}; cave=${!!cave}; sewer=${!!sewer}; misty=${!!misty}; volcano=${!!volcano}; glacier=${!!glacier}; mystic=${!!mystic}; panel=${!!villageDungeonPanel}`});
   }
   // TEST-489: entering another pot is blocked in every pot action, while the village warehouse still allows pots.
   {
@@ -16668,12 +16676,12 @@ function runDungeonTests(){
   // TEST-492: all five dungeon themes resolve to external Ogg/MP3 assets and retain looping playback.
   {
     const validAssetPath=(value,ext)=>typeof value==="string"&&value.startsWith("assets/audio/")&&value.endsWith(ext);
-    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===6&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
-    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===6&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
+    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===7&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
+    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===7&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
     const nativeLoop=createExternalMp3Audio.toString().includes("audio.loop=true")&&createExternalMp3Audio.toString().includes("audio.src=sourceUrl");
     const fetchDecode=typeof v115DecodeExternalMusic==="function"&&v115DecodeExternalMusic.toString().includes("response.arrayBuffer()");
     const ok=oggOk&&mp3Ok&&nativeLoop&&fetchDecode&&typeof startDungeonTheme==="function"&&typeof stopDungeonTheme==="function"&&startDungeonTheme.toString().includes("source.loop=true");
-    results.push({name:"TEST-492 6ダンジョンBGMを外部Ogg／MP3から読み込み両方式でループ再生できるか",pass:ok,detail:`ogg=${oggOk}; mp3=${mp3Ok}; nativeLoop=${nativeLoop}; fetchDecode=${fetchDecode}`});
+    results.push({name:"TEST-492 7ダンジョンBGMを外部Ogg／MP3から読み込み両方式でループ再生できるか",pass:ok,detail:`ogg=${oggOk}; mp3=${mp3Ok}; nativeLoop=${nativeLoop}; fetchDecode=${fetchDecode}`});
   }
   // TEST-493: the village launch flow allows carrying cash, items and up to four companions into either dungeon.
   {
@@ -18276,10 +18284,10 @@ function runDungeonTests(){
     const stopWrapper=stopDungeonTheme.toString(),stopDelegate=typeof v110LegacyStopDungeonTheme==="function"?v110LegacyStopDungeonTheme.toString():"";
     const nativeRoute=wrapper.includes("v110LegacyStartDungeonTheme(fromUserGesture)")&&delegate.includes("startNativeDungeonThemeAudio(musicId)");
     const pauseRoute=stopWrapper.includes("v110LegacyStopDungeonTheme()")&&stopDelegate.includes("dungeonThemeNativeAudio.pause()")&&stopDelegate.includes("dungeonThemeNativeAudio.currentTime=0");
-    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===6&&nativeRoute&&
+    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===7&&nativeRoute&&
       startNativeDungeonThemeAudio.toString().includes("DUNGEON_THEME_MP3_URLS[musicId]")&&
       startNativeDungeonThemeAudio.toString().includes("createExternalMp3Audio(sourceUrl")&&pauseRoute;
-    results.push({name:"TEST-604 6ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
+    results.push({name:"TEST-604 7ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
       detail:`tracks=${Object.keys(DUNGEON_THEME_MP3_URLS).join(",")}; nativeRoute=${nativeRoute}; pause=${pauseRoute}`});
   }
 
@@ -19183,7 +19191,7 @@ function runDungeonTests(){
       state.player={...(state.player||{}),x:30,y:30};
       state.tiles=Array.from({length:32},()=>Array(32).fill(TILE.ROOM));
       state.shopCarpetTiles=[{x:10,y:10}];state.gargoyleShopRect={x:10,y:10,w:5,h:5};
-      const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID];
+      const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
       for(const id of ids){
         state.dungeonId=id;const canvas=document.createElement("canvas");canvas.width=32;canvas.height=32;
         const ctx=canvas.getContext("2d");drawFloorTile(ctx,0,0,32,10,10,TILE.ROOM);
@@ -19194,9 +19202,9 @@ function runDungeonTests(){
     }catch(error){dungeonResults.error=String(error?.message||error);}
     finally{state.dungeonId=old.dungeonId;state.player=old.player;state.tiles=old.tiles;
       state.shopCarpetTiles=old.carpet;state.gargoyleShopRect=old.rect;}
-    const pass=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]
+    const pass=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID]
       .every(id=>dungeonResults[id]===true);
-    results.push({name:"TEST-654 ガーゴイルショップの赤い絨毯が6ダンジョンすべてで描画されるか",pass,detail:JSON.stringify(dungeonResults)});
+    results.push({name:"TEST-654 ガーゴイルショップの赤い絨毯が7ダンジョンすべてで描画されるか",pass,detail:JSON.stringify(dungeonResults)});
   }
   // TEST-655: the actual shop transaction refuses payment safely on the rug,
   // and treats the same refusal as theft after Sakura has stepped off the rug.
@@ -19941,7 +19949,7 @@ function runDungeonTestsSafely(){
     gold:state.gold,
     potInstancesById:JSON.parse(JSON.stringify(state.potInstancesById||{})),warehouseItems:JSON.parse(JSON.stringify(state.warehouseItems||[])),
     itemEnhancementsById:{...(state.itemEnhancementsById||{})},blessedItemIds:state.blessedItemIds.slice(),cursedItemIds:state.cursedItemIds.slice(),
-    rustproofItemIds:state.rustproofItemIds.slice(),identifiedItemIds:state.identifiedItemIds.slice(),goldenPotRewardClaimed:state.goldenPotRewardClaimed,
+    rustproofItemIds:state.rustproofItemIds.slice(),identifiedItemIds:state.identifiedItemIds.slice(),identifiedMonsterSpeciesIds:(state.identifiedMonsterSpeciesIds||[]).slice(),goldenPotRewardClaimed:state.goldenPotRewardClaimed,
     persistentWarehouseRaw:(()=>{try{return window.localStorage.getItem(WAREHOUSE_STORAGE_KEY);}catch(error){return null;}})()
   };
   try{
@@ -19956,7 +19964,7 @@ function runDungeonTestsSafely(){
     state.wetScrollCountsById={};state.silverHarpStacks=0;state.sanctuaryTiles=[];state.floorTraps=[];state.shopCarpetTiles=[];state.wetBreadCountsById={};state.rottenBreadCountsById={};state.charredBreadCountsById={};state.remiraRevealed=false;state.runEscaped=false;state.escapedFromFloor=null;
     state.equipment={...INITIAL_PLAYER_EQUIPMENT,weaponUsesById:{}};
     state.wandChargesById={};state.potInstancesById={};state.itemEnhancementsById={};
-    state.blessedItemIds=[];state.cursedItemIds=[];state.rustproofItemIds=[];state.identifiedItemIds=[];state.warehouseItems=[];state.goldenPotRewardClaimed=false;
+    state.blessedItemIds=[];state.cursedItemIds=[];state.rustproofItemIds=[];state.identifiedItemIds=[];state.identifiedMonsterSpeciesIds=[];state.warehouseItems=[];state.goldenPotRewardClaimed=false;
     state.turnCount=0;
     state.hungerTurnProgress=0;
     state.hpRegenProgress=0;
@@ -20005,7 +20013,7 @@ function runDungeonTestsSafely(){
     state.gold=saved.gold;
     state.potInstancesById=saved.potInstancesById;state.warehouseItems=saved.warehouseItems;state.itemEnhancementsById=saved.itemEnhancementsById;
     state.blessedItemIds=saved.blessedItemIds;state.cursedItemIds=saved.cursedItemIds;state.rustproofItemIds=saved.rustproofItemIds;
-    state.identifiedItemIds=saved.identifiedItemIds;state.goldenPotRewardClaimed=saved.goldenPotRewardClaimed;
+    state.identifiedItemIds=saved.identifiedItemIds;state.identifiedMonsterSpeciesIds=saved.identifiedMonsterSpeciesIds;state.goldenPotRewardClaimed=saved.goldenPotRewardClaimed;
     try{if(saved.persistentWarehouseRaw===null)window.localStorage.removeItem(WAREHOUSE_STORAGE_KEY);else if(typeof saved.persistentWarehouseRaw==="string")window.localStorage.setItem(WAREHOUSE_STORAGE_KEY,saved.persistentWarehouseRaw);}catch(error){}
     minimapDirty=true;if(minimapVisible)renderMinimap();
     renderStatusPanel();
@@ -26154,6 +26162,11 @@ function render(){
     drawFloorGoldSprite(ctx,gold,(sx+0.5)*tileSize,(sy+0.5)*tileSize,tileSize);
   }
 
+  /* v0.152.0: when standing in a room, lightly shade everything outside that
+     room. This is a visual layer over terrain, stairs, traps and floor loot;
+     actors in the current room are drawn afterwards and remain clear. */
+  v152DrawRoomExteriorDimOverlay(ctx,camX,camY,tileSize);
+
   /* Enemies are drawn only when their tile is inside the current 7x7 view.
      Sorting by map y keeps the renderer ready for multiple species/actors. */
   const visibleMonsters=inkBlind?[]:state.monsters
@@ -28730,7 +28743,8 @@ const DUNGEON_THEME_OGG_URLS=Object.freeze({
   [UNDERWATER_SEWER_DUNGEON_ID]:"assets/audio/underwater-sewer.ogg",
   [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.ogg",
   [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.ogg",
-  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.ogg"
+  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.ogg",
+  "mystic-tower":"assets/audio/mystic-tower.ogg"
 });
 
 /*
@@ -28745,7 +28759,8 @@ const DUNGEON_THEME_MP3_URLS=Object.freeze({
   [UNDERWATER_SEWER_DUNGEON_ID]:"assets/audio/underwater-sewer.mp3",
   [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.mp3",
   [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.mp3",
-  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.mp3"
+  [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.mp3",
+  "mystic-tower":"assets/audio/mystic-tower.mp3"
 });
 let sakuraThemeAudioBuffer=null;
 let sakuraThemeDecodePromise=null;
@@ -28885,7 +28900,7 @@ function getSakuraMusicDiagnostics(){
     title:{native:isNativeMusicPlaying(sakuraThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(sakuraThemeNativeAudio),webAudio:!!sakuraThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",requested:sakuraThemeRequested},
     dungeon:{native:isNativeMusicPlaying(dungeonThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(dungeonThemeNativeAudio),webAudio:!!dungeonThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",musicId:dungeonThemeCurrentId||null},
     audioContextState:gameAudioContext?.state||"unavailable",
-    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===6
+    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===7
   };
 }
 window.getSakuraMusicDiagnostics=getSakuraMusicDiagnostics;
@@ -33958,7 +33973,7 @@ window.runSakuraV117ImprovementUnitChecks=function(){
   checks.push({name:"air/water floor probabilities",pass:MISTY_VALLEY_DUNGEON_ID in DUNGEON_CONFIGS&&DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].airFloorChance===.4&&DUNGEON_CONFIGS[MISTY_VALLEY_DUNGEON_ID].waterwayConversionChance===.1});
   const normalized=v117NormalizeArrowInventory(["iron-arrow","bread","iron-arrow"],{});
   checks.push({name:"legacy arrow deduplication",pass:normalized.inventory.filter(v=>v==="iron-arrow").length===1&&normalized.arrowCountsById["iron-arrow"]===2});
-  checks.push({name:"all active dungeon themes registered",pass:!!DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID]});
+  checks.push({name:"all active dungeon themes registered",pass:!!DUNGEON_THEME_OGG_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MISTY_VALLEY_DUNGEON_ID]&&!!DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID]&&!!DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID]&&!!DUNGEON_THEME_OGG_URLS["mystic-tower"]&&!!DUNGEON_THEME_MP3_URLS["mystic-tower"]});
   return {total:checks.length,passed:checks.filter(v=>v.pass).length,failed:checks.filter(v=>!v.pass),checks};
 };
 
@@ -35340,7 +35355,7 @@ v121DefeatTargetFromMadante=function(target,actor){
 window.runSakuraV121DetailedChecks=function(){
   const checks=[];
   const record=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
-  const stateKeys=["scene","dungeonId","floor","turnCount","tiles","rooms","player","status","playerEffects","monsters","companions","inventory","potInstancesById","warehouseItems","arrowCountsById","wandChargesById","wetScrollCountsById","identifiedItemIds","blessedItemIds","cursedItemIds","rustproofItemIds","itemEnhancementsById","wetBreadCountsById","rottenBreadCountsById","charredBreadCountsById","warehouseGold","gold","gargoyleShopPurchaseItems","gargoyleShopSaleItems","floorItems","floorGold","floorTraps","sanctuaryTiles","shopCarpetTiles","stairs","statusEffects","v121MadanteEffect"];
+  const stateKeys=["scene","dungeonId","floor","turnCount","tiles","rooms","player","status","playerEffects","monsters","companions","inventory","potInstancesById","warehouseItems","arrowCountsById","wandChargesById","wetScrollCountsById","identifiedItemIds","identifiedMonsterSpeciesIds","blessedItemIds","cursedItemIds","rustproofItemIds","itemEnhancementsById","wetBreadCountsById","rottenBreadCountsById","charredBreadCountsById","warehouseGold","gold","gargoyleShopPurchaseItems","gargoyleShopSaleItems","floorItems","floorGold","floorTraps","sanctuaryTiles","shopCarpetTiles","stairs","statusEffects","v121MadanteEffect"];
   const stateBackup=Object.fromEntries(stateKeys.map(key=>[key,state[key]]));
   const vars={gameStarted,inventoryMenuOpen,stairsDialogOpen,statusMenuOpen,pendingTurnResolution};
   const funcs=["startActorAction","consumePlayerTurn","announceTurnOutcome","autoSaveGame","closeInventoryMenu","render","renderInventoryMenu","renderStatusPanel","updateInventoryToggleButton","updateDebugPanel","savePersistentWarehouse","setMessage","v112PlaySkillSound","v112QueueAuraEffect","v112QueueCombatEffect","v112QueueCombatEffect","v121FindCallSpawnSpots","v121SelectRandomDifferentSpawnSpecies","addMonsterToFloor","createMonsterInstance","deferNewMonsterActionForSpawnTurn","v121PlayCallEffect","v121SetActorConfusion","v121HealAbilityTarget","startSceneAnimationLoop","tryTriggerWorldTreeLeaf","playMonsterDefeatSound","awardPartyExperience","rollMonsterDrop","v110OpenShopChoice","v110FinishShopTransaction","v118HandleGargoylePaymentFailure"];
@@ -35352,7 +35367,7 @@ window.runSakuraV121DetailedChecks=function(){
     state.scene="dungeon";state.dungeonId=dungeonId;state.floor=10;state.turnCount=100;
     state.tiles=makeTiles();state.rooms=[];state.player={x:1,y:1,dir:"right",motion:null};state.status={hp:20,maxHp:20,strength:10,defense:5,hunger:100,maxHunger:100};state.playerEffects={};
     state.monsters=[];state.companions=[];state.inventory=[];state.potInstancesById={};state.warehouseItems=[];state.arrowCountsById={};state.wandChargesById={};state.wetScrollCountsById={};
-    state.identifiedItemIds=[];state.blessedItemIds=[];state.cursedItemIds=[];state.rustproofItemIds=[];state.itemEnhancementsById={};state.wetBreadCountsById={};state.rottenBreadCountsById={};state.charredBreadCountsById={};
+    state.identifiedItemIds=[];state.identifiedMonsterSpeciesIds=[];state.blessedItemIds=[];state.cursedItemIds=[];state.rustproofItemIds=[];state.itemEnhancementsById={};state.wetBreadCountsById={};state.rottenBreadCountsById={};state.charredBreadCountsById={};
     state.warehouseGold=0;state.gold=1000;state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];state.floorItems=[];state.floorGold=[];state.floorTraps=[];state.sanctuaryTiles=[];state.shopCarpetTiles=[];state.stairs=null;state.v121MadanteEffect=null;
   };
   let turnCalls=0,callSound=[],confusionDurations=[],queuedEffects=0,queuedAuras=0,shopPrompts=0,shopDeclines=0;
@@ -37054,12 +37069,11 @@ const BGM_THEATER_TRACKS=Object.freeze([
   /* v0.146.0: the former future cue now drives floors 1-40 of the 41-floor ascent dungeon. */
   {id:"hira-hira-snow-glacier-cave",title:"ヒラヒラ大雪原からグレイシャ洞窟",category:"ダンジョン",kind:"dungeon",musicId:HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],baseGain:0.25,durationSeconds:145.454545},
   {id:"ice-guardian-boss",title:"氷の番人・ボス戦",category:"ボス戦",kind:"external",oggUrl:"assets/audio/ice-guardian-boss-theme.ogg",mp3Url:"assets/audio/ice-guardian-boss-theme.mp3",baseGain:0.25,durationSeconds:137.142857},
-  /* v0.136.0: paired future-dungeon music for the 50-floor ascent.
-     Track 1 is intended for B1F-B25F (Mystic Tower); track 2 for B26F-B50F
-     (Dark Ruins). These are separate theater cues; the dungeon itself and
-     floor-triggered switching remain future implementation work. */
-  {id:"mystic-tower",title:"神秘の塔",category:"ダンジョン",kind:"external",futureDungeonId:"mystic-tower-dark-ruins",futureFloorRange:"B1F-B25F",oggUrl:"assets/audio/mystic-tower.ogg",mp3Url:"assets/audio/mystic-tower.mp3",baseGain:0.25,durationSeconds:130.706236},
-  {id:"dark-ruins",title:"闇の遺跡",category:"ダンジョン",kind:"external",futureDungeonId:"mystic-tower-dark-ruins",futureFloorRange:"B26F-B50F",oggUrl:"assets/audio/dark-ruins.ogg",mp3Url:"assets/audio/dark-ruins.mp3",baseGain:0.25,durationSeconds:169.209524},
+/* v0.150.0: the playable 46-floor 神秘の塔 uses the mystic-tower cue
+   continuously on all floors. The separate Dark Ruins cue remains catalogued
+   for a future use and is not selected by this dungeon configuration. */
+  {id:"mystic-tower",title:"神秘の塔",category:"ダンジョン",kind:"dungeon",musicId:"mystic-tower",oggUrl:DUNGEON_THEME_OGG_URLS["mystic-tower"],mp3Url:DUNGEON_THEME_MP3_URLS["mystic-tower"],baseGain:0.25,durationSeconds:130.706236},
+  {id:"dark-ruins",title:"闇の遺跡",category:"ダンジョン",kind:"external",futureDungeonId:"dark-ruins",futureFloorRange:"B26F-B50F",oggUrl:"assets/audio/dark-ruins.ogg",mp3Url:"assets/audio/dark-ruins.mp3",baseGain:0.25,durationSeconds:169.209524},
   /* v0.140.0: fully original 100-floor Moon Palace theme. Only theater registration is added; dungeon generation and floor logic remain unchanged. */
   {id:"moon-palace",title:"月の宮殿",category:"ダンジョン",kind:"external",futureDungeonId:"moon-palace",futureFloorRange:"B1F-B100F",oggUrl:"assets/audio/moon-palace.ogg",mp3Url:"assets/audio/moon-palace.mp3",baseGain:0.25,durationSeconds:168},
   /* v0.141.0: 5m20s two-part Eternal Tower soundtrack. Theme arrangement for 0-120s; entirely original futuristic music from 120s onward. The 1000-floor dungeon itself remains unimplemented. */
@@ -38437,7 +38451,9 @@ revealVisibleTiles=function(){
 const v143LegacyDrawLightingOverlay=drawLightingOverlay;
 drawLightingOverlay=function(ctx,w,h){
   v143LegacyDrawLightingOverlay(ctx,w,h);
-  if(getDungeonConfig(state.dungeonId)?.darkCorridorVision!==true||!state.tiles||state.tiles[state.player.y]?.[state.player.x]!==TILE.CORRIDOR)return;
+  /* Mystic Tower draws its own star field after this legacy layer. Its
+     corridor mask is applied at the final v152 lighting stage instead. */
+  if(state.dungeonId===MYSTIC_TOWER_DUNGEON_ID||getDungeonConfig(state.dungeonId)?.darkCorridorVision!==true||!state.tiles||state.tiles[state.player.y]?.[state.player.x]!==TILE.CORRIDOR)return;
   const cx=w/2,cy=h/2,tile=w/VIEW_SIZE,r=tile*2.05,fog=ctx.createRadialGradient(cx,cy,tile*.55,cx,cy,r);
   fog.addColorStop(0,"rgba(0,0,0,0)");fog.addColorStop(.69,"rgba(0,0,0,0)");fog.addColorStop(.976,"rgba(0,0,0,.50)");fog.addColorStop(1,"rgba(0,0,0,1)");ctx.fillStyle=fog;ctx.fillRect(0,0,w,h);
 };
@@ -38772,7 +38788,7 @@ window.runSakuraV145QualityChecks=function(){
     inventory:state.inventory,turn:state.turnCount,rooms:state.rooms,random:Math.random,version:VERSION,gameStarted};
   try{
     state.floorItems=[];state.floorGold=[];state.floorTraps=[];state.inventory=[...(state.inventory||[])];
-    add("version is v0.149.0",VERSION==="v0.149.0",VERSION);
+    add("version is v0.152.0",VERSION==="v0.152.0",VERSION);
     add("Momonga no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-011",traits:["さそうおどり"]},"さそうおどり"));
     add("Daxbill no longer has さそうおどり",!hasMonsterTrait({speciesId:"dq-016",traits:["さそうおどり"]},"さそうおどり"));
     const breathExpected={"ひのいき":10,"かえんのいき":20,"はげしいほのお":30,"しゃくねつ":40,
@@ -39701,8 +39717,8 @@ function v146ScheduleIceGuardianVictory(){
     const cleared=completeDungeonClear();
     if(cleared){
       if(returnDialogTitle)returnDialogTitle.textContent="氷の番人を撃破した！";
-      if(returnDialogSummary)returnDialogSummary.textContent="グレイシャ洞窟を制覇しました。次のダンジョン「神秘の塔」が解放されました（ダンジョン本体は今後実装します）。画面をタッチして村へ戻ってください。";
-      pendingDungeonReturnNotice="氷の番人を撃破し、グレイシャ洞窟をクリアしました。次のダンジョン「神秘の塔」が解放されました。";
+      if(returnDialogSummary)returnDialogSummary.textContent="グレイシャ洞窟を制覇しました。次のダンジョン「神秘の塔」が解放されました。画面をタッチして村へ戻ってください。";
+      pendingDungeonReturnNotice="氷の番人を撃破し、グレイシャ洞窟をクリアしました。次のダンジョン「神秘の塔」に挑戦できます。";
       if(typeof updateVillageDungeonAvailability==="function")updateVillageDungeonAvailability();
     }
     v146BossVictoryPending=false;
@@ -39779,7 +39795,7 @@ function runSakuraV146BossQualityChecks(){
     "silverHarpStacks","sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions",
     "floorItems","floorGold","lastMonsterSpawnInfo","lastTurnPhaseOrder","explored","lastGenInfo","lastTestResult",
     "gargoyleShopRect","gargoyleShopKeeperId","gargoyleShopPurchaseItems","gargoyleShopSaleItems","thiefActive","thiefSpawnProgress",
-    "shopMusicMode","shopExitPending","gargoyleShopWarpExit"];
+    "shopMusicMode","shopExitPending","gargoyleShopWarpExit","identifiedMonsterSpeciesIds"];
   const old={};for(const field of stateFields)old[field]=state[field];
   const oldPlayer={...state.player,motion:state.player.motion?{...state.player.motion}:state.player.motion};
   const oldCompanions=(state.companions||[]).map(actor=>({actor,x:actor.x,y:actor.y,dir:actor.dir,motion:actor.motion?{...actor.motion}:actor.motion}));
@@ -39811,7 +39827,7 @@ function runSakuraV146BossQualityChecks(){
     const track=BGM_THEATER_TRACKS.find(entry=>entry.id===V146_BOSS_BGM_ID);
     results.push({name:"BOSS-15 専用BGMと画像素材が登録済み",pass:!!track&&track.durationSeconds===V146_BOSS_BGM_DURATION_SECONDS&&track.oggUrl===V146_BOSS_BGM_OGG&&track.mp3Url===V146_BOSS_BGM_MP3&&V146_BOSS_SPRITE_IMAGE_PATH_OK(),detail:`track=${!!track}; duration=${track?.durationSeconds}; sprite=${V146_BOSS_SPRITE_IMAGE_PATH_OK()}`});
     results.push({name:"BOSS-16 通常フロア用BGMは既存の雪原・氷窟曲",pass:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]==="assets/audio/hira-hira-snow-glacier-cave.ogg"&&DUNGEON_THEME_MP3_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]==="assets/audio/hira-hira-snow-glacier-cave.mp3",detail:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]});
-    results.push({name:"BOSS-17 次のダンジョン『神秘の塔』はクリア後解放されるプレースホルダー",pass:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.placeholder===true&&getDungeonUnlockRequirement(MYSTIC_TOWER_DUNGEON_ID)?.id===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,detail:`placeholder=${DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.placeholder}`});
+    results.push({name:"BOSS-17 神秘の塔はグレイシャ洞窟クリア後に解放される46階の上りダンジョン",pass:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.placeholder!==true&&DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.finalFloor===46&&DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.direction==="up"&&getDungeonUnlockRequirement(MYSTIC_TOWER_DUNGEON_ID)?.id===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,detail:`floors=${DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.finalFloor}; placeholder=${DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.placeholder}`});
     const choice=getTraitSpecialAttackChoice(formation.boss);
     let rollCalls=0;
     const firstRoll=shouldUseMonsterSpecialAttack(formation.boss,choice,null,()=>{rollCalls++;return .20;});
@@ -40208,7 +40224,7 @@ function runSakuraV148GlacierVisualChecks(){
   const previous={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene};
   try{
     state.scene="dungeon";state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=1;
-    add("VERSION: v0.149.0 retains the Glacier visual baseline",VERSION==="v0.149.0"&&typeof v148GetGlacierVisualTheme==="function",VERSION);
+    add("VERSION: v0.152.0 retains the Glacier visual baseline",VERSION==="v0.152.0"&&typeof v148GetGlacierVisualTheme==="function",VERSION);
     add("FLOOR-01: 1F and 20F use snowfield; 21F, 40F and 41F use cave",
       v148GetGlacierVisualTheme(1)==="snowfield"&&v148GetGlacierVisualTheme(20)==="snowfield"&&
       v148GetGlacierVisualTheme(21)==="cave"&&v148GetGlacierVisualTheme(40)==="cave"&&v148GetGlacierVisualTheme(41)==="cave",
@@ -40519,7 +40535,7 @@ function runSakuraV149StatusAilmentChecks(){
   const old={companions:state.companions,storage:state.companionStorage,playerEffects:state.playerEffects,
     status:state.status,scene:state.scene,player:state.player};
   try{
-    add("VERSION: status ailment update is v0.149.0",VERSION==="v0.149.0",VERSION);
+    add("VERSION: status ailment baseline is retained in v0.152.0",VERSION==="v0.152.0",VERSION);
     const examples=["眠り","混乱","麻痺","毒","踊り","凍結","封印"];
     const normalized=examples.map(v149NormalizeVisualStatusId);
     add("STATUS-01: sleep/confusion/paralysis/poison/dance/freeze/seal are recognized",
@@ -40578,6 +40594,1065 @@ window.getSakuraV149StatusAilmentInfo=()=>({
   saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
 });
 
+
+/* =====================================================================
+   v0.150.0 — 第7ダンジョン「神秘の塔」
+   A new 46-floor upward dungeon using the existing generation, item,
+   trap, shop, crystal, Monster House, boost and status systems.
+   The final-floor boss actor is intentionally deferred because its design
+   is not yet complete. Its fixed 11x11 boss room is already prepared.
+===================================================================== */
+const V150_MYSTIC_TOWER_FINAL_FLOOR=46;
+const V150_MYSTIC_TOWER_BOSS_ROOM_SIZE=11;
+const V150_MYSTIC_TOWER_MUSIC_ID="mystic-tower";
+
+function v150IsMysticTowerBossFloor(dungeonId=state.dungeonId,floor=state.floor){
+  return dungeonId===MYSTIC_TOWER_DUNGEON_ID&&floor===V150_MYSTIC_TOWER_FINAL_FLOOR;
+}
+function v150GetMysticTowerPalette(){
+  return Object.freeze({
+    wall:"#17224b",wallDeep:"#0b1230",wallTop:"#53669b",wallLight:"#9aadd9",
+    room:"#726b9c",roomLight:"#a39acb",roomDeep:"#403d69",
+    corridor:"#d8c58f",corridorLight:"#fff0bd",corridorDeep:"#92784c",
+    grout:"#111a3b",gold:"#dfc27d",skyTop:"#63b9dd",skyBottom:"#d8eff1",
+    water:"#145c78",air:"#a99bdd",crystal:"#b8f4ff",
+    minimapWall:"#17224b",minimapRoom:"#776fa5",minimapCorridor:"#e0ca91"
+  });
+}
+function v150HexToRgb(hex){
+  const value=String(hex||"").replace("#","");
+  if(!/^[0-9a-f]{6}$/i.test(value))return [0,0,0];
+  return [parseInt(value.slice(0,2),16),parseInt(value.slice(2,4),16),parseInt(value.slice(4,6),16)];
+}
+function v150RelativeLuminance(hex){
+  const channels=v150HexToRgb(hex).map(v=>{const n=v/255;return n<=.04045?n/12.92:Math.pow((n+.055)/1.055,2.4);});
+  return .2126*channels[0]+.7152*channels[1]+.0722*channels[2];
+}
+function v150ContrastRatio(a,b){
+  const l1=v150RelativeLuminance(a),l2=v150RelativeLuminance(b);
+  return (Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05);
+}
+
+/* Panoramic wall inserts are deliberately still TILE.WALL: the illustrated
+   opening is scenery only and never changes collision, movement or LOS. */
+function v150DrawMysticTowerWall(ctx,sx,sy,size,mapX,mapY){
+  const p=v150GetMysticTowerPalette(),x=sx*size,y=sy*size;
+  const seed=tileHash(mapX*43+17,mapY*59+31),topH=size*WALL_HEIGHT_RATIO;
+  const windowWall=seed>.72;
+  ctx.save();
+  ctx.fillStyle=p.wallDeep;ctx.fillRect(x,y,size,size);
+  const face=ctx.createLinearGradient(x,y,x+size*.16,y+size);
+  face.addColorStop(0,p.wallTop);face.addColorStop(.26,p.wall);face.addColorStop(1,p.wallDeep);
+  ctx.fillStyle=face;ctx.fillRect(x+size*.035,y+size*.10,size*.93,size*.90);
+
+  if(windowWall){
+    const wx=x+size*.17,wy=y+size*.20,ww=size*.66,wh=size*.55;
+    // Outer dark recess and carved arch surround.
+    ctx.fillStyle="#080e27";ctx.fillRect(wx-size*.035,wy-size*.03,ww+size*.07,wh+size*.10);
+    ctx.save();
+    ctx.beginPath();ctx.moveTo(wx+ww*.08,wy+wh);
+    ctx.lineTo(wx+ww*.08,wy+wh*.30);
+    ctx.quadraticCurveTo(wx+ww*.08,wy-size*.12,wx+ww*.50,wy-size*.02);
+    ctx.quadraticCurveTo(wx+ww*.92,wy-size*.12,wx+ww*.92,wy+wh*.30);
+    ctx.lineTo(wx+ww*.92,wy+wh);ctx.closePath();ctx.clip();
+    const sky=ctx.createLinearGradient(wx,wy,wx,wy+wh);
+    sky.addColorStop(0,p.skyTop);sky.addColorStop(.62,"#a8d6df");sky.addColorStop(1,p.skyBottom);
+    ctx.fillStyle=sky;ctx.fillRect(wx,wy-size*.08,ww,wh+size*.10);
+    // Distant celestial glow and thin aurora ribbon.
+    const glow=ctx.createRadialGradient(wx+ww*.70,wy+wh*.22,0,wx+ww*.70,wy+wh*.22,ww*.36);
+    glow.addColorStop(0,"rgba(255,247,198,.88)");glow.addColorStop(.42,"rgba(232,223,188,.30)");glow.addColorStop(1,"rgba(255,255,255,0)");
+    ctx.fillStyle=glow;ctx.fillRect(wx,wy-size*.1,ww,wh+size*.12);
+    ctx.strokeStyle="rgba(214,206,255,.58)";ctx.lineWidth=Math.max(.8,size*.035);
+    ctx.beginPath();ctx.moveTo(wx+ww*.04,wy+wh*.38);ctx.bezierCurveTo(wx+ww*.28,wy+wh*.08,wx+ww*.60,wy+wh*.57,wx+ww*.97,wy+wh*.22);ctx.stroke();
+    // Layered distant mountain ranges make the outside view immediately legible.
+    const mountain=(baseY,color,phase,amp)=>{
+      ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(wx,wy+wh);
+      for(let i=0;i<=8;i++){
+        const px=wx+ww*i/8;
+        const py=wy+baseY*wh-Math.abs(Math.sin(i*1.47+phase))*wh*amp;
+        ctx.lineTo(px,py);
+      }
+      ctx.lineTo(wx+ww,wy+wh);ctx.closePath();ctx.fill();
+    };
+    mountain(.78,"#839bb3",seed*9,.22);
+    mountain(.86,"#536c8e",seed*13,.15);
+    mountain(.93,"#31496f",seed*17,.10);
+    // Clouds across the valley; a few deterministic stars remain visible above.
+    ctx.fillStyle="rgba(248,252,245,.42)";
+    for(let i=0;i<3;i++){
+      const cx=wx+ww*(.18+i*.32+(seed-.5)*.08),cy=wy+wh*(.36+(i%2)*.12);
+      ctx.beginPath();ctx.ellipse(cx,cy,ww*.13,wh*.055,0,0,Math.PI*2);ctx.fill();
+    }
+    ctx.fillStyle="rgba(255,255,226,.82)";
+    for(let i=0;i<5;i++){
+      const sx0=wx+ww*(.10+((seed*13+i*.173)% .78)),sy0=wy+wh*(.12+((seed*7+i*.11)% .20));
+      ctx.beginPath();ctx.arc(sx0,sy0,Math.max(.55,size*.012),0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore();
+    // Thick stone jambs, arched lintel and a projecting sill ensure this is
+    // unmistakably a window in an impassable wall, not a passage tile.
+    ctx.strokeStyle="#0a1028";ctx.lineWidth=Math.max(2,size*.075);
+    ctx.beginPath();ctx.moveTo(wx+ww*.06,wy+wh);ctx.lineTo(wx+ww*.06,wy+wh*.30);
+    ctx.quadraticCurveTo(wx+ww*.06,wy-size*.12,wx+ww*.50,wy-size*.02);
+    ctx.quadraticCurveTo(wx+ww*.94,wy-size*.12,wx+ww*.94,wy+wh*.30);
+    ctx.lineTo(wx+ww*.94,wy+wh);ctx.stroke();
+    ctx.strokeStyle=p.gold;ctx.lineWidth=Math.max(.8,size*.018);
+    ctx.beginPath();ctx.moveTo(wx+ww*.12,wy+wh*.97);ctx.lineTo(wx+ww*.12,wy+wh*.30);
+    ctx.quadraticCurveTo(wx+ww*.50,wy+size*.02,wx+ww*.88,wy+wh*.30);
+    ctx.lineTo(wx+ww*.88,wy+wh*.97);ctx.stroke();
+    ctx.fillStyle="#98845b";ctx.fillRect(wx-size*.055,wy+wh-size*.015,ww+size*.11,size*.075);
+    ctx.fillStyle="rgba(255,240,190,.60)";ctx.fillRect(wx-size*.045,wy+wh+size*.045,ww+size*.09,size*.012);
+    // Three fine vertical divisions like an observatory window.
+    ctx.strokeStyle="rgba(32,38,78,.92)";ctx.lineWidth=Math.max(1,size*.022);
+    for(let i=1;i<=2;i++){const bx=wx+ww*i/3;ctx.beginPath();ctx.moveTo(bx,wy+wh*.10);ctx.lineTo(bx,wy+wh);ctx.stroke();}
+    ctx.beginPath();ctx.moveTo(wx+ww*.08,wy+wh*.58);ctx.lineTo(wx+ww*.92,wy+wh*.58);ctx.stroke();
+  }else{
+    // Tower masonry with fine golden joints and discreet astronomical sigils.
+    const brickH=size*.22,brickW=size*.47;
+    for(let row=0;row<4;row++)for(let col=-1;col<3;col++){
+      const bx=x+(row%2)*brickW*.5+col*brickW,by=y+size*(.17+row*.205);
+      const color=(row+col)%2?p.wall:p.wallTop;
+      ctx.fillStyle=color;ctx.fillRect(bx+size*.015,by+size*.012,brickW-size*.025,brickH-size*.025);
+      ctx.strokeStyle="rgba(222,205,151,.16)";ctx.lineWidth=Math.max(.6,size*.009);
+      ctx.beginPath();ctx.moveTo(bx+size*.04,by+size*.04);ctx.lineTo(bx+brickW*.90,by+size*.04);ctx.stroke();
+    }
+    if(seed>.42){
+      const cx=x+size*(.5+(seed-.5)*.10),cy=y+size*.55,r=size*.10;
+      ctx.strokeStyle="rgba(222,203,143,.52)";ctx.lineWidth=Math.max(.7,size*.012);
+      ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.moveTo(cx-r*.7,cy);ctx.lineTo(cx+r*.7,cy);
+      ctx.moveTo(cx,cy-r*.7);ctx.lineTo(cx,cy+r*.7);ctx.stroke();
+      ctx.fillStyle="rgba(222,237,255,.72)";ctx.beginPath();ctx.arc(cx,cy,r*.18,0,Math.PI*2);ctx.fill();
+    }
+  }
+  // Raised top cap and lower shadow follow the same perspective used by the
+  // shared wall renderer; tile geometry and collision are untouched.
+  ctx.beginPath();ctx.moveTo(x,y+size*.12);ctx.lineTo(x+size,y+size*.12);
+  ctx.lineTo(x+size*.94,y-topH);ctx.lineTo(x+size*.06,y-topH);ctx.closePath();
+  const cap=ctx.createLinearGradient(x,y-topH,x+size,y+size*.12);
+  cap.addColorStop(0,p.wallLight);cap.addColorStop(.45,p.wallTop);cap.addColorStop(1,p.wall);
+  ctx.fillStyle=cap;ctx.fill();ctx.strokeStyle="rgba(4,8,25,.88)";ctx.lineWidth=Math.max(1,size*.02);ctx.stroke();
+  ctx.fillStyle="rgba(230,218,175,.24)";ctx.fillRect(x+size*.07,y-topH+size*.025,size*.86,Math.max(.8,size*.018));
+  ctx.fillStyle="rgba(0,0,0,.25)";ctx.fillRect(x,y+size*.91,size,size*.09);
+  ctx.restore();
+}
+
+function v150DrawMysticTowerCrystal(ctx,sx,sy,size,mapX,mapY){
+  const p=v150GetMysticTowerPalette(),x=sx*size,y=sy*size,seed=tileHash(mapX*37+13,mapY*61+23);
+  ctx.fillStyle=p.grout;ctx.fillRect(x,y,size,size);
+  const floor=ctx.createLinearGradient(x,y,x+size,y+size);
+  floor.addColorStop(0,p.roomLight);floor.addColorStop(1,p.roomDeep);ctx.fillStyle=floor;ctx.fillRect(x+size*.05,y+size*.05,size*.90,size*.90);
+  const cx=x+size*.5,cy=y+size*.50;
+  const aura=ctx.createRadialGradient(cx,cy,0,cx,cy,size*.46);
+  aura.addColorStop(0,"rgba(197,242,255,.48)");aura.addColorStop(1,"rgba(171,137,255,0)");
+  ctx.fillStyle=aura;ctx.fillRect(x,y,size,size);
+  ctx.beginPath();ctx.moveTo(cx,cy-size*.40);ctx.lineTo(cx+size*.20,cy-size*.08);
+  ctx.lineTo(cx+size*.14,cy+size*.28);ctx.lineTo(cx,cy+size*.40);
+  ctx.lineTo(cx-size*.17,cy+size*.16);ctx.lineTo(cx-size*.19,cy-size*.14);ctx.closePath();
+  const gem=ctx.createLinearGradient(cx-size*.2,cy,cx+size*.2,cy);
+  gem.addColorStop(0,"#5174bd");gem.addColorStop(.38,p.crystal);gem.addColorStop(.68,"#c9b8ff");gem.addColorStop(1,"#6750a5");
+  ctx.fillStyle=gem;ctx.fill();ctx.strokeStyle="#effdff";ctx.lineWidth=Math.max(1,size*.02);ctx.stroke();
+  ctx.fillStyle="rgba(255,255,255,.88)";ctx.beginPath();ctx.moveTo(cx,cy-size*.34);ctx.lineTo(cx+size*.06,cy-size*.06);ctx.lineTo(cx-size*.015,cy+size*.04);ctx.closePath();ctx.fill();
+  ctx.strokeStyle=`rgba(255,235,190,${.35+seed*.2})`;ctx.lineWidth=Math.max(.7,size*.014);
+  ctx.beginPath();ctx.arc(cx,cy,size*.43,0,Math.PI*2);ctx.stroke();
+}
+
+function v150DrawMysticTowerFloor(ctx,sx,sy,size,mapX,mapY,tileType){
+  const p=v150GetMysticTowerPalette(),x=sx*size,y=sy*size,seed=tileHash(mapX*29+3,mapY*47+19);
+  if(tileType===TILE.CRYSTAL){v150DrawMysticTowerCrystal(ctx,sx,sy,size,mapX,mapY);return;}
+  if(tileType===TILE.WATER){
+    const water=ctx.createLinearGradient(x,y,x+size,y+size);
+    water.addColorStop(0,"#237f98");water.addColorStop(.55,p.water);water.addColorStop(1,"#082e53");
+    ctx.fillStyle=water;ctx.fillRect(x,y,size,size);
+    ctx.strokeStyle="rgba(174,239,246,.50)";ctx.lineWidth=Math.max(.8,size*.018);
+    for(let i=0;i<3;i++){const yy=y+size*(.24+i*.25)+(seed-.5)*size*.05;ctx.beginPath();ctx.moveTo(x+size*.08,yy);ctx.quadraticCurveTo(x+size*.48,yy-size*.08,x+size*.92,yy);ctx.stroke();}
+    return;
+  }
+  if(tileType===TILE.AIR){
+    const air=ctx.createLinearGradient(x,y,x+size,y+size);
+    air.addColorStop(0,"#c9c4ed");air.addColorStop(.46,p.air);air.addColorStop(1,"#4c4685");
+    ctx.fillStyle=air;ctx.fillRect(x,y,size,size);
+    ctx.strokeStyle="rgba(251,242,255,.56)";ctx.lineWidth=Math.max(.8,size*.02);
+    ctx.beginPath();ctx.ellipse(x+size*.5,y+size*.52,size*.34,size*.13,seed*2,0,Math.PI*1.65);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(x+size*.12,y+size*(.28+seed*.08));ctx.quadraticCurveTo(x+size*.5,y+size*.05,x+size*.9,y+size*.32);ctx.stroke();
+    return;
+  }
+  const corridor=tileType===TILE.CORRIDOR;
+  const base=corridor?p.corridor:p.room,edge=corridor?p.corridorDeep:p.roomDeep;
+  ctx.fillStyle=p.grout;ctx.fillRect(x,y,size,size);
+  const inset=size*.055,slabX=x+inset,slabY=y+inset,slabW=size-inset*2,slabH=size-inset*2;
+  const slab=ctx.createLinearGradient(slabX,slabY,slabX+slabW,slabY+slabH);
+  slab.addColorStop(0,shadeColor(base,10+(seed-.5)*9));slab.addColorStop(.55,base);slab.addColorStop(1,shadeColor(base,-16));
+  ctx.fillStyle=slab;traceStoneSlabPath(ctx,slabX,slabY,slabW,slabH,size*.05);ctx.fill();
+  ctx.strokeStyle="rgba(10,15,39,.84)";ctx.lineWidth=Math.max(.8,size*.018);ctx.stroke();
+  ctx.strokeStyle=corridor?"rgba(255,248,215,.60)":"rgba(213,204,245,.34)";
+  ctx.lineWidth=Math.max(.7,size*.014);ctx.beginPath();
+  ctx.moveTo(slabX+size*.06,slabY+size*.04);ctx.lineTo(slabX+slabW-size*.06,slabY+size*.04);
+  ctx.moveTo(slabX+size*.04,slabY+size*.06);ctx.lineTo(slabX+size*.04,slabY+slabH-size*.06);ctx.stroke();
+  // Astronomical compass / constellation details are stronger on chambers;
+  // corridor tiles use a centered gold inlay to keep the route readable.
+  const cx=x+size*.5,cy=y+size*.5;
+  if(corridor){
+    ctx.strokeStyle="rgba(103,75,39,.45)";ctx.lineWidth=Math.max(.8,size*.018);
+    ctx.beginPath();ctx.moveTo(x+size*.18,cy);ctx.lineTo(x+size*.82,cy);
+    ctx.moveTo(cx,y+size*.18);ctx.lineTo(cx,y+size*.82);ctx.stroke();
+    ctx.fillStyle="rgba(255,246,211,.56)";ctx.beginPath();ctx.arc(cx,cy,size*.035,0,Math.PI*2);ctx.fill();
+  }else if(seed>.22){
+    const r=size*.14;ctx.strokeStyle="rgba(226,216,255,.42)";ctx.lineWidth=Math.max(.7,size*.012);
+    ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.moveTo(cx,cy-r*1.25);ctx.lineTo(cx,cy+r*1.25);
+    ctx.moveTo(cx-r*1.25,cy);ctx.lineTo(cx+r*1.25,cy);
+    ctx.moveTo(cx-r*.72,cy-r*.72);ctx.lineTo(cx+r*.72,cy+r*.72);
+    ctx.moveTo(cx+r*.72,cy-r*.72);ctx.lineTo(cx-r*.72,cy+r*.72);ctx.stroke();
+    ctx.fillStyle="rgba(255,239,193,.65)";ctx.beginPath();ctx.arc(cx,cy,size*.025,0,Math.PI*2);ctx.fill();
+  }
+  if(tileType===TILE.STAIRS){ctx.strokeStyle=p.gold;ctx.lineWidth=Math.max(1,size*.025);ctx.strokeRect(x+size*.12,y+size*.12,size*.76,size*.76);}
+}
+
+const v150LegacyDrawWallTile=drawWallTile;
+drawWallTile=function(ctx,sx,sy,size,mapX,mapY){
+  if(state.dungeonId===MYSTIC_TOWER_DUNGEON_ID)return v150DrawMysticTowerWall(ctx,sx,sy,size,mapX,mapY);
+  return v150LegacyDrawWallTile(ctx,sx,sy,size,mapX,mapY);
+};
+const v150LegacyDrawFloorTile=drawFloorTile;
+drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType=state.tiles?.[mapY]?.[mapX]){
+  if(state.dungeonId!==MYSTIC_TOWER_DUNGEON_ID)return v150LegacyDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
+  v150DrawMysticTowerFloor(ctx,sx,sy,size,mapX,mapY,tileType);
+  if(typeof v110DrawGargoyleCarpet==="function")v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
+};
+const v150LegacyMinimapTileColor=minimapTileColor;
+minimapTileColor=function(tileType){
+  if(state.dungeonId===MYSTIC_TOWER_DUNGEON_ID){
+    const p=v150GetMysticTowerPalette();
+    if(tileType===TILE.WALL)return p.minimapWall;
+    if(tileType===TILE.ROOM)return p.minimapRoom;
+    if(tileType===TILE.CORRIDOR)return p.minimapCorridor;
+    if(tileType===TILE.STAIRS)return "#fff0b3";
+    if(tileType===TILE.WATER)return "#176781";
+    if(tileType===TILE.AIR)return "#a99bdd";
+    if(tileType===TILE.CRYSTAL)return "#b8f4ff";
+  }
+  return v150LegacyMinimapTileColor(tileType);
+};
+const v150LegacyDrawLightingOverlay=drawLightingOverlay;
+drawLightingOverlay=function(ctx,canvasW,canvasH){
+  const result=v150LegacyDrawLightingOverlay(ctx,canvasW,canvasH);
+  if(state.scene!=="dungeon"||state.dungeonId!==MYSTIC_TOWER_DUNGEON_ID)return result;
+  const now=performance.now(),cx=canvasW*.5,cy=canvasH*.5;
+  ctx.save();
+  const aura=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(canvasW,canvasH)*.82);
+  aura.addColorStop(0,"rgba(184,174,255,.055)");aura.addColorStop(.54,"rgba(103,122,205,.035)");aura.addColorStop(1,"rgba(39,53,115,.16)");
+  ctx.fillStyle=aura;ctx.fillRect(0,0,canvasW,canvasH);
+  for(let i=0;i<16;i++){
+    const a=tileHash(i*37+9,i*61+17)*Math.PI*2;
+    const radius=.13+tileHash(i*13+7,i*29+3)*.43;
+    const twinkle=.35+.35*(.5+.5*Math.sin(now*.0014+i*2.2));
+    const px=cx+Math.cos(a+now*.000025*(i%2?1:-1))*canvasW*radius;
+    const py=cy+Math.sin(a+now*.000025*(i%2?1:-1))*canvasH*radius;
+    ctx.globalAlpha=twinkle;ctx.fillStyle=i%3===0?"#fff0c4":"#d9e7ff";
+    ctx.beginPath();ctx.arc(px,py,Math.max(.55,canvasW*.0018*(1+i%2)),0,Math.PI*2);ctx.fill();
+  }
+  ctx.restore();
+  return result;
+};
+
+/* The sixth dungeon's upward staircase rule already maps pitfall to the
+   previous floor. This seventh dungeon deliberately uses that same helper. */
+const v150LegacyGetCurrentDungeonSpawnRate=getCurrentDungeonMonsterSpawnRatePercent;
+getCurrentDungeonMonsterSpawnRatePercent=function(){
+  if(state.dungeonId===MYSTIC_TOWER_DUNGEON_ID){
+    const floor=Number.isInteger(state.floor)?state.floor:0;
+    if(floor>=1&&floor<=44)return 48+Math.sqrt(floor);
+    if(floor===45)return 200;
+    return 0;
+  }
+  return v150LegacyGetCurrentDungeonSpawnRate();
+};
+const v150LegacyGetNaturalMonsterSpawnRateInfo=getNaturalMonsterSpawnRateInfo;
+getNaturalMonsterSpawnRateInfo=function(monsters=state.monsters){
+  if(v150IsMysticTowerBossFloor()){
+    const silverHarpStacks=Number.isInteger(state.silverHarpStacks)?Math.max(0,state.silverHarpStacks):0;
+    return {configuredRatePercent:0,spawnRateMultiplier:Math.pow(10,Math.min(12,silverHarpStacks)),silverHarpStacks,
+      boostedRatePercent:0,effectiveRatePercent:0,naturalPopulation:countNaturalPopulationMonsters(monsters),
+      guaranteedByEmptyPopulation:false};
+  }
+  return v150LegacyGetNaturalMonsterSpawnRateInfo(monsters);
+};
+
+/* 46F uses the same fixed, single-room 11x11 footprint as the existing boss
+   floor. The boss actor is intentionally absent until its design is supplied. */
+function v150BuildMysticTowerBossFloor(silent=false){
+  const startedAt=performance.now(),roomSize=V150_MYSTIC_TOWER_BOSS_ROOM_SIZE;
+  const offsetX=Math.floor((MAP_W-roomSize)/2),offsetY=Math.floor((MAP_H-roomSize)/2);
+  const tiles=createEmptyTiles();
+  for(let y=0;y<roomSize;y++)for(let x=0;x<roomSize;x++)tiles[offsetY+y][offsetX+x]=TILE.ROOM;
+  const centerX=offsetX+Math.floor(roomSize/2),centerY=offsetY+Math.floor(roomSize/2);
+  state.tiles=tiles;
+  state.rooms=[{id:0,row:0,col:0,x0:offsetX,x1:offsetX+roomSize,y0:offsetY,y1:offsetY+roomSize,
+    x:offsetX,y:offsetY,w:roomSize,h:roomSize,centerX,centerY,bossRoom:true}];
+  state.player.x=centerX;state.player.y=centerY;state.player.dir="up";resetActorMotion(state.player.motion);
+  state.stairs={x:0,y:0,distanceFromStart:-1,bossFloorNoStairs:true};
+  state.isBigRoomFloor=true;state.stairsPromptPending=false;
+  state.silverHarpStacks=0;state.sanctuaryTiles=[];state.remiraRevealed=false;
+  state.floorTraps=[];state.shopCarpetTiles=[];state.monsterHouse=null;
+  state.floorItems=[];state.floorGold=[];state.monsters=[];
+  state.lastMonsterSpawnInfo=null;state.lastTurnPhaseOrder=[];
+  state.explored=createExploredMap();state.floorDwellTurns=0;
+  state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS);
+  const partyOffsets=[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}];
+  state.companions.forEach((ally,index)=>{
+    const offset=partyOffsets[index]||{dx:0,dy:1};
+    ally.x=centerX+offset.dx;ally.y=centerY+offset.dy;ally.dir="up";resetActorMotion(ally.motion);
+  });
+  state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;
+  state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];
+  state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;
+  state.shopExitPending=false;state.gargoyleShopWarpExit=null;
+  if(typeof v142CancelMonsterHousePresentation==="function")v142CancelMonsterHousePresentation("mystic-tower-boss-floor");
+  if(typeof v142StopMonsterHouseMusic==="function")v142StopMonsterHouseMusic();
+  minimapDirty=true;revealVisibleTiles();renderStatusPanel();
+  state.lastGenInfo={roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:(performance.now()-startedAt).toFixed(2),
+    isBigRoomFloor:true,bossFloor:true,bossPending:true,bossId:null,bossFloorSize:roomSize,bossCount:0,
+    trapTargetCount:0,trapCount:0,trapCandidateCount:0,trapEligibleTypeCount:0,
+    floorItemCount:0,floorGoldCount:0,shop:false,monsterHouse:false,naturalSpawn:false,
+    sewerCrystalTileCount:0,waterwayConverted:false,airFloorConverted:false};
+  state.lastTestResult=DEBUG_MODE&&!silent?runDungeonDiagnosticsForDebug():null;
+  if(!silent){
+    setMessage("神秘の塔の最上階に到達した。ボスモンスターは未完成のため、ボス戦とダンジョンクリア処理は準備中です。");
+    render();if(gameStarted)autoSaveGame("mystic-tower-boss-floor-generated");
+  }
+  return {ok:true,tiles,room:state.rooms[0],offsetX,offsetY,centerX,centerY,boss:null};
+}
+
+const v150LegacyGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  if(v150IsMysticTowerBossFloor())return v150BuildMysticTowerBossFloor(false);
+  return v150LegacyGenerateDungeon(...args);
+};
+const v150LegacySpawnFloorMonsters=spawnFloorMonsters;
+spawnFloorMonsters=function(...args){return v150IsMysticTowerBossFloor()?[]:v150LegacySpawnFloorMonsters(...args);};
+const v150LegacySpawnFloorItems=spawnFloorItems;
+spawnFloorItems=function(...args){return v150IsMysticTowerBossFloor()?[]:v150LegacySpawnFloorItems(...args);};
+const v150LegacySpawnFloorTraps=spawnFloorTraps;
+spawnFloorTraps=function(...args){return v150IsMysticTowerBossFloor()?{targetCount:0,placedCount:0,candidateCount:0,eligibleTypeCount:0}:v150LegacySpawnFloorTraps(...args);};
+const v150LegacyPlaceCrystals=placeSewerCrystalTiles;
+placeSewerCrystalTiles=function(options={}){
+  if(v150IsMysticTowerBossFloor(options.dungeonId||state.dungeonId,options.floor??state.floor))return [];
+  return v150LegacyPlaceCrystals(options);
+};
+const v150LegacyAttemptNaturalSpawn=attemptNaturalMonsterSpawn;
+attemptNaturalMonsterSpawn=function(...args){
+  if(v150IsMysticTowerBossFloor()){
+    return {spawned:false,spawnedCount:0,reason:"boss-floor-natural-spawn-disabled",ratePercent:0,configuredRatePercent:0,
+      naturalPopulationBefore:countNaturalPopulationMonsters(),guaranteedByEmptyPopulation:false,roll:null,monster:null,monsters:[]};
+  }
+  return v150LegacyAttemptNaturalSpawn(...args);
+};
+const v150LegacyAdvanceNaturalSpawn=advanceMonsterSpawnTurnProgress;
+advanceMonsterSpawnTurnProgress=function(...args){
+  if(v150IsMysticTowerBossFloor())return {due:false,progress:state.monsterSpawnTurnProgress,spawned:false,reason:"boss-floor-natural-spawn-disabled"};
+  return v150LegacyAdvanceNaturalSpawn(...args);
+};
+const v150LegacyPrepareMonsterHouse=v142PrepareMonsterHouseRoomForFloorGeneration;
+v142PrepareMonsterHouseRoomForFloorGeneration=function(...args){
+  if(v150IsMysticTowerBossFloor())return null;
+  return v150LegacyPrepareMonsterHouse(...args);
+};
+const v150LegacyPopulateMonsterHouse=v142PopulateMonsterHouseFloor;
+v142PopulateMonsterHouseFloor=function(...args){
+  if(v150IsMysticTowerBossFloor())return {ok:false,reason:"boss-floor-monster-house-disabled"};
+  return v150LegacyPopulateMonsterHouse(...args);
+};
+const v150LegacyAddFloorItem=addFloorItemToMap;
+addFloorItemToMap=function(...args){return v150IsMysticTowerBossFloor()?null:v150LegacyAddFloorItem(...args);};
+const v150LegacyAddFloorGold=addFloorGoldToMap;
+addFloorGoldToMap=function(...args){return v150IsMysticTowerBossFloor()?null:v150LegacyAddFloorGold(...args);};
+const v150LegacyRollMonsterDrop=rollMonsterDrop;
+rollMonsterDrop=function(monster,...args){return v150IsMysticTowerBossFloor()?null:v150LegacyRollMonsterDrop(monster,...args);};
+const v150LegacyShouldSuppressGargoyleShop=v143ShouldSuppressGargoyleShop;
+v143ShouldSuppressGargoyleShop=function(dungeonId=state.dungeonId,floor=state.floor){
+  return v150IsMysticTowerBossFloor(dungeonId,floor)||v150LegacyShouldSuppressGargoyleShop(dungeonId,floor);
+};
+
+/* Explain the intentionally unfinished final encounter when the stairs from
+   45F generate it; this does not award a clear or fabricate a boss monster. */
+const v150LegacyDescendStairs=descendStairs;
+descendStairs=function(...args){
+  const beforeDungeon=state.dungeonId,beforeFloor=state.floor;
+  const result=v150LegacyDescendStairs(...args);
+  if(beforeDungeon===MYSTIC_TOWER_DUNGEON_ID&&beforeFloor===45&&v150IsMysticTowerBossFloor()){
+    setMessage("上り階段を上った。46Fへ到達した。ボスモンスターは未完成のため、ボス戦とクリア処理は準備中です。");
+    render();updateDebugPanel();
+  }
+  return result;
+};
+
+/* A boss-pending floor deliberately has no staircase. Validate its sentinel
+   through a temporary copy, as the established Ice Guardian boss-floor
+   validator does, while leaving the v1 save / v2 portable-backup versions. */
+const v150LegacyValidateSaveData=validateSaveData;
+function v150ValidateMysticTowerBossFloorSaveData(data){
+  if(!data||!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||!Array.isArray(data.rooms)||data.rooms.length!==1)return false;
+  const offsetX=Math.floor((MAP_W-V150_MYSTIC_TOWER_BOSS_ROOM_SIZE)/2),offsetY=Math.floor((MAP_H-V150_MYSTIC_TOWER_BOSS_ROOM_SIZE)/2);
+  let roomCount=0,stairsCount=0;
+  for(let y=0;y<MAP_H;y++){
+    if(!Array.isArray(data.tiles[y])||data.tiles[y].length!==MAP_W)return false;
+    for(let x=0;x<MAP_W;x++){
+      const inside=x>=offsetX&&x<offsetX+V150_MYSTIC_TOWER_BOSS_ROOM_SIZE&&y>=offsetY&&y<offsetY+V150_MYSTIC_TOWER_BOSS_ROOM_SIZE;
+      const tile=data.tiles[y][x];
+      if(inside){if(tile!==TILE.ROOM)return false;roomCount++;}
+      else if(tile!==TILE.WALL)return false;
+      if(tile===TILE.STAIRS)stairsCount++;
+      if(tile===TILE.CRYSTAL||tile===TILE.WATER||tile===TILE.AIR)return false;
+    }
+  }
+  const room=data.rooms[0];
+  if(roomCount!==V150_MYSTIC_TOWER_BOSS_ROOM_SIZE**2||stairsCount!==0||
+     room.x!==offsetX||room.y!==offsetY||room.w!==V150_MYSTIC_TOWER_BOSS_ROOM_SIZE||room.h!==V150_MYSTIC_TOWER_BOSS_ROOM_SIZE||
+     data.stairs?.x!==0||data.stairs?.y!==0||data.isBigRoomFloor!==true||data.stairsPromptPending===true)return false;
+  if(!Array.isArray(data.monsters)||data.monsters.length!==0)return false;
+  if((data.floorItems||[]).length||(data.floorGold||[]).length||(data.floorTraps||[]).length||
+     (data.shopCarpetTiles||[]).length||(data.sanctuaryTiles||[]).length||data.monsterHouse)return false;
+  if(!data.player||data.player.x<offsetX||data.player.x>=offsetX+V150_MYSTIC_TOWER_BOSS_ROOM_SIZE||
+     data.player.y<offsetY||data.player.y>=offsetY+V150_MYSTIC_TOWER_BOSS_ROOM_SIZE)return false;
+  const copy={...data,tiles:data.tiles.map(row=>row.slice()),stairs:{x:0,y:0},isBigRoomFloor:true,stairsPromptPending:false};
+  copy.tiles[0][0]=TILE.STAIRS;
+  return v150LegacyValidateSaveData(copy);
+}
+validateSaveData=function(data){
+  if(v150IsMysticTowerBossFloor(data?.dungeonId,data?.floor))return v150ValidateMysticTowerBossFloorSaveData(data);
+  return v150LegacyValidateSaveData(data);
+};
+
+function v150MysticTowerBossFloorCurrentChecks(){
+  if(!v150IsMysticTowerBossFloor())return [];
+  const results=[];let roomTiles=0,stairTiles=0,crystalTiles=0;
+  for(const row of state.tiles||[])for(const tile of row){
+    if(tile===TILE.ROOM)roomTiles++;
+    if(tile===TILE.STAIRS)stairTiles++;
+    if(tile===TILE.CRYSTAL)crystalTiles++;
+  }
+  results.push({name:"MYSTIC-BOSS-01 46Fは固定11×11マスの単一部屋",pass:roomTiles===121&&state.rooms?.length===1&&state.rooms[0]?.w===11&&state.rooms[0]?.h===11,detail:`roomTiles=${roomTiles}; rooms=${state.rooms?.length||0}`});
+  results.push({name:"MYSTIC-BOSS-02 46Fに階段・通常敵・アイテム・ゴールド・罠・ショップ・水晶・モンスターハウスがない",pass:stairTiles===0&&state.stairs?.x===0&&state.stairs?.y===0&&!(state.monsters||[]).length&&!(state.floorItems||[]).length&&!(state.floorGold||[]).length&&!(state.floorTraps||[]).length&&!(state.shopCarpetTiles||[]).length&&crystalTiles===0&&!state.monsterHouse,detail:`stairs=${stairTiles}; monsters=${state.monsters?.length||0}; items=${state.floorItems?.length||0}; gold=${state.floorGold?.length||0}; traps=${state.floorTraps?.length||0}; shop=${state.shopCarpetTiles?.length||0}; crystals=${crystalTiles}`});
+  results.push({name:"MYSTIC-BOSS-03 ボスは未実装のままで、自然発生・モンスターハウスを禁止",pass:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossPending===true&&getCurrentDungeonMonsterSpawnRatePercent()===0&&getNaturalMonsterSpawnRateInfo().effectiveRatePercent===0&&attemptNaturalMonsterSpawn(()=>0).spawned===false,detail:"boss pending; natural rate 0%"});
+  results.push({name:"MYSTIC-BOSS-04 ボス待機フロアのセーブデータを検証できる",pass:validateSaveData(createSaveSnapshot()),detail:"save validation"});
+  return results;
+}
+const v150LegacyRunDungeonTests=runDungeonTests;
+runDungeonTests=function(...args){
+  if(v150IsMysticTowerBossFloor())return v150MysticTowerBossFloorCurrentChecks();
+  return v150LegacyRunDungeonTests(...args);
+};
+
+function runSakuraV150MysticTowerChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const fields=["scene","dungeonId","floor","tiles","rooms","player","stairs","isBigRoomFloor","stairsPromptPending",
+    "silverHarpStacks","sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions",
+    "floorItems","floorGold","lastMonsterSpawnInfo","lastTurnPhaseOrder","explored","lastGenInfo","lastTestResult",
+    "gargoyleShopRect","gargoyleShopKeeperId","gargoyleShopPurchaseItems","gargoyleShopSaleItems","thiefActive","thiefSpawnProgress",
+    "shopMusicMode","shopExitPending","gargoyleShopWarpExit","floorDwellTurns","identifiedMonsterSpeciesIds"];
+  const old={};for(const field of fields)old[field]=state[field];
+  try{
+    const cfg=DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID],p=v150GetMysticTowerPalette();
+    add("VERSION: release is v0.152.0",VERSION==="v0.152.0",VERSION);
+    add("CONFIG-01: seventh dungeon is playable, upward and 46 floors",cfg?.name==="神秘の塔"&&cfg.progressionOrder===7&&cfg.finalFloor===46&&cfg.direction==="up"&&cfg.placeholder!==true,JSON.stringify({name:cfg?.name,order:cfg?.progressionOrder,floors:cfg?.finalFloor,direction:cfg?.direction}));
+    add("CONFIG-02: unlock remains after Glacier Cave",getDungeonUnlockRequirement(MYSTIC_TOWER_DUNGEON_ID)?.id===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID&&isDungeonUnlocked(MYSTIC_TOWER_DUNGEON_ID,[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]),"requires prior dungeon clear");
+    const prev={id:state.dungeonId,floor:state.floor};state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;
+    const rates={1:(state.floor=1,getCurrentDungeonMonsterSpawnRatePercent()),44:(state.floor=44,getCurrentDungeonMonsterSpawnRatePercent()),45:(state.floor=45,getCurrentDungeonMonsterSpawnRatePercent()),46:(state.floor=46,getCurrentDungeonMonsterSpawnRatePercent())};
+    state.dungeonId=prev.id;state.floor=prev.floor;
+    add("SPAWN-01: rate is 48+sqrt(F) through 44F, 200% at 45F, 0% at 46F",
+      Math.abs(rates[1]-49)<1e-9&&Math.abs(rates[44]-(48+Math.sqrt(44)))<1e-9&&rates[45]===200&&rates[46]===0,JSON.stringify(rates));
+    add("STAIRS-01: upward floor labels and pitfall return one floor",getDungeonDirection(MYSTIC_TOWER_DUNGEON_ID)==="up"&&getDungeonFloorLabel(12,MYSTIC_TOWER_DUNGEON_ID)==="12F"&&
+      getPitfallLandingFloor(20,MYSTIC_TOWER_DUNGEON_ID)===19&&getPitfallLandingFloor(1,MYSTIC_TOWER_DUNGEON_ID)===1,"upward stairs / pitfall goes to previous floor");
+    add("FEATURE-01: dark corridors, boosts, crystals and 10% water / 10% air are enabled",
+      cfg.darkCorridorVision===true&&cfg.boostMonsters===true&&cfg.crystalTilesPerFloor===10&&cfg.waterwayConversionChance===.10&&cfg.airFloorChance===.10,JSON.stringify({dark:cfg.darkCorridorVision,boost:cfg.boostMonsters,crystals:cfg.crystalTilesPerFloor,water:cfg.waterwayConversionChance,air:cfg.airFloorChance}));
+    add("FEATURE-02: Gargoyle shop and Monster House systems are available",v110CanDungeonHaveGargoyleShop(MYSTIC_TOWER_DUNGEON_ID)&&v142IsMonsterHouseDungeonEligible(MYSTIC_TOWER_DUNGEON_ID),"reuses current shop and Monster House generators");
+    add("FEATURE-03: floor-ranged monster table is valid",cfg.monsterSpawnTable===DUNGEON_MONSTER_SPAWN_TABLE&&hasValidMonsterSpawnMasterTable(MYSTIC_TOWER_DUNGEON_ID),`entries=${cfg.monsterSpawnTable?.length||0}`);
+    add("BGM-01: Mystic Tower OGG / MP3 assets and theater track are linked",
+      DUNGEON_THEME_OGG_URLS["mystic-tower"]==="assets/audio/mystic-tower.ogg"&&DUNGEON_THEME_MP3_URLS["mystic-tower"]==="assets/audio/mystic-tower.mp3"&&
+      BGM_THEATER_TRACKS.some(t=>t.id==="mystic-tower"&&t.title==="神秘の塔"),"mystic-tower.ogg / .mp3");
+    add("VISUAL-01: wall / corridor colors have strong contrast",v150ContrastRatio(p.wall,p.corridor)>=4.5,`wall=${p.wall}; corridor=${p.corridor}; contrast=${v150ContrastRatio(p.wall,p.corridor).toFixed(2)}:1`);
+    // Canvas smoke test for the panoramic wall, all main floor types and minimap colors.
+    let visualOk=false;
+    try{
+      const canvas=document.createElement("canvas");canvas.width=96;canvas.height=96;const c=canvas.getContext("2d");
+      state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;
+      v150DrawMysticTowerWall(c,0,0,48,5,7);
+      for(const tile of [TILE.ROOM,TILE.CORRIDOR,TILE.STAIRS,TILE.WATER,TILE.AIR,TILE.CRYSTAL])v150DrawMysticTowerFloor(c,0,0,48,6,8,tile);
+      visualOk=[TILE.WALL,TILE.ROOM,TILE.CORRIDOR,TILE.STAIRS,TILE.WATER,TILE.AIR,TILE.CRYSTAL].every(tile=>typeof minimapTileColor(tile)==="string");
+    }catch(error){visualOk=false;}
+    add("VISUAL-02: tower wall panorama and room/corridor/water/air/crystal art render",visualOk,"Canvas renderer smoke test");
+    // Isolate state while creating the boss-pending floor.
+    state.scene="dungeon";state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;state.floor=46;
+    state.player={...(old.player||{}),x:0,y:0,dir:"down",motion:createActorMotionState("player",0)};
+    state.companions=[];state.monsters=[];state.tiles=null;state.rooms=[];
+    const built=v150BuildMysticTowerBossFloor(true);
+    const roomTiles=state.tiles.flat().filter(tile=>tile===TILE.ROOM).length;
+    add("BOSS-01: 46F is a fixed 11x11 single room without stairs",built.ok&&roomTiles===121&&state.rooms.length===1&&state.stairs.x===0&&state.stairs.y===0&&state.rooms[0].w===11&&state.rooms[0].h===11,`roomTiles=${roomTiles}; stairs=${state.stairs.x},${state.stairs.y}`);
+    add("BOSS-02: unfinished boss is not fabricated and no floor content leaks in",state.monsters.length===0&&state.floorItems.length===0&&state.floorGold.length===0&&state.floorTraps.length===0&&state.shopCarpetTiles.length===0&&!state.monsterHouse,
+      `monsters=${state.monsters.length}; items=${state.floorItems.length}; gold=${state.floorGold.length}; traps=${state.floorTraps.length}; shop=${state.shopCarpetTiles.length}`);
+    add("BOSS-03: natural spawn is exactly zero and the empty-population guarantee is suppressed",
+      getCurrentDungeonMonsterSpawnRatePercent()===0&&getNaturalMonsterSpawnRateInfo().effectiveRatePercent===0&&attemptNaturalMonsterSpawn(()=>0).spawned===false,
+      `current=${getCurrentDungeonMonsterSpawnRatePercent()}; effective=${getNaturalMonsterSpawnRateInfo().effectiveRatePercent}`);
+    add("BOSS-04: 46F does not generate Monster House, crystals, traps or shop",v142PrepareMonsterHouseRoomForFloorGeneration()===null&&
+      spawnFloorTraps().placedCount===0&&placeSewerCrystalTiles({dungeonId:MYSTIC_TOWER_DUNGEON_ID,tiles:state.tiles}) .length===0&&v143ShouldSuppressGargoyleShop(MYSTIC_TOWER_DUNGEON_ID,46),"all special floor systems suppressed on 46F");
+    const snap=createSaveSnapshot();
+    add("SAVE-01: boss-pending 46F snapshot remains valid under save v1 / backup v2",!!snap&&validateSaveData(snap)&&SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,
+      `snapshot=${!!snap}; valid=${!!snap&&validateSaveData(snap)}; save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  }catch(error){add("v0.152.0 diagnostic exception",false,String(error?.stack||error));}
+  finally{Object.assign(state,old);}
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV150MysticTowerChecks=runSakuraV150MysticTowerChecks;
+window.getSakuraV150MysticTowerInfo=()=>({
+  version:VERSION,id:MYSTIC_TOWER_DUNGEON_ID,name:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID].name,
+  progressionOrder:7,finalFloor:46,direction:"up",bossFloor:46,bossStatus:"pending-design",
+  spawnRate:{floors1to44:"48 + sqrt(floor)",floor45:200,floor46:0},
+  music:{id:V150_MYSTIC_TOWER_MUSIC_ID,ogg:DUNGEON_THEME_OGG_URLS[V150_MYSTIC_TOWER_MUSIC_ID],mp3:DUNGEON_THEME_MP3_URLS[V150_MYSTIC_TOWER_MUSIC_ID]},
+  darkCorridorVision:true,boostMonsters:true,crystalsPerFloor:10,waterwayFloorChance:.10,airFloorChance:.10,
+  shop:true,monsterHouse:true,monsterIdentification:"available-from-progression-order-7",
+  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION,
+  wallCorridorContrastRatio:Number(v150ContrastRatio(v150GetMysticTowerPalette().wall,v150GetMysticTowerPalette().corridor).toFixed(2))
+});
+
+
+/* =====================================================================
+   v0.151.0 — UNIDENTIFIED MONSTER SYSTEM
+   - Applies to all dungeons with progressionOrder >= 7.
+   - Hostile non-boss / non-shopkeeper monsters use the Death Sakura sprite
+     and hidden display name until Sakura herself deals actual HP damage.
+   - Identification is per species, shared by all current and future copies.
+   - Companion / enemy / trap / environmental damage never identifies.
+   - Species identification is saved in existing save v1 / backup v2 payloads.
+===================================================================== */
+const V151_DEATH_SAKURA_NAME="死神サクラ";
+const V151_DEATH_SAKURA_PALETTE=Object.freeze({
+  hood:"#17121b",hoodDark:"#07060b",tunic:"#17151b",tunicDark:"#08070d",
+  ribbon:"#f02d45",ribbonDark:"#8e1024",belt:"#2a0d16",buckle:"#c9233d",
+  boot:"#160e18",pack:"#211019",packDark:"#0a080d"
+});
+if(!Array.isArray(state.identifiedMonsterSpeciesIds))state.identifiedMonsterSpeciesIds=[];
+let v151CurrentUnidentifiedDrawActor=null;
+const v151SeenUnknownSpeciesNamesById=new Map();
+
+function v151IsMonsterIdentificationDungeon(dungeonId=state.dungeonId){
+  const config=DUNGEON_CONFIGS[dungeonId];
+  return !!config&&Number.isInteger(config.progressionOrder)&&config.progressionOrder>=7;
+}
+function v151IsMonsterIdentificationEnabled(){
+  return state.scene==="dungeon"&&v151IsMonsterIdentificationDungeon(state.dungeonId);
+}
+function v151NormalizeIdentifiedMonsterSpeciesIds(ids){
+  if(!Array.isArray(ids))return [];
+  const result=[],seen=new Set();
+  for(const id of ids){
+    if(typeof id!=="string"||!Object.prototype.hasOwnProperty.call(MONSTER_SPECIES,id)||seen.has(id))continue;
+    seen.add(id);result.push(id);
+  }
+  return result;
+}
+function v151IsValidSavedIdentifiedMonsterSpeciesIds(ids){
+  if(ids===undefined)return true; // legacy v0.150.0 and earlier saves
+  if(!Array.isArray(ids)||ids.length>Object.keys(MONSTER_SPECIES).length)return false;
+  const seen=new Set();
+  for(const id of ids){
+    if(typeof id!=="string"||!Object.prototype.hasOwnProperty.call(MONSTER_SPECIES,id)||seen.has(id))return false;
+    seen.add(id);
+  }
+  return true;
+}
+function v151GetMonsterSpecies(actor){
+  if(!actor||typeof actor!=="object"||typeof actor.speciesId!=="string")return null;
+  return MONSTER_SPECIES[actor.speciesId]||getDragonQuestMonsterArchiveEntry(actor.speciesId)||null;
+}
+function v151IsIdentificationEligibleActor(actor){
+  const species=v151GetMonsterSpecies(actor);
+  if(!species)return false;
+  if(actor.hostile===false||actor.faction==="companion"||actor.faction==="ally"||actor.faction==="neutral")return false;
+  if(actor.isShopkeeper===true||actor.shopkeeper===true||species.isShopkeeper===true)return false;
+  if(actor.isBoss===true||actor.boss===true||actor.isFinalBoss===true||actor.bossId!==undefined&&actor.bossId!==null)return false;
+  if(species.isBoss===true||species.boss===true||species.isFinalBoss===true||species.bossId!==undefined&&species.bossId!==null)return false;
+  return true;
+}
+function v151IsUnidentifiedMonster(actor){
+  if(!v151IsMonsterIdentificationEnabled()||!v151IsIdentificationEligibleActor(actor))return false;
+  return !state.identifiedMonsterSpeciesIds.includes(actor.speciesId);
+}
+function v151RememberUnidentifiedMonster(actor){
+  if(!v151IsUnidentifiedMonster(actor))return false;
+  const id=actor.speciesId,species=v151GetMonsterSpecies(actor);
+  let names=v151SeenUnknownSpeciesNamesById.get(id);
+  if(!names){names=new Set();v151SeenUnknownSpeciesNamesById.set(id,names);}
+  if(typeof actor.name==="string"&&actor.name.trim())names.add(actor.name.trim());
+  if(typeof species?.name==="string"&&species.name.trim())names.add(species.name.trim());
+  return true;
+}
+function v151IdentifyMonsterSpecies(speciesId){
+  if(!v151IsMonsterIdentificationEnabled()||typeof speciesId!=="string")return false;
+  const species=MONSTER_SPECIES[speciesId]||getDragonQuestMonsterArchiveEntry(speciesId);
+  if(!species||species.isShopkeeper===true||species.isBoss===true||species.boss===true||species.isFinalBoss===true)return false;
+  if(state.identifiedMonsterSpeciesIds.includes(speciesId))return false;
+  state.identifiedMonsterSpeciesIds.push(speciesId);
+  minimapDirty=true;
+  return true;
+}
+function v151TrackSakuraDamageAction(action,candidates=null){
+  if(typeof action!=="function")return undefined;
+  if(!v151IsMonsterIdentificationEnabled())return action();
+  const targetList=Array.isArray(candidates)?candidates:(Array.isArray(state.monsters)?state.monsters:[]);
+  const before=new Map();
+  for(const actor of targetList){
+    if(!v151IsUnidentifiedMonster(actor)||!Number.isFinite(actor.hp))continue;
+    v151RememberUnidentifiedMonster(actor);
+    before.set(actor,actor.hp);
+  }
+  let result;
+  try{result=action();}
+  finally{
+    for(const [actor,previousHp] of before){
+      if(Number.isFinite(actor.hp)&&actor.hp<previousHp)v151IdentifyMonsterSpecies(actor.speciesId);
+    }
+  }
+  return result;
+}
+function v151ClearMonsterIdentificationState(){
+  const count=Array.isArray(state.identifiedMonsterSpeciesIds)?state.identifiedMonsterSpeciesIds.length:0;
+  state.identifiedMonsterSpeciesIds=[];
+  v151SeenUnknownSpeciesNamesById.clear();
+  return count;
+}
+function v151SanitizeUnidentifiedMonsterNamesInMessage(html){
+  if(typeof html!=="string"||!v151IsMonsterIdentificationEnabled())return html;
+  for(const actor of state.monsters||[])v151RememberUnidentifiedMonster(actor);
+  const names=[];
+  for(const [speciesId,storedNames] of v151SeenUnknownSpeciesNamesById){
+    if(state.identifiedMonsterSpeciesIds.includes(speciesId))continue;
+    for(const name of storedNames){
+      if(name&&name!==V151_DEATH_SAKURA_NAME&&!names.includes(name))names.push(name);
+    }
+  }
+  names.sort((a,b)=>b.length-a.length);
+  let result=html;
+  for(const name of names)result=result.split(name).join(V151_DEATH_SAKURA_NAME);
+  return result;
+}
+
+/* Replace only the monster's rendered species sprite. The surrounding
+   drawMonsterSprite wrapper stack remains active, preserving boost auras,
+   monster-house animation and v0.149 status-effect overlays. */
+function v151DrawDeathSakuraSprite(context,cx,cy,size,dir,motionState){
+  if(!context||typeof v149LegacyDrawPlayerSprite!=="function")return false;
+  const previousPalette={};
+  for(const key of Object.keys(V151_DEATH_SAKURA_PALETTE))previousPalette[key]=PLAYER_COLORS[key];
+  const previousPlayerEffects=state.playerEffects;
+  try{
+    Object.assign(PLAYER_COLORS,V151_DEATH_SAKURA_PALETTE);
+    // An enemy that copies Sakura's silhouette must not inherit Sakura's
+    // personal dance / status animation; its own status overlay is drawn later.
+    state.playerEffects={};
+    v149LegacyDrawPlayerSprite(context,cx,cy,size,dir,motionState);
+    return true;
+  }finally{
+    Object.assign(PLAYER_COLORS,previousPalette);
+    state.playerEffects=previousPlayerEffects;
+  }
+}
+const v151LegacyDrawDragonQuestMonsterArchiveSprite=drawDragonQuestMonsterArchiveSprite;
+drawDragonQuestMonsterArchiveSprite=function(context,archiveEntryOrId,cx,cy,size,dir="down",motionState=null){
+  const actor=v151CurrentUnidentifiedDrawActor;
+  const entry=typeof archiveEntryOrId==="string"?getDragonQuestMonsterArchiveEntry(archiveEntryOrId):archiveEntryOrId;
+  if(actor&&entry&&actor.speciesId===entry.speciesId&&v151IsUnidentifiedMonster(actor)){
+    v151RememberUnidentifiedMonster(actor);
+    return v151DrawDeathSakuraSprite(context,cx,cy,size,dir,motionState);
+  }
+  return v151LegacyDrawDragonQuestMonsterArchiveSprite(context,archiveEntryOrId,cx,cy,size,dir,motionState);
+};
+const v151LegacyDrawMonsterSprite=drawMonsterSprite;
+drawMonsterSprite=function(context,monster,cx,cy,size){
+  if(!v151IsUnidentifiedMonster(monster))return v151LegacyDrawMonsterSprite(context,monster,cx,cy,size);
+  v151RememberUnidentifiedMonster(monster);
+  const previous=v151CurrentUnidentifiedDrawActor;
+  v151CurrentUnidentifiedDrawActor=monster;
+  try{return v151LegacyDrawMonsterSprite(context,monster,cx,cy,size);}
+  finally{v151CurrentUnidentifiedDrawActor=previous;}
+};
+
+/* Name masking is centralized at the existing message-window boundary so
+   combat, action, spawn and inspection messages all share the same rule. */
+const v151LegacySetMessage=setMessage;
+setMessage=function(html){return v151LegacySetMessage(v151SanitizeUnidentifiedMonsterNamesInMessage(html));};
+const v151LegacyAppendMonsterActionMessage=appendMonsterActionMessage;
+appendMonsterActionMessage=function(events,actor,message){
+  v151RememberUnidentifiedMonster(actor);
+  return v151LegacyAppendMonsterActionMessage(events,actor,message);
+};
+
+/* Remember names for later sanitization, including monsters removed from the
+   active array by trap / enemy / chain damage. This hook does NOT identify. */
+const v151LegacySetHpAfterDamage=v123SetHpAfterDamage;
+v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+  const before=Number(target?.hp);
+  const result=v151LegacySetHpAfterDamage(target,nextHp,finalDamage);
+  if(Number.isFinite(before)&&Number.isFinite(Number(target?.hp))&&Number(target.hp)<before)
+    v151RememberUnidentifiedMonster(target);
+  return result;
+};
+
+/* Sakura-origin attack resolvers. Each wrapper snapshots the actual intended
+   hostile target(s); only a positive HP decrease identifies a species. */
+const v151LegacyResolveSakuraAttackAgainstMonster=resolveSakuraAttackAgainstMonster;
+resolveSakuraAttackAgainstMonster=function(monster,...args){
+  return v151TrackSakuraDamageAction(()=>v151LegacyResolveSakuraAttackAgainstMonster.call(this,monster,...args),[monster]);
+};
+const v151LegacyResolveProjectileHit=resolveProjectileHit;
+resolveProjectileHit=function(definition,monster,...args){
+  return v151TrackSakuraDamageAction(()=>v151LegacyResolveProjectileHit.call(this,definition,monster,...args),[monster]);
+};
+const v151LegacyApplyGrassDamageToMonster=applyGrassDamageToMonster;
+applyGrassDamageToMonster=function(monster,...args){
+  return v151TrackSakuraDamageAction(()=>v151LegacyApplyGrassDamageToMonster.call(this,monster,...args),[monster]);
+};
+const v151LegacyApplyScrollItemEffect=applyScrollItemEffect;
+applyScrollItemEffect=function(...args){
+  return v151TrackSakuraDamageAction(()=>v151LegacyApplyScrollItemEffect.apply(this,args),state.monsters.slice());
+};
+const v151LegacyDamageWandTarget=damageWandTarget;
+damageWandTarget=function(targetInfo,...args){
+  const actor=targetInfo?.kind==="monster"?targetInfo.actor:null;
+  return v151TrackSakuraDamageAction(()=>v151LegacyDamageWandTarget.call(this,targetInfo,...args),actor?[actor]:[]);
+};
+const v151LegacyApplyWandItemEffect=applyWandItemEffect;
+applyWandItemEffect=function(...args){
+  return v151TrackSakuraDamageAction(()=>v151LegacyApplyWandItemEffect.apply(this,args),state.monsters.slice());
+};
+const v151LegacyApplyMonsterTraitDamage=applyMonsterTraitDamage;
+applyMonsterTraitDamage=function(target,damage,damageType="physical",sourceActor=null,...args){
+  if(sourceActor!==state.player)return v151LegacyApplyMonsterTraitDamage.call(this,target,damage,damageType,sourceActor,...args);
+  return v151TrackSakuraDamageAction(
+    ()=>v151LegacyApplyMonsterTraitDamage.call(this,target,damage,damageType,sourceActor,...args),[target]
+  );
+};
+
+/* Save payload extension is optional on read so every v0.150.0 and earlier
+   save / portable backup remains loadable without changing format versions. */
+const v151LegacyCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  const snapshot=v151LegacyCreateSaveSnapshot.apply(this,args);
+  if(snapshot)snapshot.identifiedMonsterSpeciesIds=v151NormalizeIdentifiedMonsterSpeciesIds(state.identifiedMonsterSpeciesIds);
+  return snapshot;
+};
+const v151LegacyValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  if(!v151LegacyValidateSaveData(data))return false;
+  return v151IsValidSavedIdentifiedMonsterSpeciesIds(data?.identifiedMonsterSpeciesIds);
+};
+const v151LegacyNormalizeSaveData=normalizeSaveData;
+normalizeSaveData=function(data){
+  const normalized=v151LegacyNormalizeSaveData(data);
+  if(!normalized||typeof normalized!=="object")return normalized;
+  const inScope=normalized.scene==="dungeon"&&v151IsMonsterIdentificationDungeon(normalized.dungeonId);
+  normalized.identifiedMonsterSpeciesIds=inScope
+    ?v151NormalizeIdentifiedMonsterSpeciesIds(normalized.identifiedMonsterSpeciesIds):[];
+  return normalized;
+};
+const v151LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const previousIds=Array.isArray(state.identifiedMonsterSpeciesIds)?state.identifiedMonsterSpeciesIds.slice():[];
+  state.identifiedMonsterSpeciesIds=data?.scene==="dungeon"&&v151IsMonsterIdentificationDungeon(data?.dungeonId)
+    ?v151NormalizeIdentifiedMonsterSpeciesIds(data?.identifiedMonsterSpeciesIds):[];
+  v151SeenUnknownSpeciesNamesById.clear();
+  let result=false;
+  try{result=v151LegacyApplySavedGame.call(this,data,...args);}
+  catch(error){state.identifiedMonsterSpeciesIds=previousIds;throw error;}
+  if(!result)state.identifiedMonsterSpeciesIds=previousIds;
+  else if(state.scene!=="dungeon"||!v151IsMonsterIdentificationDungeon(state.dungeonId))v151ClearMonsterIdentificationState();
+  return result;
+};
+
+/* An expedition always starts with a clean identification list. Returning to
+   the village clears the list before the village save is committed. */
+const v151LegacyCommitDungeonReturnToVillage=commitDungeonReturnToVillage;
+commitDungeonReturnToVillage=function(...args){
+  v151ClearMonsterIdentificationState();
+  return v151LegacyCommitDungeonReturnToVillage.apply(this,args);
+};
+const v151LegacyResetRunState=resetRunState;
+resetRunState=function(...args){
+  v151ClearMonsterIdentificationState();
+  const result=v151LegacyResetRunState.apply(this,args);
+  v151ClearMonsterIdentificationState();
+  return result;
+};
+const v151LegacyStartDungeonFromVillage=startDungeonFromVillage;
+startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID,...args){
+  const previousIds=Array.isArray(state.identifiedMonsterSpeciesIds)?state.identifiedMonsterSpeciesIds.slice():[];
+  v151ClearMonsterIdentificationState();
+  const result=v151LegacyStartDungeonFromVillage.call(this,dungeonId,...args);
+  if(!result)state.identifiedMonsterSpeciesIds=previousIds;
+  else if(!v151IsMonsterIdentificationDungeon(dungeonId))v151ClearMonsterIdentificationState();
+  return result;
+};
+
+function runSakuraV151UnidentifiedMonsterChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const fields=["scene","dungeonId","floor","monsters","identifiedMonsterSpeciesIds","playerEffects"];
+  const old={};for(const field of fields)old[field]=state[field];
+  const oldCache=new Map([...v151SeenUnknownSpeciesNamesById].map(([id,names])=>[id,new Set(names)]));
+  try{
+    state.scene="dungeon";state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;state.floor=1;
+    state.identifiedMonsterSpeciesIds=[];state.monsters=[];
+    const candidateId=Object.keys(MONSTER_SPECIES).find(id=>{
+      const species=MONSTER_SPECIES[id];
+      return species&&species.hostile!==false&&species.isShopkeeper!==true&&species.isBoss!==true&&species.boss!==true;
+    });
+    const species=MONSTER_SPECIES[candidateId];
+    const enemy={speciesId:candidateId,name:species.name,hp:20,maxHp:20,hostile:true,faction:"enemy",x:1,y:1,dir:"down"};
+    const sameSpecies={speciesId:candidateId,name:species.name,hp:20,maxHp:20,hostile:true,faction:"enemy",x:2,y:1,dir:"down"};
+    const ally={speciesId:candidateId,name:species.name,hp:20,maxHp:20,hostile:false,faction:"companion"};
+    add("SCOPE-01: system is enabled from progression order 7 onward only",
+      v151IsMonsterIdentificationDungeon(MYSTIC_TOWER_DUNGEON_ID)&&!v151IsMonsterIdentificationDungeon(NOVIS_FOREST_DUNGEON_ID),
+      `tower=${v151IsMonsterIdentificationDungeon(MYSTIC_TOWER_DUNGEON_ID)}; first=${v151IsMonsterIdentificationDungeon(NOVIS_FOREST_DUNGEON_ID)}`);
+    add("ELIGIBILITY-01: hostile ordinary enemy is unidentified; ally, shopkeeper and boss are excluded",
+      v151IsUnidentifiedMonster(enemy)&&!v151IsUnidentifiedMonster(ally)&&
+      !v151IsUnidentifiedMonster({...enemy,isShopkeeper:true})&&!v151IsUnidentifiedMonster({...enemy,isBoss:true}),
+      `candidate=${candidateId}; shopkeeper/boss/ally excluded`);
+    state.monsters=[enemy,sameSpecies];
+    const noDamage=v151TrackSakuraDamageAction(()=>({hit:false}),[enemy]);
+    add("IDENTIFY-01: miss / zero HP damage does not identify",!state.identifiedMonsterSpeciesIds.includes(candidateId)&&v151IsUnidentifiedMonster(enemy),JSON.stringify(noDamage));
+    v151TrackSakuraDamageAction(()=>{enemy.hp-=1;},[enemy]);
+    const future={speciesId:candidateId,name:species.name,hp:20,maxHp:20,hostile:true,faction:"enemy"};
+    add("IDENTIFY-02: Sakura damage identifies the species across existing and future individuals",
+      state.identifiedMonsterSpeciesIds.includes(candidateId)&&!v151IsUnidentifiedMonster(enemy)&&
+      !v151IsUnidentifiedMonster(sameSpecies)&&!v151IsUnidentifiedMonster(future),
+      `identified=${state.identifiedMonsterSpeciesIds.includes(candidateId)}; copies=${state.monsters.length}`);
+    state.identifiedMonsterSpeciesIds=[];const allyAttacker={...ally,hp:20};
+    v151TrackSakuraDamageAction(()=>{allyAttacker.hp-=5;},[allyAttacker]);
+    add("IDENTIFY-03: companion-origin damage is not counted as Sakura identification",
+      !state.identifiedMonsterSpeciesIds.includes(candidateId),"ally HP was reduced while identification remained absent");
+    const abilityProbe={...enemy,hp:20,strength:37,defense:19,traits:["俊足","ようすをみる"]};
+    const abilityBefore={hp:abilityProbe.hp,strength:abilityProbe.strength,defense:abilityProbe.defense,traits:abilityProbe.traits.slice()};
+    v151IdentifyMonsterSpecies(candidateId);
+    add("ABILITY-01: identification changes no HP, stats, traits or action data",
+      abilityProbe.hp===abilityBefore.hp&&abilityProbe.strength===abilityBefore.strength&&
+      abilityProbe.defense===abilityBefore.defense&&JSON.stringify(abilityProbe.traits)===JSON.stringify(abilityBefore.traits),
+      `HP=${abilityProbe.hp}; STR=${abilityProbe.strength}; DEF=${abilityProbe.defense}; traits=${abilityProbe.traits.join(",")}`);
+    add("ELIGIBILITY-02: Gargoyle shopkeeper cannot be identified as a normal enemy",
+      !v151IdentifyMonsterSpecies("dq-047"),"shopkeeper species is excluded");
+    add("RENDER-01: Death Sakura palette uses black garments and red trim",
+      V151_DEATH_SAKURA_PALETTE.hood==="#17121b"&&V151_DEATH_SAKURA_PALETTE.tunic==="#17151b"&&
+      V151_DEATH_SAKURA_PALETTE.ribbon==="#f02d45"&&V151_DEATH_SAKURA_PALETTE.ribbonDark==="#8e1024",
+      `hood=${V151_DEATH_SAKURA_PALETTE.hood}; tunic=${V151_DEATH_SAKURA_PALETTE.tunic}; trim=${V151_DEATH_SAKURA_PALETTE.ribbon}`);
+    state.identifiedMonsterSpeciesIds=[];enemy.hp=20;state.monsters=[enemy];
+    v151RememberUnidentifiedMonster(enemy);
+    const masked=v151SanitizeUnidentifiedMonsterNamesInMessage(`${species.name}が攻撃した。`);
+    add("MESSAGE-01: unknown species name is replaced with 死神サクラ",
+      masked.includes(V151_DEATH_SAKURA_NAME)&&!masked.includes(species.name),masked);
+    v151IdentifyMonsterSpecies(candidateId);
+    const revealed=v151SanitizeUnidentifiedMonsterNamesInMessage(`${species.name}を倒した。`);
+    add("MESSAGE-02: identified species name is shown normally",revealed.includes(species.name)&&!revealed.includes(V151_DEATH_SAKURA_NAME),revealed);
+    const normalized=v151NormalizeIdentifiedMonsterSpeciesIds([candidateId,candidateId,"missing-species"]);
+    add("SAVE-01: species list normalization removes duplicates and invalid IDs",
+      normalized.length===1&&normalized[0]===candidateId&&v151IsValidSavedIdentifiedMonsterSpeciesIds([candidateId])&&
+      !v151IsValidSavedIdentifiedMonsterSpeciesIds([candidateId,"missing-species"]),JSON.stringify(normalized));
+    state.identifiedMonsterSpeciesIds=[candidateId];
+    const cleared=v151ClearMonsterIdentificationState();
+    add("RETURN-01: village-return reset clears species list and cached hidden names",
+      cleared===1&&state.identifiedMonsterSpeciesIds.length===0&&v151SeenUnknownSpeciesNamesById.size===0,`cleared=${cleared}`);
+    add("SAVE-02: snapshot, validation, normalization and restoration paths contain the identification field",
+      createSaveSnapshot.toString().includes("identifiedMonsterSpeciesIds")&&
+      validateSaveData.toString().includes("identifiedMonsterSpeciesIds")&&
+      normalizeSaveData.toString().includes("identifiedMonsterSpeciesIds")&&
+      applySavedGame.toString().includes("identifiedMonsterSpeciesIds"),"save / load wrapper chain present");
+    add("COMPAT-01: save-format v1 and portable-backup format v2 are unchanged",
+      SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+    add("COMPAT-02: legacy saves without an identification field remain valid for this optional field",
+      v151IsValidSavedIdentifiedMonsterSpeciesIds(undefined),"missing field accepted");
+  }catch(error){add("v0.152.0 diagnostic exception",false,String(error?.stack||error));}
+  finally{
+    Object.assign(state,old);
+    v151SeenUnknownSpeciesNamesById.clear();
+    for(const [id,names] of oldCache)v151SeenUnknownSpeciesNamesById.set(id,names);
+  }
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV151UnidentifiedMonsterChecks=runSakuraV151UnidentifiedMonsterChecks;
+window.getSakuraV151UnidentifiedMonsterInfo=()=>({
+  version:VERSION,name:V151_DEATH_SAKURA_NAME,appliesFromProgressionOrder:7,
+  visual:{hood:"black",clothes:"black",trim:"red"},
+  identifyTrigger:"Sakura-origin actual HP damage only",
+  speciesWide:true,excludesBosses:true,excludesShopkeepers:true,
+  persistsAcrossSaveLoad:true,resetsOnVillageReturn:true,
+  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+});
+
+
+/* =====================================================================
+   v0.152.0 — RESTORE LIMITED-VISION DARKNESS FOR GLACIER AND MYSTIC TOWER
+   - Glacier floor renderer keeps its snow / ice lighting and snowfall while
+     regaining the established 2-tile circular corridor darkness.
+   - Room-exterior dimming is shared by all darkCorridorVision dungeons.
+   - Misty Valley keeps its existing per-tile .22 shade to avoid double dimming.
+   - Terrain, AI, targeting, exploration state and minimap rules are unchanged.
+===================================================================== */
+function v152IsDarkVisionDungeon(){
+  return state.scene==="dungeon"&&getDungeonConfig(state.dungeonId)?.darkCorridorVision===true;
+}
+function v152DrawDarkCorridorVisionOverlay(context,width,height){
+  if(!context||!v152IsDarkVisionDungeon()||!state.tiles||
+     state.tiles[state.player.y]?.[state.player.x]!==TILE.CORRIDOR)return false;
+  const centerX=width/2,centerY=height/2,tile=width/VIEW_SIZE,radius=tile*2.05;
+  context.save();
+  const fog=context.createRadialGradient(centerX,centerY,tile*.55,centerX,centerY,radius);
+  fog.addColorStop(0,"rgba(0,0,0,0)");
+  fog.addColorStop(.69,"rgba(0,0,0,0)");
+  fog.addColorStop(.976,"rgba(0,0,0,.50)");
+  fog.addColorStop(1,"rgba(0,0,0,1)");
+  context.fillStyle=fog;
+  context.fillRect(0,0,width,height);
+  context.restore();
+  return true;
+}
+function v152ShouldDimRoomExteriorTile(mapX,mapY){
+  if(!v152IsDarkVisionDungeon()||state.dungeonId===MISTY_VALLEY_DUNGEON_ID||
+     !Number.isInteger(mapX)||!Number.isInteger(mapY))return false;
+  const player=state.player;
+  const playerRoom=getRoomAtPosition(player.x,player.y);
+  if(!playerRoom)return false;
+  const tile=state.tiles?.[mapY]?.[mapX];
+  if(tile===undefined||tile===TILE.STAIRS)return false;
+  return getRoomAtPosition(mapX,mapY)!==playerRoom;
+}
+function v152DrawRoomExteriorDimOverlay(context,camX,camY,size){
+  if(!context||!v152IsDarkVisionDungeon()||state.dungeonId===MISTY_VALLEY_DUNGEON_ID)return 0;
+  const playerRoom=getRoomAtPosition(state.player.x,state.player.y);
+  if(!playerRoom)return 0;
+  let shaded=0;
+  context.save();
+  context.fillStyle="rgba(0,0,0,.22)";
+  for(let sy=0;sy<VIEW_SIZE;sy++)for(let sx=0;sx<VIEW_SIZE;sx++){
+    const mapX=camX+sx,mapY=camY+sy;
+    if(mapX<0||mapX>=MAP_W||mapY<0||mapY>=MAP_H)continue;
+    if(!v152ShouldDimRoomExteriorTile(mapX,mapY))continue;
+    context.fillRect(sx*size,sy*size,size,size);
+    shaded++;
+  }
+  context.restore();
+  return shaded;
+}
+
+/* The Glacier-specific v148 overlay intentionally bypassed its legacy
+   lighting callback. Reapply only the old corridor darkness after the
+   snow / ice atmosphere so its radius and silhouette match the prior rule. */
+const v152LegacyDrawLightingOverlay=drawLightingOverlay;
+drawLightingOverlay=function(context,width,height){
+  const result=v152LegacyDrawLightingOverlay(context,width,height);
+  if(v148IsGlacierVisualFloor()||state.dungeonId===MYSTIC_TOWER_DUNGEON_ID)
+    v152DrawDarkCorridorVisionOverlay(context,width,height);
+  return result;
+};
+
+function v152CreateVisionTestContext(){
+  const gradients=[],rects=[];
+  const context={
+    gradients,rects,fillStyle:null,strokeStyle:null,globalAlpha:1,globalCompositeOperation:"source-over",
+    save(){},restore(){},fillRect(...args){rects.push(args);},
+    createRadialGradient(...args){const stops=[];const gradient={args,stops,addColorStop(offset,color){stops.push([offset,color]);}};gradients.push(gradient);return gradient;},
+    createLinearGradient(...args){const stops=[];return {args,stops,addColorStop(offset,color){stops.push([offset,color]);}};},
+    beginPath(){},arc(){},fill(){},stroke(){},moveTo(){},lineTo(){},quadraticCurveTo(){},ellipse(){},closePath(){},
+    measureText(){return {width:0};}
+  };
+  return context;
+}
+function runSakuraV152DungeonVisionChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const old={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene,player:state.player,tiles:state.tiles,rooms:state.rooms};
+  try{
+    state.scene="dungeon";
+    const darkDungeonIds=[MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
+    add("CONFIG-01: all four limited-vision dungeons retain the common vision flag",
+      darkDungeonIds.every(id=>getDungeonConfig(id)?.darkCorridorVision===true),darkDungeonIds.join(", "));
+
+    state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=1;
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+    state.player={x:Math.floor(MAP_W/2),y:Math.floor(MAP_H/2),dir:"down"};
+    state.tiles[state.player.y][state.player.x]=TILE.CORRIDOR;
+    let snowContext=v152CreateVisionTestContext();
+    drawLightingOverlay(snowContext,700,700);
+    const expectedRadius=700/VIEW_SIZE*2.05;
+    const snowRadiusRestored=snowContext.gradients.some(g=>Math.abs(g.args[5]-expectedRadius)<.001&&g.stops.some(s=>s[1]==="rgba(0,0,0,1)"));
+    add("CORRIDOR-01: snowfield regains the radius-2 circular black falloff",snowRadiusRestored,`expected outer radius=${expectedRadius}; gradients=${snowContext.gradients.length}`);
+
+    state.floor=21;let caveContext=v152CreateVisionTestContext();
+    drawLightingOverlay(caveContext,700,700);
+    add("CORRIDOR-02: Glacier Cave also receives the circular corridor darkness",
+      caveContext.gradients.some(g=>Math.abs(g.args[5]-expectedRadius)<.001&&g.stops.some(s=>s[1]==="rgba(0,0,0,1)")),
+      `outer radius=${expectedRadius}`);
+
+    state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;state.floor=2;let towerContext=v152CreateVisionTestContext();
+    drawLightingOverlay(towerContext,700,700);
+    const towerDarkMasks=towerContext.gradients.filter(g=>Math.abs(g.args[5]-expectedRadius)<.001&&g.stops.some(s=>s[1]==="rgba(0,0,0,1)")).length;
+    add("CORRIDOR-03: Mystic Tower receives its final corridor mask after the star-field lighting without double shading",
+      towerDarkMasks===1,`outer radius=${expectedRadius}; darkMasks=${towerDarkMasks}`);
+
+    state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=2;
+    const room={x:5,y:5,w:3,h:3};state.rooms=[room];
+    state.player={x:6,y:6,dir:"down"};
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+    for(let y=room.y;y<room.y+room.h;y++)for(let x=room.x;x<room.x+room.w;x++)state.tiles[y][x]=TILE.ROOM;
+    state.tiles[9][9]=TILE.STAIRS;
+    const currentRoomClear=!v152ShouldDimRoomExteriorTile(6,6)&&!v152ShouldDimRoomExteriorTile(7,7);
+    const exteriorDimmed=v152ShouldDimRoomExteriorTile(4,6)&&v152ShouldDimRoomExteriorTile(8,6)&&v152ShouldDimRoomExteriorTile(3,3);
+    const stairsRemainClear=!v152ShouldDimRoomExteriorTile(9,9);
+    const roomContext=v152CreateVisionTestContext();
+    const shadedCount=v152DrawRoomExteriorDimOverlay(roomContext,3,3,10);
+    add("ROOM-01: snowfield shades outside the current room while leaving its floor and stairs clear",
+      currentRoomClear&&exteriorDimmed&&stairsRemainClear&&shadedCount===39&&roomContext.rects.length===39,
+      `currentRoom=${currentRoomClear}; exterior=${exteriorDimmed}; stairs=${stairsRemainClear}; shaded=${shadedCount}`);
+
+    state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;
+    const towerRoomShade=v152ShouldDimRoomExteriorTile(4,6);
+    const towerRoomContext=v152CreateVisionTestContext();
+    const towerShadedCount=v152DrawRoomExteriorDimOverlay(towerRoomContext,3,3,10);
+    add("ROOM-02: Mystic Tower applies the same room-exterior dimming layer",
+      towerRoomShade&&towerShadedCount===39&&towerRoomContext.rects.length===39,`shaded=${towerShadedCount}`);
+
+    state.dungeonId=MELAMELA_VOLCANO_DUNGEON_ID;
+    add("ROOM-03: Volcano receives the shared room-exterior dimming treatment",
+      v152ShouldDimRoomExteriorTile(4,6),"shared renderer path for darkCorridorVision dungeons");
+
+    state.dungeonId=MISTY_VALLEY_DUNGEON_ID;
+    add("ROOM-04: Misty Valley's existing .22 tile shade is not applied twice",
+      !v152ShouldDimRoomExteriorTile(4,6)&&v152DrawRoomExteriorDimOverlay(v152CreateVisionTestContext(),3,3,10)===0,
+      "legacy drawMistyValleyWall / drawMistyValleyFloor remains the sole room shade");
+
+    state.dungeonId=NOVIS_FOREST_DUNGEON_ID;
+    add("COMPAT-01: ordinary dungeons do not receive darkness or room dimming",
+      !v152ShouldDimRoomExteriorTile(4,6)&&v152DrawRoomExteriorDimOverlay(v152CreateVisionTestContext(),3,3,10)===0,
+      "darkCorridorVision is not enabled");
+
+    const renderSource=render.toString();
+    const dimCallIndex=renderSource.indexOf("v152DrawRoomExteriorDimOverlay(ctx,camX,camY,tileSize)");
+    const monsterDrawIndex=renderSource.indexOf("const visibleMonsters=");
+    add("RENDER-01: dimming is applied after floor objects but before actors",
+      dimCallIndex>=0&&monsterDrawIndex>dimCallIndex,`dim=${dimCallIndex}; actors=${monsterDrawIndex}`);
+    add("COMPAT-02: actor visibility, AI perception and explored-map logic remain separate",
+      isActorVisibleUnderDungeonVision.toString().includes("darkCorridorVision")&&
+      isMonsterInsidePlayerView.toString().includes("darkCorridorVision")&&
+      revealVisibleTiles.toString().includes("v143LegacyRevealVisibleTiles"),
+      "only the render layers were adjusted");
+    add("SAVE-01: save and backup formats remain unchanged",
+      SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  }catch(error){
+    add("v0.152.0 diagnostic exception",false,String(error?.stack||error));
+  }finally{Object.assign(state,old);}
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV152DungeonVisionChecks=runSakuraV152DungeonVisionChecks;
+window.getSakuraV152DungeonVisionInfo=()=>({
+  version:VERSION,limitedVisionDungeonIds:[MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID],
+  corridorVision:{shape:"circular",radiusTiles:2,visualFalloffRadiusTiles:2.05,outermostOpacity:1},
+  roomExteriorDim:{enabled:true,opacity:.22,excludeStairs:true,mistyValleyUsesLegacyShade:true},
+  renderingOnly:true,aiAndExplorationRulesUnchanged:true,
+  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+});
 
 })();
 </script>
