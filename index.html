@@ -1197,7 +1197,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.152.0";
+const VERSION = "v0.153.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -31607,8 +31607,7 @@ function v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY){
 }
 const v110LegacyDrawFloorTile=drawFloorTile;
 drawFloorTile=function(ctx,sx,sy,tileSize,mapX,mapY,tileType){
-  v110LegacyDrawFloorTile(ctx,sx,sy,tileSize,mapX,mapY,tileType);
-  v110DrawGargoyleCarpet(ctx,sx,sy,tileSize,mapX,mapY);
+  return v110LegacyDrawFloorTile(ctx,sx,sy,tileSize,mapX,mapY,tileType);
 };
 
 /* Keep normal floor items from appearing on the rug; shop stock is generated
@@ -33947,16 +33946,12 @@ renderInventoryMenu=function(){
 /* Ensure old saves keep one arrow slot per type and acquire a quantity of one
    per legacy arrow entry. New saves store quantities alongside those slots. */
 
-/* v0.118.0: draw the Gargoyle rug after Misty Valley's custom terrain layer.
-   The other dungeons already receive the rug through the legacy draw wrapper.
+/* v0.118.0: the former Misty Valley-specific carpet wrapper is now a pass-through.
+   v0.153.0 centralizes rug drawing after every dungeon-specific floor renderer.
    v0.120.0: transparent-monster perception, attack interception and minimap secrecy. */
 const v118DrawFloorTileBeforeCarpet=drawFloorTile;
 drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType){
-  const result=v118DrawFloorTileBeforeCarpet(ctx,sx,sy,size,mapX,mapY,tileType);
-  if(state.dungeonId===MISTY_VALLEY_DUNGEON_ID){
-    v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
-  }
-  return result;
+  return v118DrawFloorTileBeforeCarpet(ctx,sx,sy,size,mapX,mapY,tileType);
 };
 
 window.runSakuraV117ImprovementUnitChecks=function(){
@@ -38495,7 +38490,6 @@ drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType){
   if(state.dungeonId!==MELAMELA_VOLCANO_DUNGEON_ID)return v143LegacyDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
   if(tileType===TILE.CRYSTAL){drawMelamelaVolcanoFloor(ctx,sx,sy,size,mapX,mapY,TILE.ROOM);v124DrawUnifiedGreenCrystal(ctx,sx,sy,size,mapX,mapY);}
   else drawMelamelaVolcanoFloor(ctx,sx,sy,size,mapX,mapY,tileType);
-  v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
 };
 window.runSakuraV143MelamelaChecks=function(){
   const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail}),cfg=DUNGEON_CONFIGS[MELAMELA_VOLCANO_DUNGEON_ID];
@@ -40815,8 +40809,7 @@ drawWallTile=function(ctx,sx,sy,size,mapX,mapY){
 const v150LegacyDrawFloorTile=drawFloorTile;
 drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType=state.tiles?.[mapY]?.[mapX]){
   if(state.dungeonId!==MYSTIC_TOWER_DUNGEON_ID)return v150LegacyDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
-  v150DrawMysticTowerFloor(ctx,sx,sy,size,mapX,mapY,tileType);
-  if(typeof v110DrawGargoyleCarpet==="function")v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
+  return v150DrawMysticTowerFloor(ctx,sx,sy,size,mapX,mapY,tileType);
 };
 const v150LegacyMinimapTileColor=minimapTileColor;
 minimapTileColor=function(tileType){
@@ -41517,7 +41510,7 @@ function v152ShouldDimRoomExteriorTile(mapX,mapY){
   const playerRoom=getRoomAtPosition(player.x,player.y);
   if(!playerRoom)return false;
   const tile=state.tiles?.[mapY]?.[mapX];
-  if(tile===undefined||tile===TILE.STAIRS)return false;
+  if(tile===undefined||tile===TILE.STAIRS||v110IsOnShopCarpet(mapX,mapY))return false;
   return getRoomAtPosition(mapX,mapY)!==playerRoom;
 }
 function v152DrawRoomExteriorDimOverlay(context,camX,camY,size){
@@ -41563,8 +41556,10 @@ function v152CreateVisionTestContext(){
 }
 function runSakuraV152DungeonVisionChecks(){
   const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
-  const old={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene,player:state.player,tiles:state.tiles,rooms:state.rooms};
+  const old={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene,player:state.player,tiles:state.tiles,rooms:state.rooms,
+    shopCarpetTiles:state.shopCarpetTiles,gargoyleShopRect:state.gargoyleShopRect};
   try{
+    state.shopCarpetTiles=[];state.gargoyleShopRect=null;
     state.scene="dungeon";
     const darkDungeonIds=[MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
     add("CONFIG-01: all four limited-vision dungeons retain the common vision flag",
@@ -41649,9 +41644,92 @@ window.runSakuraV152DungeonVisionChecks=runSakuraV152DungeonVisionChecks;
 window.getSakuraV152DungeonVisionInfo=()=>({
   version:VERSION,limitedVisionDungeonIds:[MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID],
   corridorVision:{shape:"circular",radiusTiles:2,visualFalloffRadiusTiles:2.05,outermostOpacity:1},
-  roomExteriorDim:{enabled:true,opacity:.22,excludeStairs:true,mistyValleyUsesLegacyShade:true},
+  roomExteriorDim:{enabled:true,opacity:.22,excludeStairs:true,excludeShopCarpet:true,mistyValleyUsesLegacyShade:true},
   renderingOnly:true,aiAndExplorationRulesUnchanged:true,
   saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+});
+
+/* v0.153.0: one authoritative carpet pass after every dungeon-specific floor
+   renderer. This prevents snow/ice, tower, mist, volcano, crystal and future
+   custom floor artwork from covering the Gargoyle shop's red rug. Items,
+   traps, stairs and actors are still rendered afterwards as before. */
+const v153LegacyDrawFloorTile=drawFloorTile;
+drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType=state.tiles?.[mapY]?.[mapX]){
+  const result=v153LegacyDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
+  if(typeof v110DrawGargoyleCarpet==="function")
+    v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
+  return result;
+};
+
+function runSakuraV153ShopCarpetChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const old={scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,player:state.player,
+    tiles:state.tiles,rooms:state.rooms,shopCarpetTiles:state.shopCarpetTiles,gargoyleShopRect:state.gargoyleShopRect,
+    carpetDrawer:v110DrawGargoyleCarpet};
+  const results={},carpetCalls={};
+  try{
+    v110DrawGargoyleCarpet=function(ctx,sx,sy,size,mapX,mapY){
+      if(v110IsOnShopCarpet(mapX,mapY))carpetCalls[state.dungeonId]=(carpetCalls[state.dungeonId]||0)+1;
+      return old.carpetDrawer(ctx,sx,sy,size,mapX,mapY);
+    };
+    state.scene="dungeon";state.floor=2;
+    state.player={...(state.player||{}),x:30,y:30};
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+    state.shopCarpetTiles=[];
+    for(let y=10;y<15;y++)for(let x=10;x<15;x++)state.shopCarpetTiles.push({x,y});
+    state.gargoyleShopRect={x:10,y:10,w:5,h:5};
+    const ids=[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,
+      MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,
+      HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
+    for(const id of ids){
+      state.dungeonId=id;
+      const canvas=document.createElement("canvas");canvas.width=32;canvas.height=32;
+      const context=canvas.getContext("2d");
+      drawFloorTile(context,0,0,32,10,10,TILE.ROOM);
+      const pixels=context.getImageData(0,0,32,32).data;let red=0;
+      for(let i=0;i<pixels.length;i+=4)
+        if(pixels[i]>pixels[i+1]*1.45&&pixels[i]>pixels[i+2]*1.35&&pixels[i]>70)red++;
+      results[id]={redPixels:red,visible:red>80};
+    }
+    add("CARPET-01: the rug remains visible after the final floor renderer in all seven dungeons",
+      ids.every(id=>results[id]?.visible===true),JSON.stringify(results));
+    add("CARPET-02: exactly one carpet drawing pass runs for each shop tile in every dungeon",
+      ids.every(id=>carpetCalls[id]===1),JSON.stringify(carpetCalls));
+
+    state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;
+    state.rooms=[{x:2,y:2,w:3,h:3}];state.player={x:3,y:3,dir:"down"};
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+    for(let y=2;y<5;y++)for(let x=2;x<5;x++)state.tiles[y][x]=TILE.ROOM;
+    state.tiles[10][10]=TILE.ROOM;state.tiles[10][9]=TILE.ROOM;
+    const rugNotDimmed=!v152ShouldDimRoomExteriorTile(10,10);
+    const nearbyFloorStillDimmed=v152ShouldDimRoomExteriorTile(9,10);
+    add("CARPET-03: the shop rug is exempt from room-exterior dimming without exempting adjacent floor",
+      rugNotDimmed&&nearbyFloorStillDimmed,`rug=${rugNotDimmed}; adjacent=${nearbyFloorStillDimmed}`);
+
+    state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;
+    const towerRugNotDimmed=!v152ShouldDimRoomExteriorTile(10,10);
+    add("CARPET-04: Mystic Tower also preserves carpet brightness under room-exterior dimming",
+      towerRugNotDimmed,`rug=${towerRugNotDimmed}`);
+
+    add("CARPET-05: save and backup formats remain unchanged",
+      SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,
+      `save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  }catch(error){
+    add("v0.153.0 shop-carpet diagnostic exception",false,String(error?.stack||error));
+  }finally{
+    v110DrawGargoyleCarpet=old.carpetDrawer;
+    Object.assign(state,{scene:old.scene,dungeonId:old.dungeonId,floor:old.floor,player:old.player,tiles:old.tiles,
+      rooms:old.rooms,shopCarpetTiles:old.shopCarpetTiles,gargoyleShopRect:old.gargoyleShopRect});
+  }
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,
+    failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV153ShopCarpetChecks=runSakuraV153ShopCarpetChecks;
+window.getSakuraV153ShopCarpetInfo=()=>({
+  version:VERSION,rendering:"single final carpet pass after dungeon-specific floor rendering",
+  appliesTo:"all seven current dungeons and future custom floor renderers",
+  roomExteriorDimExemption:true,itemsTrapsStairsActorsRemainAboveCarpet:true,
+  shopPlacementTransactionsTheftAndSaveFormatsChanged:false
 });
 
 })();
