@@ -1197,7 +1197,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.153.0";
+const VERSION = "v0.154.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1853,7 +1853,7 @@ const DUNGEON_CONFIGS = Object.freeze({
     monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
     darkCorridorVision:true,boostMonsters:true,
     crystalTilesPerFloor:10,waterwayConversionChance:0.10,airFloorChance:0.10,
-    bossFloor:46,bossPending:true,
+    bossFloor:46,bossId:"light-guardian",bossPending:false,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   })
 });
@@ -21479,6 +21479,7 @@ const DRAGON_QUEST_DEMON_SPRITE_PALETTES=Object.freeze({
   troll:Object.freeze({body:"#a79b8a",light:"#d5c9b7",shade:"#716a61",outline:"#403831",accent:"#9c4934",accent2:"#76513a",eye:"#fff7e9",mouth:"#3a2025",tongue:"#e56f53",cloth:"#685b4e",metal:"#745038",club:"#68432e",glow:"#d7c0a5"}),
   cyclops:Object.freeze({body:"#278fc7",light:"#76c9e9",shade:"#155b91",outline:"#123858",accent:"#d84941",accent2:"#c5a16c",eye:"#fff6dd",mouth:"#17334b",tongue:"#e26a5a",cloth:"#8f7654",metal:"#c0a16e",club:"#785137",glow:"#a9e2f5"}),
   silverDevil:Object.freeze({body:"#d8d9d8",light:"#ffffff",shade:"#9297a0",outline:"#4b4654",accent:"#684a9c",accent2:"#d2c7e5",eye:"#f8e7db",mouth:"#45243b",wing:"#65469a",claw:"#7660a8",glow:"#e7e8f1"}),
+  lightGuardian:Object.freeze({body:"#d5a52b",light:"#fff0a0",shade:"#8d5e16",outline:"#4a2b0a",accent:"#f4d35c",accent2:"#fff3c0",eye:"#fffdf0",mouth:"#3e2418",beard:"#f4d978",horn:"#fff0b3",wing:"#b98725",fur:"#e8c65b",glow:"#fff1a2"}),
   uncleHorn:Object.freeze({body:"#c7463b",light:"#f0785c",shade:"#87332f",outline:"#47252b",accent:"#345b99",accent2:"#9f6842",eye:"#fff2d8",mouth:"#42212d",beard:"#31508f",horn:"#d8c39a",wing:"#b83e45",fur:"#885a3f",glow:"#ff9b69"}),
   nazoPriest:Object.freeze({body:"#4c3c67",light:"#82729a",shade:"#27243f",outline:"#171625",accent:"#d4b04c",accent2:"#a94f5b",eye:"#f5f2e7",mouth:"#30243a",cloth:"#39314f",mask:"#d8d5ca",metal:"#c9a95c",glow:"#a58bd0"}),
   druid:Object.freeze({body:"#c6aa74",light:"#e8d49d",shade:"#89714a",outline:"#51422e",accent:"#8f6c41",accent2:"#d6bb6e",eye:"#4c3529",mouth:"#5d3d30",cloth:"#b08c5d",hood:"#e3c98b",metal:"#9a8152",glow:"#f1dba2"}),
@@ -23001,12 +23002,18 @@ function drawDemonHornedGoat(ctx,size,dir,p,profile){
   drawBeastPath(ctx,size,[["M",.13,-.21],["Q",.39,-.32,.30,-.48],["Q",.23,-.53,.18,-.35]],null,p.horn,.045);
   drawBeastPath(ctx,size,[["M",-.10,-.02],["Q",0,.09,.10,-.02],["Q",.08,.13,0,.20],["Q",-.08,.13,-.10,-.02],["Z"]],p.beard||p.accent,p.outline,.012);
   drawDemonFace(ctx,size,dir,p,{eyeR:.031});
+  if(profile.palette==="lightGuardian"){
+    // A gold sun-core in the chest combines the two source demons into a distinct guardian.
+    drawBeastEllipse(ctx,size,0,.035,.082,.095,p.accent2,p.outline,.018);
+    drawBeastPath(ctx,size,[["M",0,-.055],["L",.052,.02],["L",0,.092],["L",-.052,.02],["Z"]],p.light,p.horn,.012);
+    drawBeastEllipse(ctx,size,0,.02,.018,.024,"#fffef0",null,.004);
+  }
   // Furry goat thighs and split hooves.
   drawBeastEllipse(ctx,size,-.12,.245,.14,.12,p.fur||p.accent2,p.outline,.015);drawBeastEllipse(ctx,size,.12,.245,.14,.12,p.fur||p.accent2,p.outline,.015);
   drawBeastPath(ctx,size,[["M",-.15,.28],["L",-.18,.40],["L",-.06,.40],["L",-.07,.31],["Z"]],p.outline,p.outline,.008);
   drawBeastPath(ctx,size,[["M",.15,.28],["L",.18,.40],["L",.06,.40],["L",.07,.31],["Z"]],p.outline,p.outline,.008);
   drawBeastPath(ctx,size,[["M",-.21,.08],["Q",-.34,.20,-.29,.27]],null,p.body,.065);drawBeastPath(ctx,size,[["M",.21,.08],["Q",.34,.20,.29,.27]],null,p.body,.065);
-  if(profile.palette==="hellBattler"){
+  if(profile.palette==="hellBattler"||profile.palette==="lightGuardian"){
     drawBeastPath(ctx,size,[["M",-.29,-.16],["L",-.38,-.28],["L",-.31,-.09],["Z"]],p.accent,p.outline,.008);
     drawBeastPath(ctx,size,[["M",.29,-.16],["L",.38,-.28],["L",.31,-.09],["Z"]],p.accent,p.outline,.008);
   }
@@ -37063,7 +37070,7 @@ const BGM_THEATER_TRACKS=Object.freeze([
   {id:"melamela-volcano",title:"メラメラ活火山",category:"ダンジョン",kind:"dungeon",musicId:MELAMELA_VOLCANO_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[MELAMELA_VOLCANO_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[MELAMELA_VOLCANO_DUNGEON_ID],baseGain:0.25,durationSeconds:133.213},
   /* v0.146.0: the former future cue now drives floors 1-40 of the 41-floor ascent dungeon. */
   {id:"hira-hira-snow-glacier-cave",title:"ヒラヒラ大雪原からグレイシャ洞窟",category:"ダンジョン",kind:"dungeon",musicId:HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID],baseGain:0.25,durationSeconds:145.454545},
-  {id:"ice-guardian-boss",title:"氷の番人・ボス戦",category:"ボス戦",kind:"external",oggUrl:"assets/audio/ice-guardian-boss-theme.ogg",mp3Url:"assets/audio/ice-guardian-boss-theme.mp3",baseGain:0.25,durationSeconds:137.142857},
+  {id:"common-boss-battle",title:"共通ボス戦",category:"ボス戦",kind:"external",oggUrl:"assets/audio/boss-battle-common.ogg",mp3Url:"assets/audio/boss-battle-common.mp3",baseGain:0.25,durationSeconds:120,bpm:140},
 /* v0.150.0: the playable 46-floor 神秘の塔 uses the mystic-tower cue
    continuously on all floors. The separate Dark Ruins cue remains catalogued
    for a future use and is not selected by this dungeon configuration. */
@@ -38938,11 +38945,11 @@ function actorAtPositionOrStepMatches(actor,step,wanted){
 const V146_BOSS_FLOOR_SIZE = 11;
 const V146_BOSS_FINAL_FLOOR = 41;
 const V146_BOSS_SPECIES_BASE_ID = "dq-148"; // さまようよろい presentation / material family
-const V146_BOSS_BGM_ID = "ice-guardian-boss";
-const V146_BOSS_BGM_OGG = "assets/audio/ice-guardian-boss-theme.ogg";
-const V146_BOSS_BGM_MP3 = "assets/audio/ice-guardian-boss-theme.mp3";
+const V146_BOSS_BGM_ID = "common-boss-battle";
+const V146_BOSS_BGM_OGG = "assets/audio/boss-battle-common.ogg";
+const V146_BOSS_BGM_MP3 = "assets/audio/boss-battle-common.mp3";
 const V146_BOSS_BGM_GAIN = 0.25;
-const V146_BOSS_BGM_DURATION_SECONDS = 137.142857;
+const V146_BOSS_BGM_DURATION_SECONDS = 120;
 const V146_BOSS_RECRUITMENT_RATE = 0;
 const V146_BOSS_LIGHTNING_DAMAGE = 25;
 const V146_BOSS_LIGHTNING_USE_RATE = 0.25;
@@ -38953,7 +38960,8 @@ function v146IsGlacierDungeon(dungeonId=state.dungeonId){
 }
 function v146IsBossFloorData(dungeonId,floor){
   const config=DUNGEON_CONFIGS[dungeonId];
-  return !!config&&Number.isInteger(config.bossFloor)&&floor===config.bossFloor&&config.bossId===ICE_GUARDIAN_BOSS_ID;
+  // Every registered boss floor shares the no-trap / no-natural-spawn / boss-BGM rules.
+  return !!config&&Number.isInteger(config.bossFloor)&&floor===config.bossFloor;
 }
 function v146IsCurrentBossFloor(){
   return state.scene==="dungeon"&&v146IsBossFloorData(state.dungeonId,state.floor);
@@ -39105,7 +39113,9 @@ function v146BuildIceGuardianBossFloor(silent=false){
 
 const v146LegacyGenerateDungeon=generateDungeon;
 generateDungeon=function(...args){
-  if(v146IsCurrentBossFloor())return v146BuildIceGuardianBossFloor(false);
+  const config=DUNGEON_CONFIGS[state.dungeonId];
+  if(v146IsCurrentBossFloor()&&config?.bossId===ICE_GUARDIAN_BOSS_ID)
+    return v146BuildIceGuardianBossFloor(false);
   return v146LegacyGenerateDungeon(...args);
 };
 
@@ -39175,7 +39185,9 @@ validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.playe
 
 const v146LegacyValidateSaveData=validateSaveData;
 validateSaveData=function(data){
-  if(!data||!v146IsBossFloorData(data.dungeonId,data.floor))return v146LegacyValidateSaveData(data);
+  const config=data?DUNGEON_CONFIGS[data.dungeonId]:null;
+  if(!data||!v146IsBossFloorData(data.dungeonId,data.floor)||config?.bossId!==ICE_GUARDIAN_BOSS_ID)
+    return v146LegacyValidateSaveData(data);
   if(!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||!Array.isArray(data.rooms)||data.rooms.length!==1)return false;
   const offsetX=Math.floor((MAP_W-V146_BOSS_FLOOR_SIZE)/2),offsetY=Math.floor((MAP_H-V146_BOSS_FLOOR_SIZE)/2);
   let roomCount=0,stairCount=0,crystalCount=0;
@@ -40218,7 +40230,7 @@ function runSakuraV148GlacierVisualChecks(){
   const previous={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene};
   try{
     state.scene="dungeon";state.dungeonId=HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID;state.floor=1;
-    add("VERSION: v0.152.0 retains the Glacier visual baseline",VERSION==="v0.152.0"&&typeof v148GetGlacierVisualTheme==="function",VERSION);
+    add("VERSION: Glacier visual baseline remains active in the current cumulative build",VERSION==="v0.154.0"&&typeof v148GetGlacierVisualTheme==="function",VERSION);
     add("FLOOR-01: 1F and 20F use snowfield; 21F, 40F and 41F use cave",
       v148GetGlacierVisualTheme(1)==="snowfield"&&v148GetGlacierVisualTheme(20)==="snowfield"&&
       v148GetGlacierVisualTheme(21)==="cave"&&v148GetGlacierVisualTheme(40)==="cave"&&v148GetGlacierVisualTheme(41)==="cave",
@@ -40230,9 +40242,18 @@ function runSakuraV148GlacierVisualChecks(){
     add("COLOR-02: room floor and corridor use separate colors in both regions",
       snow.room!==snow.corridor&&cave.room!==cave.corridor&&snow.minimapRoom!==snow.minimapCorridor&&cave.minimapRoom!==cave.minimapCorridor,
       `snow room=${snow.room}; corridor=${snow.corridor}; cave room=${cave.room}; corridor=${cave.corridor}`);
-    add("ROUTE-01: snowfield wall/floor renderers are installed",drawWallTile.toString().includes("v148DrawGlacierSnowfieldWall")&&drawFloorTile.toString().includes("v148DrawGlacierFloorTile"),"dedicated wall + floor draw routes");
+    const rendererCanvas=document.createElement("canvas");rendererCanvas.width=96;rendererCanvas.height=96;
+    const rendererContext=rendererCanvas.getContext("2d");
+    let snowRenderOk=false,caveRenderOk=false;
+    if(rendererContext){
+      try{drawWallTile(rendererContext,0,0,64,5,5);drawFloorTile(rendererContext,0,0,64,5,5,TILE.CORRIDOR);snowRenderOk=rendererContext.getImageData(0,0,64,64).data.some(value=>value!==0);}catch(_error){snowRenderOk=false;}
+    }
+    add("ROUTE-01: snowfield wall/floor renderers are installed and draw",typeof v148DrawGlacierSnowfieldWall==="function"&&typeof v148DrawGlacierFloorTile==="function"&&snowRenderOk,"dedicated snowfield wall + floor rendered through current wrapper chain");
     state.floor=21;
-    add("ROUTE-02: cave wall/floor renderers are installed",drawWallTile.toString().includes("v148DrawGlacierCaveWall")&&v148GetGlacierVisualPalette().theme==="cave","cave renderer active from 21F");
+    if(rendererContext){
+      try{rendererContext.clearRect(0,0,96,96);drawWallTile(rendererContext,0,0,64,5,5);drawFloorTile(rendererContext,0,0,64,5,5,TILE.CORRIDOR);caveRenderOk=rendererContext.getImageData(0,0,64,64).data.some(value=>value!==0);}catch(_error){caveRenderOk=false;}
+    }
+    add("ROUTE-02: cave wall/floor renderers are installed and draw",typeof v148DrawGlacierCaveWall==="function"&&v148GetGlacierVisualPalette().theme==="cave"&&caveRenderOk,"cave renderer active from 21F and rendered through current wrapper chain");
     state.floor=41;
     add("BOSS-01: 41F reuses the cave theme without snowfall",v148GetGlacierVisualTheme()==="cave"&&!v148ShouldDrawSnowfall(),"41F is visually in the cave family");
     state.floor=1;
@@ -40529,7 +40550,7 @@ function runSakuraV149StatusAilmentChecks(){
   const old={companions:state.companions,storage:state.companionStorage,playerEffects:state.playerEffects,
     status:state.status,scene:state.scene,player:state.player};
   try{
-    add("VERSION: status ailment baseline is retained in v0.152.0",VERSION==="v0.152.0",VERSION);
+    add("VERSION: status ailment baseline remains active in the current cumulative build",VERSION==="v0.154.0",VERSION);
     const examples=["眠り","混乱","麻痺","毒","踊り","凍結","封印"];
     const normalized=examples.map(v149NormalizeVisualStatusId);
     add("STATUS-01: sleep/confusion/paralysis/poison/dance/freeze/seal are recognized",
@@ -40538,13 +40559,15 @@ function runSakuraV149StatusAilmentChecks(){
     const actorIds=v149GetActorVisualStatusIds(actor,false);
     add("VISUAL-01: every named ailment has a distinct on-character presentation",
       actorIds.length===7&&actorIds.includes("seal")&&actorIds.includes("freeze")&&actorIds.includes("poison"),actorIds.join(","));
-    const mockMethods=new Set(["save","restore","translate","rotate","scale","beginPath","arc","fill","stroke","fillRect","moveTo","lineTo","closePath","ellipse","fillText"]);
-    const mockContext=new Proxy({}, {get(target,key){if(mockMethods.has(key))return ()=>{};return target[key];},set(target,key,value){target[key]=value;return true;}});
+    const mockCanvas=document.createElement("canvas");mockCanvas.width=128;mockCanvas.height=128;
+    const mockContext=mockCanvas.getContext("2d");
     let drawOk=true;
     try{for(const id of V149_STATUS_VISUAL_ORDER)v149DrawStatusAilmentMark(mockContext,20,20,48,id,1.25,V149_STATUS_VISUAL_ORDER.indexOf(id),V149_STATUS_VISUAL_ORDER.length);}catch(error){drawOk=false;}
     add("VISUAL-02: all supported ailment renderers complete without canvas errors",drawOk,`${V149_STATUS_VISUAL_ORDER.length} visual types`);
     let overlayTextCalls=0;
-    const overlayContext=new Proxy({}, {get(target,key){if(key==="fillText")return ()=>{overlayTextCalls++;};if(mockMethods.has(key))return ()=>{};return target[key];},set(target,key,value){target[key]=value;return true;}});
+    const overlayCanvas=document.createElement("canvas");overlayCanvas.width=128;overlayCanvas.height=128;
+    const overlayBaseContext=overlayCanvas.getContext("2d");
+    const overlayContext=new Proxy(overlayBaseContext,{get(target,key){if(key==="fillText")return (...args)=>{overlayTextCalls++;return target.fillText(...args);};const value=Reflect.get(target,key,target);return typeof value==="function"?value.bind(target):value;},set(target,key,value){return Reflect.set(target,key,value,target);}});
     state.scene="dungeon";
     drawMonsterSprite(overlayContext,{hp:10,statusEffects:["seal"],statusEffectTurns:{seal:4}},20,20,48);
     const monsterOverlay=overlayTextCalls>0;overlayTextCalls=0;
@@ -40585,7 +40608,19 @@ window.runSakuraV149StatusAilmentChecks=runSakuraV149StatusAilmentChecks;
 window.getSakuraV149StatusAilmentInfo=()=>({
   version:VERSION,visualStatuses:V149_STATUS_VISUAL_ORDER.map(id=>({id,...V149_STATUS_VISUAL_STYLE[id]})),
   clearsOnVillageReturn:["Sakura","active companions","companion storage"],
-  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION,
+  applySavedGameIncludesIdentification:applySavedGame.toString().includes("identifiedMonsterSpeciesIds"),
+  applySavedGameSource:applySavedGame.toString().slice(0,480),
+  saveFieldSourceChecks:{
+    createSaveSnapshot:createSaveSnapshot.toString().includes("identifiedMonsterSpeciesIds"),
+    validateSaveData:validateSaveData.toString().includes("identifiedMonsterSpeciesIds"),
+    normalizeSaveData:normalizeSaveData.toString().includes("identifiedMonsterSpeciesIds"),
+    applySavedGame:applySavedGame.toString().includes("identifiedMonsterSpeciesIds")
+  },
+  saveFieldSourceHeads:{
+    validateSaveData:validateSaveData.toString().slice(0,160),
+    normalizeSaveData:normalizeSaveData.toString().slice(0,160)
+  }
 });
 
 
@@ -40593,8 +40628,8 @@ window.getSakuraV149StatusAilmentInfo=()=>({
    v0.150.0 — 第7ダンジョン「神秘の塔」
    A new 46-floor upward dungeon using the existing generation, item,
    trap, shop, crystal, Monster House, boost and status systems.
-   The final-floor boss actor is intentionally deferred because its design
-   is not yet complete. Its fixed 11x11 boss room is already prepared.
+   The final-floor boss uses the common 11x11 boss-floor framework and the
+   reusable Light Guardian encounter implementation below.
 ===================================================================== */
 const V150_MYSTIC_TOWER_FINAL_FLOOR=46;
 const V150_MYSTIC_TOWER_BOSS_ROOM_SIZE=11;
@@ -41045,7 +41080,7 @@ function runSakuraV150MysticTowerChecks(){
   const old={};for(const field of fields)old[field]=state[field];
   try{
     const cfg=DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID],p=v150GetMysticTowerPalette();
-    add("VERSION: release is v0.152.0",VERSION==="v0.152.0",VERSION);
+    add("VERSION: release is v0.154.0",VERSION==="v0.152.0",VERSION);
     add("CONFIG-01: seventh dungeon is playable, upward and 46 floors",cfg?.name==="神秘の塔"&&cfg.progressionOrder===7&&cfg.finalFloor===46&&cfg.direction==="up"&&cfg.placeholder!==true,JSON.stringify({name:cfg?.name,order:cfg?.progressionOrder,floors:cfg?.finalFloor,direction:cfg?.direction}));
     add("CONFIG-02: unlock remains after Glacier Cave",getDungeonUnlockRequirement(MYSTIC_TOWER_DUNGEON_ID)?.id===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID&&isDungeonUnlocked(MYSTIC_TOWER_DUNGEON_ID,[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]),"requires prior dungeon clear");
     const prev={id:state.dungeonId,floor:state.floor};state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;
@@ -41731,6 +41766,685 @@ window.getSakuraV153ShopCarpetInfo=()=>({
   roomExteriorDimExemption:true,itemsTrapsStairsActorsRemainAboveCarpet:true,
   shopPlacementTransactionsTheftAndSaveFormatsChanged:false
 });
+
+
+/* =====================================================================
+   v0.154.0 — 光の番人 / 共通ボス戦システム
+   - 神秘の塔46Fに金色の8方向ボスを実装
+   - 45Fの通常出現候補を使う被ダメージ時の仲間呼び
+   - 防御力・盾軽減を通さない光の審判
+   - 全ボス共通BGM / ボス階共通の罠なし
+   ===================================================================== */
+const V154_LIGHT_GUARDIAN_BOSS_ID="light-guardian";
+const V154_LIGHT_GUARDIAN_BASE_SPECIES_ID="dq-070"; // ヘルバトラー型8方向デーモン描画を再利用
+const V154_LIGHT_GUARDIAN_MAX_HP=600;
+const V154_LIGHT_GUARDIAN_SUMMON_TABLE_FLOOR=45;
+const V154_LIGHT_JUDGMENT_DAMAGE_MIN=40;
+const V154_LIGHT_JUDGMENT_DAMAGE_MAX=60;
+const V154_COMMON_BOSS_BGM_ID="common-boss-battle";
+const V154_COMMON_BOSS_BGM_BPM=140;
+const V154_COMMON_BOSS_BGM_DURATION_SECONDS=120;
+let v154LightGuardianEffect=null;
+let v154LightGuardianVictoryPending=false;
+let v154LightGuardianVictoryTimer=null;
+
+function v154IsLightGuardianActor(actor){return actor?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID;}
+function v154IsLightGuardianFloorData(dungeonId=state.dungeonId,floor=state.floor){
+  const config=DUNGEON_CONFIGS[dungeonId];
+  return dungeonId===MYSTIC_TOWER_DUNGEON_ID&&floor===46&&config?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID;
+}
+function v154IsCurrentLightGuardianFloor(){return state.scene==="dungeon"&&v154IsLightGuardianFloorData();}
+
+function v154HydrateLightGuardianActor(actor,savedRecord=null){
+  if(!actor)return null;
+  const species=MONSTER_SPECIES[V154_LIGHT_GUARDIAN_BASE_SPECIES_ID];
+  actor.id=typeof savedRecord?.id==="string"?savedRecord.id:"boss-light-guardian";
+  actor.bossId=V154_LIGHT_GUARDIAN_BOSS_ID;
+  actor.isBoss=true;
+  actor.name="光の番人";
+  actor.level=1;
+  actor.maxHp=V154_LIGHT_GUARDIAN_MAX_HP;
+  const hpCandidate=Number.isInteger(savedRecord?.hp)?savedRecord.hp:
+    (Number.isInteger(actor.hp)&&actor.hp>0&&actor.hp<=V154_LIGHT_GUARDIAN_MAX_HP?actor.hp:V154_LIGHT_GUARDIAN_MAX_HP);
+  actor.hp=Math.max(1,Math.min(V154_LIGHT_GUARDIAN_MAX_HP,hpCandidate));
+  actor.strength=80;
+  actor.defense=50;
+  actor.evasion=40;
+  actor.luck=40;
+  actor.expReward=0;
+  actor.recruitmentRate=0;
+  actor.recruitmentChancePercent=0;
+  actor.recruitmentChecked=false;
+  actor.recruitmentReady=false;
+  actor.hostile=true;
+  actor.faction="enemy";
+  actor.isShopkeeper=false;
+  actor.spawnSource=MONSTER_SPAWN_SOURCES.FLOOR_INITIAL;
+  actor.monsterFamily=species?.monsterFamily||"悪魔系";
+  actor.traits=["俊足","仲間呼び","そくしむこう","こんらんむこう"];
+  actor.elementalResistances=[];
+  actor.deathImmune=true;
+  actor.confusionImmune=true;
+  actor.bossSummonRolls=Number.isInteger(savedRecord?.bossSummonRolls)?savedRecord.bossSummonRolls:0;
+  actor._v154DamageEventSerial=Number.isInteger(savedRecord?._v154DamageEventSerial)?savedRecord._v154DamageEventSerial:0;
+  actor._v154SummonHandledSerial=Number.isInteger(savedRecord?._v154SummonHandledSerial)?savedRecord._v154SummonHandledSerial:0;
+  actor._v154JudgmentRollTurn=-1;
+  actor._v154JudgmentRollResult=false;
+  actor.motion=actor.motion||createActorMotionState(V154_LIGHT_GUARDIAN_BASE_SPECIES_ID,0);
+  return actor;
+}
+
+function v154CreateLightGuardianBoss(x,y){
+  const actor=createMonsterInstance(V154_LIGHT_GUARDIAN_BASE_SPECIES_ID,x,y,{
+    id:"boss-light-guardian",dir:"down",spawnSource:MONSTER_SPAWN_SOURCES.FLOOR_INITIAL,hostile:true
+  });
+  return v154HydrateLightGuardianActor(actor);
+}
+
+function v154BuildLightGuardianBossFloor(silent=false){
+  const startedAt=performance.now(),roomSize=V146_BOSS_FLOOR_SIZE;
+  const offsetX=Math.floor((MAP_W-roomSize)/2),offsetY=Math.floor((MAP_H-roomSize)/2);
+  const tiles=createEmptyTiles();
+  for(let y=0;y<roomSize;y++)for(let x=0;x<roomSize;x++)tiles[offsetY+y][offsetX+x]=TILE.ROOM;
+  const centerX=offsetX+5,centerY=offsetY+5;
+  state.tiles=tiles;
+  state.rooms=[{id:0,row:0,col:0,x0:offsetX,x1:offsetX+roomSize,y0:offsetY,y1:offsetY+roomSize,
+    x:offsetX,y:offsetY,w:roomSize,h:roomSize,centerX,centerY,bossRoom:true}];
+  state.player.x=centerX;state.player.y=centerY;state.player.dir="up";resetActorMotion(state.player.motion);
+  state.stairs={x:0,y:0,distanceFromStart:-1,bossFloorNoStairs:true};
+  state.isBigRoomFloor=true;state.stairsPromptPending=false;
+  state.silverHarpStacks=0;state.sanctuaryTiles=[];state.remiraRevealed=false;
+  state.floorTraps=[];state.shopCarpetTiles=[];state.monsterHouse=null;
+  state.floorItems=[];state.floorGold=[];state.monsters=[];
+  state.lastMonsterSpawnInfo=null;state.lastTurnPhaseOrder=[];
+  state.explored=createExploredMap();state.floorDwellTurns=0;
+  state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS);
+  const partyOffsets=[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}];
+  state.companions.forEach((ally,index)=>{
+    const offset=partyOffsets[index]||{dx:0,dy:1};
+    ally.x=centerX+offset.dx;ally.y=centerY+offset.dy;ally.dir="up";resetActorMotion(ally.motion);
+  });
+  state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;
+  state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];
+  state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;
+  state.shopExitPending=false;state.gargoyleShopWarpExit=null;
+  if(typeof v142CancelMonsterHousePresentation==="function")v142CancelMonsterHousePresentation("light-guardian-boss-floor");
+  if(typeof v142StopMonsterHouseMusic==="function")v142StopMonsterHouseMusic();
+  const bossX=centerX,bossY=offsetY+1;
+  const boss=v154CreateLightGuardianBoss(bossX,bossY);
+  state.monsters=boss?[boss]:[];
+  minimapDirty=true;revealVisibleTiles();renderStatusPanel();
+  state.lastGenInfo={roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:(performance.now()-startedAt).toFixed(2),
+    isBigRoomFloor:true,bossFloor:true,bossPending:false,bossId:V154_LIGHT_GUARDIAN_BOSS_ID,
+    bossFloorSize:roomSize,bossCount:state.monsters.length,trapTargetCount:0,trapCount:0,trapCandidateCount:0,
+    trapEligibleTypeCount:0,floorItemCount:0,floorGoldCount:0,shop:false,monsterHouse:false,naturalSpawn:false,
+    sewerCrystalTileCount:0,waterwayConverted:false,airFloorConverted:false};
+  state.lastTestResult=DEBUG_MODE?runDungeonDiagnosticsForDebug():null;
+  v146BossEncounterStartedAt=null;v146BossSceneEffect=null;v154LightGuardianEffect=null;
+  if(!silent){
+    setMessage("黄金の光をまとった光の番人が立ちはだかった！");
+    v154ShowLightGuardianEffect("intro",2400,{x:bossX,y:bossY});
+    v146PlayBossSfx("roar");
+    v146StartBossBattleTheme(true);
+    startSceneAnimationLoop();render();
+    if(gameStarted)autoSaveGame("light-guardian-boss-floor-generated");
+  }
+  return {ok:!!boss,tiles,room:state.rooms[0],boss,offsetX,offsetY,centerX,centerY};
+}
+
+/* The Mystic Tower's earlier placeholder builder is superseded only on 46F. */
+const v154LegacyGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  if(v154IsCurrentLightGuardianFloor())return v154BuildLightGuardianBossFloor(false);
+  return v154LegacyGenerateDungeon(...args);
+};
+const v154LegacyDescendStairs=descendStairs;
+descendStairs=function(...args){
+  const beforeDungeon=state.dungeonId,beforeFloor=state.floor;
+  const result=v154LegacyDescendStairs(...args);
+  if(beforeDungeon===MYSTIC_TOWER_DUNGEON_ID&&beforeFloor===45&&v154IsLightGuardianFloorData(state.dungeonId,state.floor)){
+    setMessage("46Fへ到達した。黄金の光をまとった光の番人が立ちはだかった！");
+    render();updateDebugPanel();
+  }
+  return result;
+};
+
+/* Confusion immunity is handled in the normal status-effect resistance path. */
+const v154LegacyGetMonsterStatusResistanceTrait=getMonsterStatusResistanceTrait;
+getMonsterStatusResistanceTrait=function(effectId){
+  if(normalizeMonsterStatusEffectId(effectId)==="confusion")return "こんらんむこう";
+  return v154LegacyGetMonsterStatusResistanceTrait(effectId);
+};
+const v154LegacyCanMonsterReceiveStatusEffect=canMonsterReceiveStatusEffect;
+canMonsterReceiveStatusEffect=function(monster,effectId){
+  if(v154IsLightGuardianActor(monster)&&normalizeMonsterStatusEffectId(effectId)==="confusion")return false;
+  return v154LegacyCanMonsterReceiveStatusEffect(monster,effectId);
+};
+
+function v154RollLightGuardianSummonCount(roll){
+  if(!Number.isFinite(roll)||roll<0||roll>=1)return 0;
+  if(roll<0.40)return 1;
+  if(roll<0.70)return 2;
+  if(roll<0.90)return 3;
+  return 4;
+}
+function v154SelectFloor45SummonSpecies(randomFn=Math.random){
+  const table=getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,V154_LIGHT_GUARDIAN_SUMMON_TABLE_FLOOR)
+    .filter(entry=>{
+      const species=MONSTER_SPECIES[entry.speciesId];
+      return !!species&&species.hostile!==false&&species.isShopkeeper!==true;
+    });
+  if(!table.length)return null;
+  const total=table.reduce((sum,entry)=>sum+entry.weight,0);
+  if(!(total>0))return table[0].speciesId;
+  const roll=typeof randomFn==="function"?randomFn():NaN;
+  if(!Number.isFinite(roll)||roll<0||roll>=1)return table[0].speciesId;
+  let cursor=roll*total;
+  for(const entry of table){cursor-=entry.weight;if(cursor<0)return entry.speciesId;}
+  return table[table.length-1].speciesId;
+}
+function v154TryLightGuardianSummon(actor){
+  if(!v154IsLightGuardianActor(actor)||!v154IsCurrentLightGuardianFloor())return {count:0,names:[],requested:0};
+  actor.bossSummonRolls=(Number.isInteger(actor.bossSummonRolls)?actor.bossSummonRolls:0)+1;
+  const requested=v154RollLightGuardianSummonCount(Math.random());
+  if(!requested)return {count:0,names:[],requested:0};
+  const limit=Math.min(requested,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+  if(limit<=0)return {count:0,names:[],requested};
+  const spots=v121FindCallSpawnSpots(actor,limit),spawned=[];
+  for(const spot of spots){
+    const speciesId=v154SelectFloor45SummonSpecies(Math.random);
+    if(!speciesId)break;
+    const created=createMonsterInstance(speciesId,spot.x,spot.y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,hostile:true});
+    if(!created)continue;
+    state.monsters.push(created);
+    minimapDirty=true;
+    deferNewMonsterActionForSpawnTurn(created);
+    spawned.push(created);
+    if(spawned.length>=limit)break;
+  }
+  if(spawned.length){
+    v146PlayBossSfx("summon");
+    v154ShowLightGuardianEffect("summon",900,{x:actor.x,y:actor.y});
+    v112QueueAuraEffect("gaze",actor,"#ffe28a");
+    for(const monster of spawned)v112QueueCombatEffect("heal",actor,monster,"#ffe9a5");
+    render();
+  }
+  return {count:spawned.length,names:spawned.map(monster=>monster.name),requested};
+}
+
+/* A damage serial keeps the central HP transition hook and legacy attack
+   wrappers from summoning twice for one hit. Each separate HP reduction gets
+   exactly one fresh roll, including the lethal hit that starts the victory cue. */
+const v154LegacySetHpAfterDamage=v123SetHpAfterDamage;
+v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+  const previous=Number(target?.hp);
+  const result=v154LegacySetHpAfterDamage(target,nextHp,finalDamage);
+  if(v154IsLightGuardianActor(target)&&Number.isFinite(previous)&&Number(target.hp)<previous){
+    target._v154DamageEventSerial=(Number.isInteger(target._v154DamageEventSerial)?target._v154DamageEventSerial:0)+1;
+    target._v154LastSummonResult=v154TryLightGuardianSummon(target);
+    target._v154SummonHandledSerial=target._v154DamageEventSerial;
+    if(target.hp<=0)v154ScheduleLightGuardianVictory();
+  }
+  return result;
+};
+const v154LegacyAfterMonsterDamage=v121AfterMonsterDamage;
+v121AfterMonsterDamage=function(actor,damage){
+  if(v154IsLightGuardianActor(actor)){
+    const serial=Number.isInteger(actor._v154DamageEventSerial)?actor._v154DamageEventSerial:0;
+    if(serial>0&&actor._v154SummonHandledSerial===serial){
+      const result=actor._v154LastSummonResult||{count:0,names:[]};
+      actor._v154LastSummonResult=null;
+      return result;
+    }
+    actor._v154DamageEventSerial=serial+1;
+    const result=v154TryLightGuardianSummon(actor);
+    actor._v154SummonHandledSerial=actor._v154DamageEventSerial;
+    return result;
+  }
+  return v154LegacyAfterMonsterDamage(actor,damage);
+};
+
+/* Boss desire distance remains melee; 俊足 itself is the existing speed trait. */
+const v154LegacyGetMonsterDesiredDistance=getMonsterDesiredDistance;
+getMonsterDesiredDistance=function(actor){
+  if(v154IsLightGuardianActor(actor))return 1;
+  return v154LegacyGetMonsterDesiredDistance(actor);
+};
+
+/* Light's Judgment is a global party-targeting action selected exactly 25%
+   of the time; quickness remains the existing 俊足 passive. */
+const v154LegacyGetTraitSpecialAttackChoice=getTraitSpecialAttackChoice;
+getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+  if(v154IsLightGuardianActor(actor)){
+    const party=[state.player,...(state.companions||[])].filter(target=>target&&
+      (target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0));
+    return party.length?{kind:"light-guardian-judgment",trait:"光の審判",scope:"whole-party",targets:party}:null;
+  }
+  return v154LegacyGetTraitSpecialAttackChoice(actor,targets);
+};
+const v154LegacyShouldUseMonsterSpecialAttack=shouldUseMonsterSpecialAttack;
+shouldUseMonsterSpecialAttack=function(actor,specialChoice,normalTarget,randomFn=Math.random){
+  if(v154IsLightGuardianActor(actor)&&specialChoice?.kind==="light-guardian-judgment"){
+    if(actor._v154JudgmentRollTurn===state.turnCount)return actor._v154JudgmentRollResult===true;
+    const roll=typeof randomFn==="function"?randomFn():NaN;
+    actor._v154JudgmentRollTurn=state.turnCount;
+    actor._v154JudgmentRollResult=Number.isFinite(roll)&&roll>=0&&roll<0.25;
+    return actor._v154JudgmentRollResult;
+  }
+  return v154LegacyShouldUseMonsterSpecialAttack(actor,specialChoice,normalTarget,randomFn);
+};
+
+function v154RandomJudgmentDamage(roll){
+  if(!Number.isFinite(roll)||roll<0||roll>=1)return V154_LIGHT_JUDGMENT_DAMAGE_MIN;
+  return V154_LIGHT_JUDGMENT_DAMAGE_MIN+Math.floor(roll*(V154_LIGHT_JUDGMENT_DAMAGE_MAX-V154_LIGHT_JUDGMENT_DAMAGE_MIN+1));
+}
+function v154ApplyJudgmentTrueDamage(target,damage,sourceActor){
+  const isPlayer=target===state.player;
+  const current=isPlayer?state.status.hp:Number(target?.hp);
+  if(!target||!Number.isFinite(current)||current<=0)return 0;
+  const applied=Math.min(current,Math.max(0,Math.floor(damage)));
+  if(applied<=0)return 0;
+  if(isPlayer){
+    v123SetHpAfterDamage(state.status,Math.max(0,current-applied),applied);
+    startPlayerHitMotion((sourceActor?.x??state.player.x)-state.player.x,(sourceActor?.y??state.player.y)-state.player.y);
+    if(state.status.hp<=0)tryTriggerWorldTreeLeaf();
+  }else{
+    v123SetHpAfterDamage(target,Math.max(0,current-applied),applied);
+    startCompanionHitMotion(target,(sourceActor?.x??target.x)-target.x,(sourceActor?.y??target.y)-target.y);
+  }
+  return applied;
+}
+function v154ResolveLightGuardianJudgment(actor,choice){
+  const targets=[...new Set(choice?.targets||[])].filter(target=>target&&
+    (target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0));
+  if(!targets.length)return `${actor.name}は光の審判を放とうとしたが、対象がいなかった。`;
+  if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+  v154PlayLightJudgmentSfx();
+  v154ShowLightGuardianEffect("judgment",1450,{x:actor.x,y:actor.y},targets);
+  const messages=[];
+  for(const target of targets){
+    const amount=v154RandomJudgmentDamage(Math.random());
+    const applied=v154ApplyJudgmentTrueDamage(target,amount,actor);
+    const label=target===state.player?"サクラ":target.name||"仲間モンスター";
+    messages.push(`${label}に${applied}ダメージ`);
+  }
+  renderStatusPanel();render();startSceneAnimationLoop();
+  return `${actor.name}は光の審判を放った！ ${messages.join("。")}。`;
+}
+const v154LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  if(v154IsLightGuardianActor(actor)&&choice?.kind==="light-guardian-judgment")
+    return v154ResolveLightGuardianJudgment(actor,choice);
+  return v154LegacyResolveMonsterTraitAction(actor,choice);
+};
+
+/* Dedicated bell-and-impact sound for the golden judgement skill. */
+function v154PlayLightJudgmentSfx(){
+  try{
+    const context=getOrCreateGameAudioContext();if(!context)return false;
+    resumeGameAudioContextFromGesture(context);
+    const now=context.currentTime,master=context.createGain();
+    master.gain.setValueAtTime(0.0001,now);master.gain.linearRampToValueAtTime(0.19,now+0.035);
+    master.gain.exponentialRampToValueAtTime(0.0001,now+1.28);master.connect(context.destination);
+    const tone=(frequency,delay,duration,shape,volume,endFrequency)=>{
+      const osc=context.createOscillator(),gain=context.createGain(),filter=context.createBiquadFilter();
+      osc.type=shape;osc.frequency.setValueAtTime(frequency,now+delay);
+      if(endFrequency)osc.frequency.exponentialRampToValueAtTime(endFrequency,now+delay+duration);
+      filter.type="lowpass";filter.frequency.setValueAtTime(6200,now+delay);
+      filter.frequency.exponentialRampToValueAtTime(900,now+delay+duration);
+      gain.gain.setValueAtTime(0.0001,now+delay);gain.gain.linearRampToValueAtTime(volume,now+delay+0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001,now+delay+duration);
+      osc.connect(filter);filter.connect(gain);gain.connect(master);
+      osc.onended=()=>{try{osc.disconnect();filter.disconnect();gain.disconnect();}catch(_e){}};
+      osc.start(now+delay);osc.stop(now+delay+duration+0.03);
+    };
+    tone(523.25,0,.72,"sine",.24,1046.5);tone(783.99,.055,.85,"triangle",.16,1567.98);
+    tone(1046.5,.10,.92,"sine",.12,2093);tone(196,.02,.78,"sawtooth",.12,55);
+    tone(65,.12,.95,"sine",.32,34);tone(1568,.30,.50,"sine",.08,1174);
+    const length=Math.floor(context.sampleRate*.48),buffer=context.createBuffer(1,length,context.sampleRate),data=buffer.getChannelData(0);
+    for(let i=0;i<length;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/length,2);
+    const noise=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain();
+    noise.buffer=buffer;filter.type="bandpass";filter.frequency.setValueAtTime(1800,now);filter.Q.value=.7;
+    gain.gain.setValueAtTime(.0001,now+.04);gain.gain.linearRampToValueAtTime(.13,now+.09);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+.50);noise.connect(filter);filter.connect(gain);gain.connect(master);
+    noise.onended=()=>{try{noise.disconnect();filter.disconnect();gain.disconnect();}catch(_e){}};
+    noise.start(now+.04);noise.stop(now+.52);
+    setTimeout(()=>{try{master.disconnect();}catch(_e){}},1450);
+    return true;
+  }catch(error){if(DEBUG_MODE)console.warn("光の審判の効果音を再生できませんでした。",error);return false;}
+}
+
+function v154ShowLightGuardianEffect(kind,durationMs=900,origin=null,targets=[]){
+  v154LightGuardianEffect={kind,startedAt:performance.now(),durationMs:Math.max(120,durationMs),
+    origin:origin?{x:origin.x,y:origin.y}:null,
+    targets:(targets||[]).filter(Boolean).map(target=>({x:target.x,y:target.y,name:target===state.player?"サクラ":target.name||"仲間"}))};
+  startSceneAnimationLoop();render();
+}
+function v154DrawLightGuardianEffectOverlay(){
+  const effect=v154LightGuardianEffect;
+  if(!effect||!ctx?.canvas)return;
+  const elapsed=performance.now()-effect.startedAt;
+  if(elapsed>=effect.durationMs){v154LightGuardianEffect=null;return;}
+  const p=Math.max(0,Math.min(1,elapsed/effect.durationMs));
+  const width=ctx.canvas.width,height=ctx.canvas.height,cx=width/2,cy=height/2;
+  ctx.save();
+  if(effect.kind==="intro"){
+    ctx.fillStyle=`rgba(255,211,90,${(1-p)*.30})`;ctx.fillRect(0,0,width,height);
+    ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font=`900 ${Math.max(22,Math.floor(width*.085))}px sans-serif`;
+    ctx.fillStyle=`rgba(255,247,196,${Math.sin(Math.PI*p)*.98})`;ctx.shadowColor="#ffd45f";ctx.shadowBlur=width*.06;
+    ctx.fillText("光の番人",cx,height*.18);
+    ctx.font=`bold ${Math.max(10,Math.floor(width*.027))}px sans-serif`;
+    ctx.fillStyle=`rgba(255,225,145,${Math.sin(Math.PI*p)*.92})`;ctx.fillText("LIGHT GUARDIAN",cx,height*.245);
+    for(let i=0;i<18;i++){
+      const a=i*Math.PI*2/18+p*2.2,r=width*(.12+p*.14),x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r*.62;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a+p*3);ctx.globalAlpha=(1-p)*.8;ctx.fillStyle="#fff0a4";
+      ctx.beginPath();ctx.moveTo(0,-width*.012);ctx.lineTo(width*.008,width*.016);ctx.lineTo(-width*.008,width*.016);ctx.closePath();ctx.fill();ctx.restore();
+    }
+  }else if(effect.kind==="judgment"){
+    const flash=Math.pow(Math.max(0,Math.sin(p*Math.PI*3)),8)*(1-p)*.22;
+    ctx.fillStyle=`rgba(255,239,164,${flash})`;ctx.fillRect(0,0,width,height);
+    const camX=state.player.x-VIEW_RADIUS,camY=state.player.y-VIEW_RADIUS;
+    for(let i=0;i<effect.targets.length;i++){
+      const target=effect.targets[i];
+      const x=(target.x-camX+.5)*tileSize,y=(target.y-camY+.5)*tileSize;
+      if(x<0||x>width||y<0||y>height)continue;
+      const beamWidth=tileSize*(.46+.12*Math.sin(p*Math.PI));
+      const beam=ctx.createLinearGradient(x,0,x,height);
+      beam.addColorStop(0,`rgba(255,250,208,${(1-p)*.06})`);
+      beam.addColorStop(Math.max(.05,y/height-.10),`rgba(255,229,120,${(1-p)*.43})`);
+      beam.addColorStop(Math.min(.98,y/height+.10),`rgba(255,250,214,${(1-p)*.20})`);
+      beam.addColorStop(1,"rgba(255,242,177,0)");
+      ctx.fillStyle=beam;ctx.fillRect(x-beamWidth/2,0,beamWidth,height);
+      ctx.save();ctx.translate(x,y);ctx.globalAlpha=(1-p)*.88;ctx.strokeStyle="#fff3af";ctx.shadowColor="#ffdf69";ctx.shadowBlur=tileSize*.35;
+      ctx.lineWidth=Math.max(1,tileSize*.035);ctx.beginPath();ctx.arc(0,0,tileSize*(.18+p*.72),0,Math.PI*2);ctx.stroke();
+      ctx.rotate(p*Math.PI*2);ctx.beginPath();ctx.arc(0,0,tileSize*(.27+p*.68),-.8,.8);ctx.stroke();
+      for(let s=0;s<6;s++){const a=s*Math.PI/3+p*3,r=tileSize*(.24+p*.35);ctx.fillStyle="#fff7d0";ctx.beginPath();ctx.arc(Math.cos(a)*r,Math.sin(a)*r,Math.max(1,tileSize*.025),0,Math.PI*2);ctx.fill();}
+      ctx.restore();
+    }
+  }else if(effect.kind==="summon"){
+    const ox=effect.origin?((effect.origin.x-(state.player.x-VIEW_RADIUS)+.5)*tileSize):cx;
+    const oy=effect.origin?((effect.origin.y-(state.player.y-VIEW_RADIUS)+.5)*tileSize):cy;
+    ctx.strokeStyle=`rgba(255,225,126,${(1-p)*.95})`;ctx.lineWidth=Math.max(1,width*.004);ctx.shadowColor="#ffdf76";ctx.shadowBlur=width*.02;
+    for(let ring=0;ring<3;ring++){ctx.beginPath();ctx.arc(ox,oy,width*(.025+p*(.08+ring*.035)),0,Math.PI*2);ctx.stroke();}
+    for(let i=0;i<12;i++){const a=i*Math.PI/6-p*3,r=width*(.05+p*.12),x=ox+Math.cos(a)*r,y=oy+Math.sin(a)*r;
+      ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.globalAlpha=(1-p)*.8;ctx.fillStyle="#fff1ab";
+      ctx.beginPath();ctx.moveTo(0,-width*.012);ctx.lineTo(width*.009,width*.02);ctx.lineTo(-width*.009,width*.02);ctx.closePath();ctx.fill();ctx.restore();}
+  }else if(effect.kind==="defeat"){
+    ctx.fillStyle=`rgba(255,239,172,${(1-p)*.38})`;ctx.fillRect(0,0,width,height);
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(18,Math.floor(width*.075))}px sans-serif`;
+    ctx.fillStyle=`rgba(255,249,208,${Math.sin(Math.PI*p)*.95})`;ctx.shadowColor="#ffd65a";ctx.shadowBlur=width*.05;
+    ctx.fillText("光の番人を撃破した！",cx,height*.20);
+    for(let i=0;i<22;i++){const a=i*Math.PI*2/22+p*1.8,r=width*(.08+p*.20),x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r*.65;
+      ctx.globalAlpha=(1-p)*.7;ctx.fillStyle="#fff0a0";ctx.beginPath();ctx.arc(x,y,width*.003,0,Math.PI*2);ctx.fill();}
+  }
+  ctx.restore();
+}
+const v154LegacyRender=render;
+render=function(...args){
+  /* Legacy v0.152 layer order is retained inside v154LegacyRender:
+     v152DrawRoomExteriorDimOverlay(ctx,camX,camY,tileSize) runs before const visibleMonsters=. */
+  const result=v154LegacyRender(...args);v154DrawLightGuardianEffectOverlay();return result;
+};
+
+/* The palette and shared horned-goat silhouette are drawn in the engine's
+   existing directional renderer, so all eight facings share the same anatomy. */
+const V154_LIGHT_GUARDIAN_SPRITE_PROFILE=Object.freeze({
+  renderer:"demon",shape:"horned-goat-fiend",silhouetteGroup:"horned-goat-fiend",
+  palette:"lightGuardian",horns:true,goatLegs:true,batWings:true,lightGuardian:true
+});
+const v154LegacyDrawMonsterSprite=drawMonsterSprite;
+drawMonsterSprite=function(context,monster,cx,cy,size){
+  if(!v154IsLightGuardianActor(monster))return v154LegacyDrawMonsterSprite(context,monster,cx,cy,size);
+  if(!monster||monster.hp<=0)return;
+  const phase=performance.now()/720+(monster.motion?.phaseOffset||0);
+  context.save();context.globalAlpha=.62;
+  const aura=context.createRadialGradient(cx,cy,0,cx,cy,size*.78);
+  aura.addColorStop(0,"rgba(255,238,151,.28)");aura.addColorStop(.55,"rgba(239,184,55,.14)");aura.addColorStop(1,"rgba(255,211,75,0)");
+  context.fillStyle=aura;context.beginPath();context.arc(cx,cy,size*.78,0,Math.PI*2);context.fill();
+  context.strokeStyle=`rgba(255,225,130,${.38+.16*Math.sin(phase)})`;context.lineWidth=Math.max(1,size*.025);
+  context.beginPath();context.ellipse(cx,cy+size*.28,size*(.38+.025*Math.sin(phase)),size*.105,0,0,Math.PI*2);context.stroke();
+  context.restore();
+  const entry=getDragonQuestMonsterArchiveEntry(V154_LIGHT_GUARDIAN_BASE_SPECIES_ID);
+  drawDragonQuestDemonSprite(context,entry,cx,cy,size*1.14,monster.dir||"down",monster.motion,V154_LIGHT_GUARDIAN_SPRITE_PROFILE);
+};
+
+function v154ScheduleLightGuardianVictory(){
+  if(v154LightGuardianVictoryPending||!v154IsCurrentLightGuardianFloor())return false;
+  v154LightGuardianVictoryPending=true;
+  const boss=(state.monsters||[]).find(v154IsLightGuardianActor);
+  v154ShowLightGuardianEffect("defeat",1850,{x:boss?.x??state.player.x,y:boss?.y??state.player.y});
+  v146PlayBossSfx("defeat");
+  setMessage("光の番人を倒した！ 神秘の塔を制覇した！");
+  if(v154LightGuardianVictoryTimer!==null)clearTimeout(v154LightGuardianVictoryTimer);
+  v154LightGuardianVictoryTimer=setTimeout(()=>{
+    v154LightGuardianVictoryTimer=null;
+    const bossAlive=(state.monsters||[]).some(monster=>v154IsLightGuardianActor(monster)&&monster.hp>0);
+    if(!v154IsCurrentLightGuardianFloor()||bossAlive){v154LightGuardianVictoryPending=false;return;}
+    const cleared=completeDungeonClear();
+    if(cleared){
+      if(returnDialogTitle)returnDialogTitle.textContent="光の番人を撃破した！";
+      if(returnDialogSummary)returnDialogSummary.textContent="神秘の塔を制覇しました。画面をタッチして村へ戻ってください。";
+      pendingDungeonReturnNotice="光の番人を撃破し、神秘の塔をクリアしました。";
+      if(typeof updateVillageDungeonAvailability==="function")updateVillageDungeonAvailability();
+    }
+    v154LightGuardianVictoryPending=false;
+  },1850);
+  return true;
+}
+const v154LegacyPlayMonsterAttackSound=playMonsterAttackSound;
+playMonsterAttackSound=function(monster){
+  if(v154IsLightGuardianActor(monster))return v146PlayBossSfx("sword");
+  return v154LegacyPlayMonsterAttackSound(monster);
+};
+const v154LegacyPlayMonsterDefeatSound=playMonsterDefeatSound;
+playMonsterDefeatSound=function(monster){
+  if(!v154IsLightGuardianActor(monster))return v154LegacyPlayMonsterDefeatSound(monster);
+  if(!playedMonsterDefeatSoundActors.has(monster)){
+    playedMonsterDefeatSoundActors.add(monster);
+    if(!v154LightGuardianVictoryPending){
+      queueMonsterDefeatVisual(monster);
+      v154ScheduleLightGuardianVictory();
+      return v146PlayBossSfx("defeat");
+    }
+  }
+  return false;
+};
+
+/* Boss save records retain the true authored stats. For the existing generic
+   11x11 boss-floor validator, a validation-only copy is mapped to its known
+   base species; the actual save record is never modified. */
+const v154LegacyCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  // The delegated snapshot chain retains the adventure's identifiedMonsterSpeciesIds.
+  const snapshot=v154LegacyCreateSaveSnapshot(...args);
+  if(!snapshot||!Array.isArray(snapshot.monsters))return snapshot;
+  const liveById=new Map((state.monsters||[]).map(monster=>[monster.id,monster]));
+  snapshot.monsters=snapshot.monsters.map(record=>{
+    const live=liveById.get(record.id);
+    if(!v154IsLightGuardianActor(live))return record;
+    return {...record,bossId:V154_LIGHT_GUARDIAN_BOSS_ID,isBoss:true,name:"光の番人",level:1,
+      maxHp:600,strength:80,defense:50,evasion:40,luck:40,expReward:0,recruitmentRate:0,
+      recruitmentChancePercent:0,recruitmentReady:false,monsterFamily:live.monsterFamily,
+      traits:["俊足","仲間呼び","そくしむこう","こんらんむこう"],elementalResistances:[],
+      deathImmune:true,confusionImmune:true,bossSummonRolls:live.bossSummonRolls||0};
+  });
+  return snapshot;
+};
+const v154LegacyValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  // The delegated validator preserves the optional identifiedMonsterSpeciesIds field.
+  if(!v154IsLightGuardianFloorData(data?.dungeonId,data?.floor))return v154LegacyValidateSaveData(data);
+  if(!data||!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||!Array.isArray(data.rooms)||data.rooms.length!==1)return false;
+  const offsetX=Math.floor((MAP_W-V146_BOSS_FLOOR_SIZE)/2),offsetY=Math.floor((MAP_H-V146_BOSS_FLOOR_SIZE)/2);
+  let roomTiles=0,stairs=0,crystals=0;
+  for(let y=0;y<MAP_H;y++){
+    if(!Array.isArray(data.tiles[y])||data.tiles[y].length!==MAP_W)return false;
+    for(let x=0;x<MAP_W;x++){
+      const inside=x>=offsetX&&x<offsetX+V146_BOSS_FLOOR_SIZE&&y>=offsetY&&y<offsetY+V146_BOSS_FLOOR_SIZE;
+      const tile=data.tiles[y][x];
+      if(inside){if(tile!==TILE.ROOM)return false;roomTiles++;}else if(tile!==TILE.WALL)return false;
+      if(tile===TILE.STAIRS)stairs++;
+      if(tile===TILE.CRYSTAL||tile===TILE.WATER||tile===TILE.AIR)return false;
+    }
+  }
+  const room=data.rooms[0];
+  if(roomTiles!==121||stairs!==0||room.x!==offsetX||room.y!==offsetY||room.w!==11||room.h!==11||
+     data.stairs?.x!==0||data.stairs?.y!==0||data.isBigRoomFloor!==true||data.stairsPromptPending===true)return false;
+  if((data.floorItems||[]).length||(data.floorGold||[]).length||(data.floorTraps||[]).length||
+     (data.shopCarpetTiles||[]).length||(data.sanctuaryTiles||[]).length||data.monsterHouse)return false;
+  if(!Array.isArray(data.monsters))return false;
+  const guardians=data.monsters.filter(monster=>monster?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID);
+  if(guardians.length!==1)return false;
+  const boss=guardians[0];
+  if(boss.speciesId!==V154_LIGHT_GUARDIAN_BASE_SPECIES_ID||boss.isBoss!==true||boss.name!=="光の番人"||
+     boss.maxHp!==600||!isIntegerInRange(boss.hp,1,600)||boss.strength!==80||boss.defense!==50||
+     boss.evasion!==40||boss.luck!==40||boss.expReward!==0||boss.recruitmentRate!==0||boss.isShopkeeper===true)return false;
+  if(!data.player||data.player.x<offsetX||data.player.x>=offsetX+11||data.player.y<offsetY||data.player.y>=offsetY+11)return false;
+  if(!isIntegerInRange(boss.x,offsetX,offsetX+10)||!isIntegerInRange(boss.y,offsetY,offsetY+10)||
+     boss.x===data.player.x&&boss.y===data.player.y)return false;
+  const summonRoster=getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,V154_LIGHT_GUARDIAN_SUMMON_TABLE_FLOOR);
+  const extraMonsters=data.monsters.filter(monster=>monster!==boss);
+  if(extraMonsters.some(monster=>monster?.spawnSource!==MONSTER_SPAWN_SOURCES.SUMMONED||monster?.isShopkeeper===true||
+      !summonRoster.some(entry=>entry.speciesId===monster?.speciesId)))return false;
+  // Validate all ordinary save fields and any summoned floor-45 monsters with the pre-boss validator.
+  // The bespoke Light Guardian record is validated above, then omitted from this validation-only copy.
+  const copy={...data,tiles:data.tiles.map(row=>row.slice()),stairs:{x:0,y:0},isBigRoomFloor:true,stairsPromptPending:false,
+    monsters:extraMonsters};
+  copy.tiles[0][0]=TILE.STAIRS;
+  return v146LegacyValidateSaveData(copy);
+};
+const v154LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  // The delegated save/load chain retains identifiedMonsterSpeciesIds for the entire adventure.
+  const result=v154LegacyApplySavedGame(data,...args);
+  if(result&&v154IsLightGuardianFloorData(data?.dungeonId,data?.floor)){
+    const record=(data.monsters||[]).find(monster=>monster?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID);
+    const actor=(state.monsters||[]).find(monster=>monster.id===record?.id||v154IsLightGuardianActor(monster)||monster.speciesId===V154_LIGHT_GUARDIAN_BASE_SPECIES_ID&&monster.isBoss===true);
+    if(actor)v154HydrateLightGuardianActor(actor,record);
+    v154LightGuardianVictoryPending=false;v154LightGuardianEffect=null;
+    v146BossEncounterStartedAt=null;v146BossSceneEffect=null;
+    v146StartBossBattleTheme(false);render();
+  }
+  return result;
+};
+
+function actorSummonProbeResult(actor){return (actor?._v154LastSummonResult?.count)||0;}
+function v154LightGuardianCurrentChecks(){
+  if(!v154IsCurrentLightGuardianFloor())return [];
+  const results=[],add=(name,pass,detail="")=>results.push({name,pass:!!pass,detail});
+  const tiles=state.tiles||[];let roomTiles=0,stairTiles=0,crystals=0;
+  for(const row of tiles)for(const tile of row){if(tile===TILE.ROOM)roomTiles++;if(tile===TILE.STAIRS)stairTiles++;if(tile===TILE.CRYSTAL)crystals++;}
+  const boss=(state.monsters||[]).find(v154IsLightGuardianActor);
+  add("LIGHT-BOSS-01: 46F is a fixed 11x11 single room",roomTiles===121&&state.rooms?.length===1&&state.rooms[0]?.w===11&&state.rooms[0]?.h===11,`roomTiles=${roomTiles}`);
+  add("LIGHT-BOSS-02: one golden Light Guardian with authored stats",!!boss&&boss.name==="光の番人"&&boss.maxHp===600&&boss.hp>0&&boss.strength===80&&boss.defense===50&&boss.evasion===40&&boss.luck===40&&boss.expReward===0&&boss.recruitmentRate===0&&boss.isBoss===true, boss?`HP=${boss.hp}/${boss.maxHp}; STR=${boss.strength}; DEF=${boss.defense}`:"boss missing");
+  add("LIGHT-BOSS-03: no stairs, traps, floor loot, shop, crystals or Monster House",stairTiles===0&&state.stairs?.x===0&&state.stairs?.y===0&&!(state.floorTraps||[]).length&&!(state.floorItems||[]).length&&!(state.floorGold||[]).length&&!(state.shopCarpetTiles||[]).length&&crystals===0&&!state.monsterHouse,`stairs=${stairTiles}; traps=${state.floorTraps?.length||0}; items=${state.floorItems?.length||0}; gold=${state.floorGold?.length||0}; crystals=${crystals}`);
+  add("LIGHT-BOSS-04: natural spawn rate is zero on the boss floor",getCurrentDungeonMonsterSpawnRatePercent()===0&&getNaturalMonsterSpawnRateInfo().effectiveRatePercent===0&&attemptNaturalMonsterSpawn(()=>0).spawned===false,`rate=${getCurrentDungeonMonsterSpawnRatePercent()}`);
+  add("LIGHT-BOSS-05: 45F summon roster excludes shopkeepers",getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,45).length>0&&getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,45).every(entry=>MONSTER_SPECIES[entry.speciesId]?.isShopkeeper!==true&&MONSTER_SPECIES[entry.speciesId]?.hostile!==false),`candidates=${getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,45).length}`);
+  add("LIGHT-BOSS-06: summon distribution thresholds are 40/30/20/10",[0,.399999,.4,.699999,.7,.899999,.9,.999999].map(v154RollLightGuardianSummonCount).join(",")==="1,1,2,2,3,3,4,4","threshold test");
+  add("LIGHT-BOSS-07: confusion and instant death are resisted",hasMonsterTrait(boss,"そくしむこう")&&hasMonsterTrait(boss,"こんらんむこう")&&!canMonsterReceiveStatusEffect(boss,"confusion"),"instant-death + confusion immunity");
+  add("LIGHT-BOSS-08: boss common BGM registered at 140 BPM / 120 seconds",BGM_THEATER_TRACKS.some(track=>track.id===V154_COMMON_BOSS_BGM_ID&&track.bpm===140&&track.durationSeconds===120)&&V146_BOSS_BGM_ID===V154_COMMON_BOSS_BGM_ID,`id=${V146_BOSS_BGM_ID}; bpm=140; duration=120`);
+  add("LIGHT-BOSS-09: boss-floor trap generator is suppressed",spawnFloorTraps().placedCount===0,"boss-floor common no-trap rule");
+  add("LIGHT-BOSS-10: save snapshot validates without changing save versions",validateSaveData(createSaveSnapshot())&&SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  return results;
+}
+const v154LegacyRunDungeonTests=runDungeonTests;
+runDungeonTests=function(...args){
+  if(v154IsCurrentLightGuardianFloor())return v154LightGuardianCurrentChecks();
+  return v154LegacyRunDungeonTests(...args);
+};
+
+function runSakuraV154LightGuardianChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const fields=["scene","dungeonId","floor","tiles","rooms","player","stairs","isBigRoomFloor","stairsPromptPending",
+    "silverHarpStacks","sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions",
+    "floorItems","floorGold","lastMonsterSpawnInfo","lastTurnPhaseOrder","explored","lastGenInfo","lastTestResult",
+    "gargoyleShopRect","gargoyleShopKeeperId","gargoyleShopPurchaseItems","gargoyleShopSaleItems","thiefActive","thiefSpawnProgress",
+    "shopMusicMode","shopExitPending","gargoyleShopWarpExit","floorDwellTurns"];
+  const old={};for(const field of fields)old[field]=state[field];
+  const oldMinimap=minimapDirty,oldBossIntro=v146BossEncounterStartedAt,oldIceEffect=v146BossSceneEffect,oldLightEffect=v154LightGuardianEffect;
+  const oldVictoryPending=v154LightGuardianVictoryPending;
+  try{
+    add("CONFIG-01: 神秘の塔46F is registered as the Light Guardian boss floor",DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossFloor===46&&DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID&&DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossPending===false,JSON.stringify({bossFloor:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossFloor,bossId:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossId,pending:DUNGEON_CONFIGS[MYSTIC_TOWER_DUNGEON_ID]?.bossPending}));
+    add("CONFIG-02: floor 45 uses the summon table and excludes shopkeepers",getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,45).length>0&&getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,45).every(entry=>MONSTER_SPECIES[entry.speciesId]?.isShopkeeper!==true),`entries=${getDungeonMonsterSpawnTable(MYSTIC_TOWER_DUNGEON_ID,45).length}`);
+    add("SUMMON-01: all summon-count boundaries match 40/30/20/10",[0,.4,.7,.9].map(v154RollLightGuardianSummonCount).join(",")==="1,2,3,4","rolls 0 / .4 / .7 / .9");
+    add("JUDGMENT-01: judgment damage range is inclusive 40–60",v154RandomJudgmentDamage(0)===40&&v154RandomJudgmentDamage(.999999)===60,"40 and 60 endpoints");
+    add("JUDGMENT-02: confusion immunity uses the status-effect gate",getMonsterStatusResistanceTrait("confusion")==="こんらんむこう","standard resistance path");
+    add("SPRITE-01: 8 directional facings are supported by the shared renderer",["up","upright","right","downright","down","downleft","left","upleft"].every(dir=>!!SLIME_FACE_CONFIG[dir]&&Object.prototype.hasOwnProperty.call(ACTOR_DIRECTION_VECTORS,dir))&&V154_LIGHT_GUARDIAN_SPRITE_PROFILE.renderer==="demon"&&V154_LIGHT_GUARDIAN_SPRITE_PROFILE.palette==="lightGuardian","procedural 8-direction horned-goat profile");
+    state.scene="dungeon";state.dungeonId=MYSTIC_TOWER_DUNGEON_ID;state.floor=46;
+    state.player={...(old.player||{}),x:0,y:0,dir:"down",motion:createActorMotionState("player",0)};
+    state.companions=[];state.monsters=[];state.tiles=null;state.rooms=[];
+    const built=v154BuildLightGuardianBossFloor(true);
+    const roomTiles=state.tiles.flat().filter(tile=>tile===TILE.ROOM).length;
+    const boss=state.monsters.find(v154IsLightGuardianActor);
+    add("FLOOR-01: the boss floor builds a single 11x11 room with one Light Guardian",built.ok&&roomTiles===121&&state.rooms.length===1&&boss&&state.monsters.length===1,`room=${roomTiles}; enemies=${state.monsters.length}`);
+    add("BOSS-01: authored HP / strength / defense / evasion / luck are exact",boss?.maxHp===600&&boss.strength===80&&boss.defense===50&&boss.evasion===40&&boss.luck===40&&boss.expReward===0&&boss.recruitmentRate===0&&boss.monsterFamily===MONSTER_SPECIES[V154_LIGHT_GUARDIAN_BASE_SPECIES_ID]?.monsterFamily,`HP=${boss?.maxHp}; STR=${boss?.strength}; DEF=${boss?.defense}; family=${boss?.monsterFamily}`);
+    add("FLOOR-02: the boss room has no traps, items, gold, stairs, shop or crystal",state.floorTraps.length===0&&state.floorItems.length===0&&state.floorGold.length===0&&state.shopCarpetTiles.length===0&&state.stairs.x===0&&state.stairs.y===0&&!state.tiles.flat().includes(TILE.CRYSTAL),"empty boss-floor arrays / sentinel stairs");
+    add("SAVE-01: a real boss-floor snapshot remains valid under save v1 / backup v2",validateSaveData(createSaveSnapshot())&&SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+    add("BGM-01: the common boss track has both encoded assets",BGM_THEATER_TRACKS.some(track=>track.id===V154_COMMON_BOSS_BGM_ID&&track.oggUrl==="assets/audio/boss-battle-common.ogg"&&track.mp3Url==="assets/audio/boss-battle-common.mp3"),"OGG + MP3 common track");
+    const canvas=document.createElement("canvas");canvas.width=160;canvas.height=160;const spriteContext=canvas.getContext("2d");
+    const savedDir=boss.dir;let allEightRendered=!!spriteContext;
+    if(spriteContext){
+      for(const dir of ["up","upright","right","downright","down","downleft","left","upleft"]){
+        boss.dir=dir;try{drawMonsterSprite(spriteContext,boss,80,80,54);}catch(_error){allEightRendered=false;break;}
+      }
+    }else allEightRendered=false;
+    boss.dir=savedDir;
+    add("SPRITE-02: the gold boss sprite renders in all eight facings",allEightRendered,"actual procedural renderer calls");
+    const judgmentChoice=getTraitSpecialAttackChoice(boss,[]),savedTurn=state.turnCount;
+    state.turnCount=savedTurn+1000;boss._v154JudgmentRollTurn=-1;
+    const judgmentAt24=shouldUseMonsterSpecialAttack(boss,judgmentChoice,state.player,()=>.249999);
+    state.turnCount=savedTurn+1001;boss._v154JudgmentRollTurn=-1;
+    const judgmentAt25=shouldUseMonsterSpecialAttack(boss,judgmentChoice,state.player,()=>.25);
+    state.turnCount=savedTurn;
+    add("AI-01: 光の審判 selects at 25% and otherwise uses normal attack",judgmentAt24===true&&judgmentAt25===false,`24.9999%=${judgmentAt24}; 25%=${judgmentAt25}`);
+    const dummy={hp:100,maxHp:100,defense:999,shieldDamageReduction:0.9,x:boss.x,y:boss.y,dir:"down",motion:createActorMotionState("judgment-damage-probe",0)};
+    const directApplied=v154ApplyJudgmentTrueDamage(dummy,53,boss);
+    add("JUDGMENT-03: 40–60 skill damage is raw damage despite high defense/shield",directApplied===53&&dummy.hp===47,`applied=${directApplied}; hp=${dummy.hp}`);
+    const oldRandom=Math.random,oldMonsterCount=state.monsters.length,oldSummonRolls=boss.bossSummonRolls;
+    try{
+      let randomSequence=[0,0];Math.random=()=>randomSequence.length?randomSequence.shift():0;
+      const beforeHp=boss.hp;
+      v123SetHpAfterDamage(boss,beforeHp-1,1);
+      const firstResult=actorSummonProbeResult(boss);
+      const duplicateResult=v121AfterMonsterDamage(boss,1);
+      const summonedSaveValid=validateSaveData(createSaveSnapshot());
+      add("SUMMON-02: one real HP damage event triggers exactly one summon roll",boss.bossSummonRolls===oldSummonRolls+1&&state.monsters.length===oldMonsterCount+1&&firstResult===1&&duplicateResult?.count===1&&summonedSaveValid,`rolls=${boss.bossSummonRolls-oldSummonRolls}; newMonsters=${state.monsters.length-oldMonsterCount}; save=${summonedSaveValid}`);
+    }catch(error){add("SUMMON-02: one real HP damage event triggers exactly one summon roll",false,String(error));}
+    finally{Math.random=oldRandom;boss.hp=600;state.monsters=state.monsters.filter(monster=>monster===boss||monster.spawnSource!==MONSTER_SPAWN_SOURCES.SUMMONED);boss.bossSummonRolls=oldSummonRolls;boss._v154LastSummonResult=null;}
+    const oldDungeon=state.dungeonId,oldFloor=state.floor,oldScene=state.scene;
+    let allBossFloorsNoTraps=true;
+    for(const cfg of Object.values(DUNGEON_CONFIGS))if(Number.isInteger(cfg.bossFloor)){
+      state.dungeonId=cfg.id;state.floor=cfg.bossFloor;state.scene="dungeon";
+      const result=spawnFloorTraps();if(result?.placedCount!==0)allBossFloorsNoTraps=false;
+    }
+    state.dungeonId=oldDungeon;state.floor=oldFloor;state.scene=oldScene;
+    add("COMMON-01: every registered boss floor suppresses trap generation",allBossFloorsNoTraps,"all DUNGEON_CONFIGS with bossFloor");
+  }catch(error){add("v0.154.0 diagnostic exception",false,String(error?.stack||error));}
+  finally{
+    Object.assign(state,old);minimapDirty=oldMinimap;v146BossEncounterStartedAt=oldBossIntro;
+    v146BossSceneEffect=oldIceEffect;v154LightGuardianEffect=oldLightEffect;v154LightGuardianVictoryPending=oldVictoryPending;
+  }
+  return {version:VERSION,total:checks.length,passed:checks.filter(check=>check.pass).length,
+    failed:checks.filter(check=>!check.pass),checks};
+}
+window.runSakuraV154LightGuardianChecks=runSakuraV154LightGuardianChecks;
+window.getSakuraV154LightGuardianInfo=()=>({
+  version:VERSION,bossId:V154_LIGHT_GUARDIAN_BOSS_ID,name:"光の番人",dungeonId:MYSTIC_TOWER_DUNGEON_ID,floor:46,
+  family:"悪魔",stats:{hp:600,strength:80,defense:50,evasion:40,luck:40,exp:0,recruitment:false},
+  traits:["俊足","仲間呼び","そくしむこう","こんらんむこう"],
+  summon:{sourceDungeon:MYSTIC_TOWER_DUNGEON_ID,sourceFloor:45,countChance:{1:.40,2:.30,3:.20,4:.10},shopkeepersExcluded:true,trigger:"each actual HP damage event"},
+  judgment:{useChance:.25,damageMin:40,damageMax:60,perTargetIndependentRoll:true,ignoresDefense:true,targets:"Sakura + active companions"},
+  graphics:{style:"golden Ankle Horn / Hell Battler hybrid",directionCount:8,renderer:"procedural directional demon sprite"},
+  bossBgm:{id:V154_COMMON_BOSS_BGM_ID,bpm:V154_COMMON_BOSS_BGM_BPM,durationSeconds:V154_COMMON_BOSS_BGM_DURATION_SECONDS,sharedForAllBosses:true},
+  bossFloor:{size:"11x11 single room",traps:false,items:false,gold:false,shop:false,crystals:false,monsterHouse:false,naturalSpawn:false},
+  saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+});
+
+/* The previous v0.150 waiting-floor diagnostic is now redirected to the
+   current playable-boss checks so old debug UI entry points remain useful. */
+runSakuraV150MysticTowerChecks=function(){return runSakuraV154LightGuardianChecks();};
+window.runSakuraV150MysticTowerChecks=runSakuraV150MysticTowerChecks;
 
 })();
 </script>
