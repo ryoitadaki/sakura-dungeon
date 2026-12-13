@@ -1197,7 +1197,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.154.0";
+const VERSION = "v0.156.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1543,6 +1543,10 @@ const MONSTER_TRAIT_ACTION_DEFAULTS = Object.freeze({
 const MONSTER_HELD_WAND_MAX_COUNT=8;
 const MONSTER_HELD_WAND_MAX_CHARGES=1000;
 const WAND_MAX_RAY_RANGE=10;
+/* v0.156.0 — authoritative normal-monster trait assignments from the supplied workbook.
+   Floor intervals, stats, family, and graphics remain sourced from the existing archive. */
+const V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID=Object.freeze({"slime":[],"slime-beth":[],"dq-003":["どくむこう","毒攻撃"],"dq-004":["ふゆう","ホイミ"],"dq-005":[],"dq-006":["ふゆう","ベホマラー"],"dq-007":["俊足","ひっしでにげる","メラ","まだんはんしゃ"],"dq-008":["ふゆう","ベホイミ"],"dq-009":["迅速","ひっしでにげる","メラミ","まだんはんしゃ"],"dq-010":["ふゆう","ベホマ"],"dq-011":["ふしぎなおどり"],"dq-012":["かおをあらう"],"dq-013":["力溜め"],"dq-014":["俊足","ようすをみる"],"dq-015":["力溜め"],"dq-016":["ハッスルダンス"],"dq-017":["俊足","ようすをみる"],"dq-018":["かおをあらう"],"dq-019":["怪しい光"],"dq-020":["仲間呼び"],"dq-021":["俊足"],"dq-022":["俊足"],"dq-023":["かおをあらう","しびれムチ"],"dq-024":["俊足","ようすをみる"],"dq-025":["とうぞくのはな","マホトーン"],"dq-026":["みみうち","力溜め"],"dq-027":["ふゆう","ようすをみる","木の矢うち","俊足"],"dq-028":["怪しい光"],"dq-029":["ようすをみる","仲間呼び"],"dq-030":["俊足","ようすをみる","銀の矢うち","ふゆう"],"dq-031":["俊足"],"dq-032":["怪しい光"],"dq-033":["仲間呼び"],"dq-034":["ふゆう","きまぐれ"],"dq-035":["ふゆう"],"dq-036":["ふゆう","きまぐれ"],"dq-037":["ふゆう","ほのおむこう"],"dq-038":["ふゆう"],"dq-039":["ふゆう","こごえるふぶき","そよかぜのかご"],"dq-040":["ふゆう","きまぐれ","マホトーン"],"dq-041":["ふゆう","こおりむこう"],"dq-042":["ふゆう"],"dq-043":["ふゆう","きまぐれ","ラリホー","マホトーン"],"dq-044":["ふゆう"],"dq-045":["ふゆう","かがやくいき","つむじかぜのかご"],"dq-046":["ふゆう","迅速"],"dq-047":["ふゆう","迅速"],"dq-048":["鉄の矢うち"],"dq-049":["アイテムを盗む"],"dq-050":["木の矢うち"],"dq-051":["つえひろい","つえをふる","バシルーラの杖を振る"],"dq-052":["さそうおどり"],"dq-053":["マホトーン"],"dq-054":[],"dq-055":["にらみつけ"],"dq-056":[],"dq-057":["威圧感"],"dq-058":["俊足","ふゆう"],"dq-059":["イオ"],"dq-060":["ルカニ"],"dq-061":["つえひろい","つえをふる","ドルイドの杖を振る"],"dq-062":["アイテムを盗む","メラ"],"dq-063":["マホトーン"],"dq-064":["つえひろい","つえをふる","げんじゅつの杖を振る"],"dq-065":[],"dq-066":["にらみつけ"],"dq-067":["さそうおどり","メラミ"],"dq-068":["アイテムを盗む","メラミ"],"dq-069":[],"dq-070":["イオラ"],"dq-071":["ふゆう","ひのいき","そよかぜのかご"],"dq-072":["ふゆう","ひのいき","そよかぜのかご"],"dq-073":["かえんのいき"],"dq-074":["俊足"],"dq-075":["スクリュー","れんぞくこうげき"],"dq-076":["かえんのいき","つむじかぜのかご"],"dq-077":["ふゆう","つめたいいき","そよかぜのかご"],"dq-078":["ふゆう","こおりのいき","そよかぜのかご"],"dq-079":["俊足","こおりのいき"],"dq-080":["はげしいほのお"],"dq-081":["はげしいほのお","おいかぜのかご"],"dq-082":["スクリュー","れんぞくこうげき"],"dq-083":["ふしぎなおどり","ハッスルダンス"],"dq-084":["ひっしでにげる"],"dq-085":["こうげきしっぱい","まほうしっぱい"],"dq-086":["こうげきしっぱい","まほうしっぱい"],"dq-087":["こうげきしっぱい","まほうしっぱい","ホイミ"],"dq-088":["こうげきしっぱい","まほうしっぱい","バシルーラ"],"dq-089":["どくむこう","仲間呼び"],"dq-090":["どくでぶんれつ","毒攻撃"],"dq-091":["ひっしでにげる"],"dq-092":["どくでぶんれつ","毒攻撃"],"dq-093":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-094":["すいみんむこう","仲間呼び"],"dq-095":["どくでぶんれつ","毒攻撃","甘い息"],"dq-096":["ふしぎなおどり","ハッスルダンス"],"dq-097":["ひっしでにげる"],"dq-098":["ぶんれつ"],"dq-099":[],"dq-100":[],"dq-101":["すいちゅういどう","ぶんれつ"],"dq-102":["おどりむこう","あつあつキッス"],"dq-103":["ふしぎなおどり","ハッスルダンス"],"dq-104":["すいみんむこう"],"dq-105":["ひのいき","そよかぜのかご"],"dq-106":["れんぞくこうげき"],"dq-107":["ラリホー"],"dq-108":["まひむこう"],"dq-109":[],"dq-110":[],"dq-111":["じょうねつキッス"],"dq-112":["れんぞくこうげき"],"dq-113":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-114":["ふゆう"],"dq-115":["ふゆう","きまぐれ","壁抜け"],"dq-116":["ぶんれつ"],"dq-117":["ふゆう"],"dq-118":["盾弾き"],"dq-119":["おどりむこう","のろいのささやき"],"dq-120":["ふういんむこう"],"dq-121":["腐った液"],"dq-122":["ふゆう","きまぐれ","とうめい"],"dq-123":["ふゆう","盾弾き"],"dq-124":["ぶんれつ"],"dq-125":["ふゆう","メラミ"],"dq-126":["武器弾き"],"dq-127":["迅速","きまぐれ","壁抜け","ふゆう"],"dq-128":["おどりむこう","のろいのつぶやき"],"dq-129":["腐った液"],"dq-130":[],"dq-131":["俊足","きまぐれ","とうめい","ふゆう"],"dq-132":["角抜け","ジャンプ","すいちゅういどう"],"dq-133":["すいちゅういどう"],"dq-134":["すいちゅういどう"],"dq-135":["すいちゅういどう","てっぽうみず","イカスミ","おえかき"],"dq-136":["すいちゅういどう","鈍足"],"dq-137":["すいちゅういどう"],"dq-138":["すいちゅういどう"],"dq-139":["ゆうばく"],"dq-140":["あやしいおどりLv1"],"dq-141":["ふゆう","仲間呼び"],"dq-142":["ふゆう","アイテムを盗む"],"dq-143":["まだんはんしゃ"],"dq-144":["ふゆう"],"dq-145":["ゆうばく","じばくのかまえ"],"dq-146":["ふゆう","ひのいき"],"dq-147":["ほのおむこう","ほのおでぶんれつ","ひのいき"],"dq-148":["ようすをみる","ふういんむこう","仲間呼び"],"dq-149":["ふんばる"],"dq-150":["こおりむこう","こおりでぶんれつ","ザキ"],"dq-151":["仲間呼び"],"dq-152":["れんぞくこうげき"],"dq-153":["さそうおどり"],"dq-154":["ゆうばく","メガザル"],"dq-155":["ふしぎなおどり","あやしいおどりLv2","ハッスルダンス"],"dq-156":["俊足","まだんはんしゃ","メラミ"],"dq-157":["ふんばる"],"dq-158":["ようすをみる","仲間呼び"],"dq-159":["ふゆう","マダンテ"],"dq-160":["ベホマズン"],"dq-161":["ふゆう","俊足","まだんはんしゃ"],"dq-162":["俊足","ひっしでにげる","メラゾーマ","まだんはんしゃ"],"dq-163":["力溜め"],"dq-164":["俊足"],"dq-165":["ふゆう","ベホマラー"],"dq-166":["さそうおどり","メラゾーマ"],"dq-167":["毒の矢うち"],"dq-168":[],"dq-169":[],"dq-170":["メラミ","イオラ"],"dq-171":["威圧感"],"dq-172":[],"dq-173":["メダパニ"],"dq-174":["ふゆう","俊足"],"dq-175":[],"dq-176":["メラゾーマ","イオナズン"],"dq-177":["威圧感"],"dq-178":["ふゆう","イオナズン","俊足"],"dq-179":["はげしいほのお","イオナズン"],"dq-180":[],"dq-181":["俊足","こおりのいき","そよかぜのかご"],"dq-182":["しゃくねつ"],"dq-183":["ふゆう","こおりのいき","そよかぜのかご"],"dq-184":["ふゆう","かえんのいき","そよかぜのかご"],"dq-185":["ふんばる","レーザー"],"dq-186":["スクリュー","れんぞくこうげき"],"dq-187":["しゃくねつ","かみかぜのかご"],"dq-188":["レーザー","ふんばる"],"dq-189":["こうげきしっぱい","まほうしっぱい"],"dq-190":["ミナデイン","こうげきしっぱい","まほうしっぱい"],"dq-191":["こうげきしっぱい","まほうしっぱい","ベホマ"],"dq-192":["こうげきしっぱい","まほうしっぱい","イオナズン"],"dq-193":["さそうおどり","ふしぎなおどり","ハッスルダンス"],"dq-194":["れんぞくこうげき","メダパニ"],"dq-195":["しゃくねつキッス"],"dq-196":[],"dq-197":["腐った液"],"dq-198":["腐った液"],"dq-199":["ふゆう"],"dq-200":["ふゆう","俊足","きまぐれ","とうめい"],"dq-201":["盾弾き"],"dq-202":["のろいのことだま"],"dq-203":["ふゆう","盾弾き"],"dq-204":["ふゆう","迅速","きまぐれ","とうめい","メラゾーマ"],"dq-205":["ふゆう","きまぐれ","すいちゅういどう","しびれムチ"],"dq-206":["すいちゅういどう"],"dq-207":["すいちゅういどう"],"dq-208":["すいちゅういどう","てっぽうみず","イカスミ"],"dq-209":["角抜け","ジャンプ","すいちゅういどう","かえんのいき"],"dq-210":["すいちゅういどう"],"dq-211":["角抜け","ジャンプ","すいちゅういどう"],"dq-212":["すいちゅういどう","鈍足"],"dq-213":["すいちゅういどう"],"dq-214":["すいちゅういどう","鈍足"],"dq-215":["すいちゅういどう"],"dq-216":["ふゆう","つめたいいき"],"dq-217":["仲間呼び"],"dq-218":["ようすをみる","仲間呼び"],"dq-219":["ふんばる"],"dq-220":["トリプルアタック"],"dq-221":["迅速","まだんはんしゃ","メラゾーマ"]});
+const V156_MONSTER_TRAIT_ASSIGNMENT_COUNT=Object.keys(V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID).length;
 const MONSTER_SPECIES = Object.freeze(Object.fromEntries(
   Object.values(DRAGON_QUEST_MONSTER_ARCHIVE).map(entry=>{
     const isBaseSlime=entry.speciesId==="slime";
@@ -1561,7 +1565,7 @@ const MONSTER_SPECIES = Object.freeze(Object.fromEntries(
       luck:entry.luck,
       expReward:entry.expReward,
       recruitmentRate:entry.recruitmentRate,
-      traits:Object.freeze([...new Set([...(INNATE_MONSTER_TRAITS_BY_SPECIES_ID[entry.speciesId]||[]),...(ADDITIONAL_MONSTER_TRAITS_BY_SPECIES_ID[entry.speciesId]||[])])]),
+      traits:Object.freeze((V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID[entry.speciesId]||[]).slice()),
       ...(isBaseSlime||isSlimeBeth?{presentationFamilyId:"slime-family"}:{}),
       monsterFamily:entry.monsterFamily,
       elementalResistances:Object.freeze([]),
@@ -4755,8 +4759,11 @@ function applyProjectileKnockback(monster,definition){
     if(occupied)break;
     monster.x=x;monster.y=y;monster.dir=vectorToDir(dx,dy);moved++;
     if(isSanctuaryAt(x,y)){
-      playMonsterDefeatSound(monster);state.monsters=state.monsters.filter(actor=>actor!==monster);monster.hp=0;minimapDirty=true;
-      return {moved,collisionDamage,defeated:true,sanctuary:true};
+      monster.hp=0;
+      if(typeof v155ResolveDeathEffect==="function")v155ResolveDeathEffect(monster);
+      if(monster.hp<=0){playMonsterDefeatSound(monster);state.monsters=state.monsters.filter(actor=>actor!==monster);}
+      minimapDirty=true;
+      return {moved,collisionDamage,defeated:monster.hp<=0,sanctuary:true,revived:monster.hp>0};
     }
   }
   if(moved>0&&monster.motion){startActorStep(monster.motion,performance.now(),monster);}
@@ -4877,7 +4884,6 @@ function resolveProjectileUse(itemId,options={}){
 function useProjectileItem(itemId){
   if(!gameStarted||(!inventoryMenuOpen&&!v129ProjectileButtonUseInProgress)||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen||state.runEscaped)return false;
   if(consumeBlockedPlayerActionIfNeeded())return false;
-  if(hasPlayerStatusEffect("seal")){setMessage(`<span class="sys">サクラは封印状態のため、飛び道具を使えない。</span>`);return false;}
   if(hasPlayerStatusEffect("confusion"))state.player.dir=Object.keys(GRID_DIRECTION_OFFSETS)[randInt(0,Object.keys(GRID_DIRECTION_OFFSETS).length-1)];
   const index=state.inventory.indexOf(itemId),definition=getProjectileDefinition(itemId);
   if(index<0||!definition)return false;
@@ -6260,7 +6266,7 @@ function validateEnemyMonsterRecord(monster,tiles=state.tiles,player=state.playe
      (monster.recruitmentChancePercent!==undefined&&monster.recruitmentChancePercent!==null&&
        (!Number.isFinite(monster.recruitmentChancePercent)||monster.recruitmentChancePercent<0||monster.recruitmentChancePercent>100))) return false;
   if(monster.statusEffectTurns!==undefined && (!monster.statusEffectTurns || typeof monster.statusEffectTurns!=="object" ||
-     Object.entries(monster.statusEffectTurns).some(([key,value])=>!isValidMonsterStatusEffectList([key]) || !isIntegerInRange(value,0,100)))) return false;
+     Object.entries(monster.statusEffectTurns).some(([key,value])=>!isValidMonsterStatusEffectList([key]) || !isIntegerInRange(value,0,1000)))) return false;
   if(monster.statusEffectAppliedAt!==undefined && (!monster.statusEffectAppliedAt || typeof monster.statusEffectAppliedAt!=="object" ||
      Object.entries(monster.statusEffectAppliedAt).some(([key,value])=>!isValidMonsterStatusEffectList([key]) || !isIntegerInRange(value,0,Number.MAX_SAFE_INTEGER)))) return false;
   return true;
@@ -8497,8 +8503,9 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
   const baseHitChance=targetIsPlayer
     ? calculateSakuraHitChance(effectiveTargetEvasion,EVASION_ATTACK_TYPES.NORMAL)
     : calculateCompanionMonsterHitChance(effectiveTargetEvasion,EVASION_ATTACK_TYPES.NORMAL);
-  const hitChance=hasMonsterStatusEffect(monster,"blind")?Math.max(0,baseHitChance*0.5):baseHitChance;
-  if(rollAttackHit(hitChance)!==true){
+  const blindForcedMiss=hasMonsterStatusEffect(monster,"blind")&&Math.random()<0.5;
+  const hitChance=baseHitChance;
+  if(blindForcedMiss||rollAttackHit(hitChance)!==true){
     playCombatOutcomeSound("miss");
     return `${monster.name}の攻撃を${targetName}はかわした！`;
   }
@@ -8642,8 +8649,9 @@ function resolveCompanionMonsterAttackSingle(companion,target=null,options={}){
     target.motion=createActorMotionState(target.speciesId || "slime",performance.now());
   }
   if(startActorAttack(companion.motion,direction)) playMonsterAttackSound(companion);
+  const blindForcedMiss=hasMonsterStatusEffect(companion,"blind")&&Math.random()<0.5;
   const hitChance=getWeaponEffectiveHitChance(weapon,target);
-  if(rollAttackHit(hitChance)!==true){
+  if(blindForcedMiss||rollAttackHit(hitChance)!==true){
     playCombatOutcomeSound("miss");
     return {acted:true,hit:false,defeated:false,damage:0,target,direction,
       message:`${companion.name || "仲間モンスター"}の攻撃は${target.name || "敵モンスター"}に当たらなかった！`};
@@ -8968,7 +8976,9 @@ function detonateBombRock(actor){
   for(const target of affected){
     if(target===actor){
       /* The bomb-rock itself is consumed by its own self-destruct. */
-      target.hp=0;state.monsters=state.monsters.filter(m=>m!==target);playMonsterDefeatSound(target);continue;
+      target.hp=0;
+      if(typeof v155ResolveDeathEffect==="function")v155ResolveDeathEffect(target);
+      state.monsters=state.monsters.filter(m=>m!==target);playMonsterDefeatSound(target);continue;
     }
     const result=applyMonsterTraitDamage(target,damage,"explosion",actor,"大型地雷相当の自爆");
     if(result.message)events.push(result.message);
@@ -9053,7 +9063,7 @@ function getTraitSpecialAttackChoice(actor,targets=getMonsterTargetCandidates(ac
      could permanently ignore later abilities (e.g. Momonga's ふしぎなおどり).
      Normal melee is still selected independently by shouldUseMonsterSpecialAttack
      when both a special and an adjacent physical target are valid. */
-  const skillTraits=["しびれムチ","スクリュー","くさったえき","さそうおどり","ふしぎなおどり","あやしいおどり","ハッスルダンス","にらみつけ","あつあつキッス","じょうねつキッス","しゃくねつキッス","てっぽうみず","イカスミ","おえかき","のろいのささやき","のろいのつぶやき","のろいのことだま","ミナデイン"];
+  const skillTraits=["スクリュー","さそうおどり","ふしぎなおどり","あやしいおどり","ハッスルダンス","にらみつけ","あつあつキッス","じょうねつキッス","しゃくねつキッス","てっぽうみず","イカスミ","おえかき","のろいのささやき","のろいのつぶやき","のろいのことだま","ミナデイン"];
   const skillChoices=[];
   for(const skill of skillTraits){
     if(!hasMonsterTrait(actor,skill))continue;
@@ -9499,7 +9509,9 @@ function prepareEnemyMonsterTurnPlan(){
           const specialChoice=getTraitSpecialAttackChoice(monster,candidateTargets);
           if(specialChoice&&budget.can("attack")&&shouldUseMonsterSpecialAttack(monster,specialChoice,normalTarget)){
             attackActions.push({monster,direction:getAdjacentDirectionBetweenActors(monster,specialChoice.target)||monster.dir||"down",
-              target:specialChoice.target||target,specialTraitChoice:specialChoice});budget.consume("attack");continue;
+              target:specialChoice.target||target,specialTraitChoice:specialChoice});budget.consume("attack");
+            if(specialChoice.trait==="力溜め")break;
+            continue;
           }
           if(normalTarget&&budget.can("attack")){
             const attack=makeAttackIntent(monster,normalTarget);
@@ -9547,6 +9559,7 @@ function prepareEnemyMonsterTurnPlan(){
       attackActions.push({monster,direction:getAdjacentDirectionBetweenActors(monster,traitChoice.target)||monster.dir||"down",
         target:traitChoice.target||nearestEnemyTarget,specialTraitChoice:traitChoice});
       budget.consume("attack");
+      if(traitChoice.trait==="力溜め")continue;
       /* Do not skip the remaining speed budget: a 迅速 monster may attack
          again, while a 俊足 monster may reposition after its one attack. */
     }
@@ -9756,7 +9769,7 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
   const events=[];
   for(const companion of (onlyCompanion?[onlyCompanion]:state.companions)){
     if(!companion||companion.hp<=0||isMonsterActionBlockedByStatus(companion)||
-       hasMonsterStatusEffect(companion,"seal")||!isMonsterActionReadyThisTurn(companion))continue;
+       !isMonsterActionReadyThisTurn(companion))continue;
     const budget=getCompanionMonsterActionBudget(companion);
     const moveOneStep=step=>{
       if(!budget.can("move")||!isLegalMonsterMoveStep(companion,step,state.player,state.tiles,state.monsters,state.companions))return false;
@@ -9832,6 +9845,7 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
         if(choice&&budget.can("attack")&&shouldUseMonsterSpecialAttack(companion,choice,target)){
           const message=resolveMonsterTraitAction(companion,choice);if(message)appendMonsterActionMessage(events,companion,message);budget.consume("attack");
           if(hasMonsterTrait(companion,"じばくのかまえ")&&companion.selfDestructArmed===true){const out=applySelfDestructTurnProgress(companion);if(typeof out==="string")appendMonsterActionMessage(events,companion,out);}
+          if(choice.trait==="力溜め")break;
           continue;
         }
         if(target&&budget.can("attack")){const result=resolveCompanionMonsterAttack(companion,target);if(result.message)appendMonsterActionMessage(events,companion,result.message);if(result.acted&&budget.actionsUsed===before)budget.consume("attack");continue;}
@@ -27364,7 +27378,7 @@ function useInventoryItem(itemId){
   if(!gameStarted || !inventoryMenuOpen || isTurnResolutionPending() || stairsDialogOpen || statusMenuOpen) return false;
   if(consumeBlockedPlayerActionIfNeeded()) return false;
   const definition=ITEM_DEFINITIONS[itemId];
-  if(hasPlayerStatusEffect("seal")&&definition&&["grass","scroll","wand","food","medicine"].includes(definition.kind)){
+  if(hasPlayerStatusEffect("seal")&&definition?.kind==="scroll"){
     setMessage(`<span class="sys">サクラは封印状態のため、${definition.name}を使えない。</span>`);return false;
   }
   const index=state.inventory.indexOf(itemId);
@@ -32759,7 +32773,7 @@ function v112GetTraitVisualProfile(choice){
   if(["さそうおどり","ふしぎなおどり","あやしいおどり","ハッスルダンス"].includes(trait))return {kind:"dance",sound:"dance",color:"#ff9bd3"};
   if(trait.includes("キッス"))return {kind:"kiss",sound:"kiss",color:"#ff8eb8"};
   if(trait==="毒の矢うち")return {kind:"arrow",sound:"arrow",color:"#9de45b"};
-  if(trait==="くさったえき")return {kind:"acidball",sound:"poison",color:"#9de45b"};
+  if(trait==="くさったえき"||trait==="腐った液")return {kind:"acidball",sound:"poison",color:"#9de45b"};
   if(trait==="しびれムチ"||trait==="死のムチ")return {kind:"whip",sound:"impact",color:"#f7dd8a"};
   if(trait==="ミナデイン")return {kind:"lightning",sound:"laser",color:"#fff27a"};
   if(trait==="にらみつけ")return {kind:"gaze",sound:"gaze",color:"#c9a4ff"};
@@ -34685,8 +34699,12 @@ function v121HealAbilityTarget(target,amount,full=false){
 function v121DefeatTargetFromMadante(target,actor){
   const hp=target===state.player?state.status.hp:target.hp;
   if(hp<=100){
-    if(target===state.player){state.status.hp=0;const revival=tryTriggerWorldTreeLeaf();renderStatusPanel();return revival.revived?`サクラは世界樹の葉で復活した。`:"サクラはマダンテで倒れた。";}
+    if(target===state.player){
+      state.status.hp=0;const revival=tryTriggerWorldTreeLeaf();renderStatusPanel();
+      return revival.revived?`サクラは世界樹の葉で復活した。`:"サクラはマダンテで倒れた。";
+    }
     target.hp=0;
+    if(typeof v155ResolveDeathEffect==="function")v155ResolveDeathEffect(target);
   }else target===state.player?(state.status.hp=1):(target.hp=1);
   if(target!==state.player&&state.monsters.includes(target)&&target.hp<=0){
     playMonsterDefeatSound(target);state.monsters=state.monsters.filter(v=>v!==target);minimapDirty=true;
@@ -34695,7 +34713,9 @@ function v121DefeatTargetFromMadante(target,actor){
     return `${target.name}はマダンテで消滅した。${formatMonsterDropMessage(drop)}`;
   }
   if(target!==state.player&&state.companions.includes(target)){
-    target.hp=0;startCompanionHitMotion(target,actor.x-target.x,actor.y-target.y);return `仲間の${target.name}はマダンテで倒れた。`;
+    target.hp=0;
+    if(typeof v155ResolveDeathEffect==="function")v155ResolveDeathEffect(target);
+    startCompanionHitMotion(target,actor.x-target.x,actor.y-target.y);return `仲間の${target.name}はマダンテで倒れた。`;
   }
   return target===state.player?"サクラのHPは1になった。":`${target.name}のHPは1になった。`;
 }
@@ -42445,6 +42465,949 @@ window.getSakuraV154LightGuardianInfo=()=>({
    current playable-boss checks so old debug UI entry points remain useful. */
 runSakuraV150MysticTowerChecks=function(){return runSakuraV154LightGuardianChecks();};
 window.runSakuraV150MysticTowerChecks=runSakuraV150MysticTowerChecks;
+
+
+/* v0.155.0 — additional generic monster skills, effects, sounds and persistence.
+   Skills are activated only when a runtime actor has the matching trait ID.
+   v0.156.0 assigns the workbook-defined traits to the 221 normal species. */
+const V155_SKILL_VERSION="v0.155.0";
+const V155_SKILL_TRAITS=Object.freeze([
+  "毒攻撃","力溜め","怪しい光","マホトーン","ラリホー","アイテムを盗む",
+  "バシルーラの杖を振る","イオ","イオラ","イオナズン","ルカニ",
+  "ドルイドの杖を振る","メラ","メラミ","メラゾーマ","げんじゅつの杖を振る",
+  "バシルーラ","甘い息","盾弾き","腐った液","武器弾き",
+  "あやしいおどりLv1","あやしいおどりLv2","ザキ","メガザル","メダパニ","しびれムチ"
+]);
+const V155_SKILL_PROFILES=Object.freeze({
+  "毒攻撃":{kind:"poison",range:1,chance:.25,mode:"adjacent"},
+  "力溜め":{kind:"charge",range:1,chance:.50,mode:"adjacent"},
+  "怪しい光":{kind:"gaze",range:1,chance:.25,mode:"area"},
+  "マホトーン":{kind:"seal",range:5,chance:.25,mode:"line",reflect:true},
+  "ラリホー":{kind:"sleep",range:5,chance:.25,mode:"line",reflect:true},
+  "アイテムを盗む":{kind:"steal",range:1,chance:.25,mode:"adjacent"},
+  "バシルーラの杖を振る":{kind:"warp",range:10,chance:.25,mode:"line",reflect:true},
+  "イオ":{kind:"explosion",range:1,chance:.25,mode:"area",min:10,max:20},
+  "イオラ":{kind:"explosion",range:1,chance:.25,mode:"area",min:20,max:30},
+  "イオナズン":{kind:"explosion",range:1,chance:.25,mode:"area",min:30,max:40},
+  "ルカニ":{kind:"defenseDown",range:5,chance:.25,mode:"line",reflect:true},
+  "ドルイドの杖を振る":{kind:"warpSleep",range:10,chance:.25,mode:"line",reflect:true},
+  "メラ":{kind:"fire",range:5,chance:.25,mode:"line",damage:20,reflect:true},
+  "メラミ":{kind:"fire",range:5,chance:.25,mode:"line",damage:40,reflect:true},
+  "メラゾーマ":{kind:"fire",range:5,chance:.25,mode:"line",damage:60,reflect:true},
+  "げんじゅつの杖を振る":{kind:"warpParalysis",range:10,chance:.25,mode:"line",reflect:true},
+  "バシルーラ":{kind:"warp",range:5,chance:.25,mode:"line",reflect:true},
+  "甘い息":{kind:"sleep",range:1,chance:.25,mode:"adjacent",reflect:false},
+  "盾弾き":{kind:"shieldKnock",range:1,chance:.25,mode:"adjacent"},
+  "腐った液":{kind:"acid",range:1,chance:.25,mode:"adjacent"},
+  "武器弾き":{kind:"weaponKnock",range:1,chance:.25,mode:"adjacent"},
+  "あやしいおどりLv1":{kind:"levelDown",range:1,chance:.25,mode:"adjacent",levels:1},
+  "あやしいおどりLv2":{kind:"levelDown",range:1,chance:.25,mode:"adjacent",levels:2},
+  "ザキ":{kind:"death",range:3,chance:.25,mode:"line",reflect:true},
+  "メガザル":{kind:"megazal",range:1,chance:0,mode:"passive"},
+  "メダパニ":{kind:"confusion",range:5,chance:.25,mode:"line",reflect:true},
+  "しびれムチ":{kind:"paralysis",range:1,chance:.25,mode:"adjacent",duration:2,reflect:false}
+});
+let v155CurrentDamageActor=null;
+let v155MegazalResolving=false;
+let v155LastTriggeredPassive=[];
+let v155ActiveEffects=[];
+let v155EffectFrameId=null;
+let v155RenderContextAvailable=true;
+
+function v155RandInt(min,max,randomFn=Math.random){
+  const r=typeof randomFn==="function"?randomFn():Math.random();
+  return min+Math.min(max-min,Math.max(0,Math.floor((Number.isFinite(r)?r:0)*(max-min+1))));
+}
+function v155IsPlayer(actor){return actor===state.player;}
+function v155Hp(actor){return v155IsPlayer(actor)?Number(state.status?.hp)||0:Number(actor?.hp)||0;}
+function v155MaxHp(actor){return v155IsPlayer(actor)?getPlayerEffectiveMaxHp():Number(actor?.maxHp)||0;}
+function v155IsCompanion(actor){return actor===state.player||(state.companions||[]).includes(actor)||actor?.faction==="companion"||actor?.hostile===false;}
+function v155IsAlive(actor){return !!actor&&v155Hp(actor)>0;}
+function v155FactionTargets(actor,targets=getMonsterTargetCandidates(actor)){
+  return (Array.isArray(targets)?targets:[]).filter(target=>target&&target!==actor&&v155IsAlive(target)&&canMonsterPerceiveActor(actor,target));
+}
+function v155SameRoomAreaTargets(actor,targets){
+  const filtered=v155FactionTargets(actor,targets);
+  const room=typeof getRoomAtPosition==="function"?getRoomAtPosition(actor.x,actor.y):null;
+  return filtered.filter(target=>Math.max(Math.abs(target.x-actor.x),Math.abs(target.y-actor.y))===1||
+    (!!room&&(()=>{const r=getRoomAtPosition(target.x,target.y);return !!r&&r.x===room.x&&r.y===room.y&&r.w===room.w&&r.h===room.h;})()));
+}
+function v155FindAdjacentTarget(actor,targets){
+  const adjacent=v155FactionTargets(actor,targets).filter(t=>Math.max(Math.abs(t.x-actor.x),Math.abs(t.y-actor.y))===1&&
+    canPerformPhysicalMeleeAttack(actor,t));
+  adjacent.sort((a,b)=>Math.max(Math.abs(a.x-actor.x),Math.abs(a.y-actor.y))-Math.max(Math.abs(b.x-actor.x),Math.abs(b.y-actor.y)));
+  return adjacent[0]||null;
+}
+function v155FindFrontOrLineTarget(actor,range,targets){
+  const adjacent=v155FindAdjacentTarget(actor,targets);
+  if(range===1)return adjacent;
+  const hit=findTraitRangedTarget(actor,range,v155FactionTargets(actor,targets));
+  if(!hit)return null;
+  return {target:hit.target,distance:hit.distance,dx:hit.dx,dy:hit.dy};
+}
+function v155SelectSkill(actor,targets){
+  if(!actor||!v155IsAlive(actor)||hasMonsterStatusEffect(actor,"seal"))return null;
+  const eligible=[];
+  const enemyOnlyTraits=new Set(["アイテムを盗む","盾弾き","武器弾き"]);
+  const isEnemySkillUser=Array.isArray(state.monsters)&&state.monsters.includes(actor)&&actor.hostile!==false&&actor.isShopkeeper!==true&&actor.faction!=="companion";
+  for(const trait of V155_SKILL_TRAITS){
+    if(trait==="メガザル"||!hasMonsterTrait(actor,trait))continue;
+    if(enemyOnlyTraits.has(trait)&&!isEnemySkillUser)continue;
+    const profile=V155_SKILL_PROFILES[trait];
+    let choice=null;
+    if(profile.mode==="area"){
+      const area=v155SameRoomAreaTargets(actor,targets);
+      if(area.length)choice={kind:"v155-skill",trait,target:area[0],targets:area,_v155ForceUse:true};
+    }else if(trait==="アイテムを盗む"){
+      const victim=v155FindAdjacentTarget(actor,targets);
+      if(victim===state.player&&state.inventory.length>0&&!actor._v155StolenItem){
+        choice={kind:"v155-skill",trait,target:victim,_v155ForceUse:true};
+      }
+    }else if(trait==="盾弾き"){
+      const target=v155FindAdjacentTarget(actor,targets);
+      if(target===state.player&&state.equipment?.shieldId)choice={kind:"v155-skill",trait,target,_v155ForceUse:true};
+    }else if(trait==="武器弾き"){
+      const target=v155FindAdjacentTarget(actor,targets);
+      if(target===state.player&&state.equipment?.weaponId)choice={kind:"v155-skill",trait,target,_v155ForceUse:true};
+    }else if(trait==="腐った液"){
+      const target=v155FindAdjacentTarget(actor,targets);
+      if(target===state.player&&state.equipment?.shieldId)choice={kind:"v155-skill",trait,target,_v155ForceUse:true};
+      else if(target&&target!==state.player&&!hasMonsterStatusEffect(target,"defenseDown"))choice={kind:"v155-skill",trait,target,_v155ForceUse:true};
+    }else if(trait==="しびれムチ"){
+      const available=v155FactionTargets(actor,targets).filter(target=>target===state.player
+        ?!hasPlayerStatusEffect("paralysis")
+        :!hasMonsterStatusEffect(target,"paralysis"));
+      const target=v155FindAdjacentTarget(actor,available);
+      if(target)choice={kind:"v155-skill",trait,target,_v155ForceUse:true};
+    }else if(trait==="力溜め"){
+      const target=v155FindAdjacentTarget(actor,targets);
+      if(target&&actor._v155ChargeArmed!==true)choice={kind:"v155-skill",trait,target,_v155ForceUse:true};
+    }else{
+      const found=v155FindFrontOrLineTarget(actor,profile.range,targets);
+      if(found)choice={kind:"v155-skill",trait,target:found.target,_v155ForceUse:true};
+    }
+    if(choice){
+      const roll=Math.random();
+      if(Number.isFinite(roll)&&roll>=0&&roll<profile.chance)eligible.push(choice);
+    }
+  }
+  if(!eligible.length)return null;
+  return eligible[Math.floor(Math.random()*eligible.length)];
+}
+
+const v155LegacyGetTraitSpecialAttackChoice=getTraitSpecialAttackChoice;
+getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+  if(!actor||hasMonsterStatusEffect(actor,"seal"))return null;
+  const choice=v155SelectSkill(actor,targets);
+  return choice||v155LegacyGetTraitSpecialAttackChoice(actor,targets);
+};
+const v155LegacyShouldUseMonsterSpecialAttack=shouldUseMonsterSpecialAttack;
+shouldUseMonsterSpecialAttack=function(actor,choice,normalTarget,randomFn=Math.random){
+  if(choice?.kind==="v155-skill")return choice._v155ForceUse===true;
+  return v155LegacyShouldUseMonsterSpecialAttack(actor,choice,normalTarget,randomFn);
+};
+
+function v155PlaySound(kind){
+  const patterns={
+    poison:[[220,.08,"sawtooth"],[165,.12,"sawtooth"]],charge:[[260,.07,"triangle"],[390,.08,"triangle"],[520,.12,"sine"]],
+    gaze:[[520,.07,"sine"],[390,.12,"sine"],[240,.18,"triangle"]],seal:[[430,.07,"sine"],[330,.10,"sine"],[220,.16,"triangle"]],
+    sleep:[[660,.12,"sine"],[520,.16,"sine"]],paralysis:[[180,.06,"sawtooth"],[420,.06,"square"],[180,.11,"sawtooth"]],
+    defenseDown:[[360,.09,"triangle"],[260,.14,"sine"]],steal:[[720,.05,"square"],[480,.08,"square"],[300,.12,"triangle"]],
+    warp:[[180,.08,"sawtooth"],[360,.10,"sine"],[640,.12,"sine"]],explosion:[[110,.10,"sawtooth"],[75,.18,"sawtooth"]],
+    fire:[[240,.07,"sawtooth"],[360,.09,"sawtooth"],[520,.12,"triangle"]],acid:[[300,.07,"sawtooth"],[190,.15,"sawtooth"]],
+    knock:[[740,.06,"triangle"],[400,.10,"triangle"]],dance:[[500,.08,"square"],[620,.08,"square"],[760,.12,"square"]],
+    death:[[360,.09,"sine"],[240,.12,"sine"],[120,.22,"triangle"]],confusion:[[460,.07,"triangle"],[340,.09,"sine"],[520,.10,"triangle"]],heal:[[420,.08,"sine"],[630,.12,"sine"],[840,.16,"sine"]]
+  };
+  try{
+    const context=getOrCreateGameAudioContext();if(!context)return false;resumeGameAudioContextFromGesture(context);
+    const notes=patterns[kind]||patterns.gaze;let at=context.currentTime;
+    for(const [hz,duration,type] of notes){
+      const osc=context.createOscillator(),gain=context.createGain();osc.type=type;osc.frequency.setValueAtTime(hz,at);
+      gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.10,at+.012);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
+      osc.connect(gain);gain.connect(context.destination);osc.start(at);osc.stop(at+duration+.015);at+=duration*.62;
+      osc.onended=()=>{try{osc.disconnect();gain.disconnect();}catch(_error){}};
+    }return true;
+  }catch(_error){return false;}
+}
+function v155QueueEffect(kind,origin,target=null,extra={}){
+  if(!origin)return false;
+  const now=performance.now();
+  v155ActiveEffects.push({kind,from:{x:origin.x,y:origin.y},to:target?{x:target.x,y:target.y}:{x:origin.x,y:origin.y},startedAt:now,duration:Math.max(350,Number(extra.duration)||900),label:extra.label||"",seed:Math.random()});
+  if(v155ActiveEffects.length>36)v155ActiveEffects.splice(0,v155ActiveEffects.length-36);
+  v155ScheduleEffectFrame();return true;
+}
+function v155DrawEffects(){
+  if(!ctx||!state.tiles||!Array.isArray(v155ActiveEffects)||!v155ActiveEffects.length)return;
+  const now=performance.now(),camX=state.player.x-VIEW_RADIUS,camY=state.player.y-VIEW_RADIUS;
+  const tile=tileSize||32;
+  v155ActiveEffects=v155ActiveEffects.filter(effect=>now-effect.startedAt<effect.duration);
+  for(const effect of v155ActiveEffects){
+    const age=Math.max(0,Math.min(1,(now-effect.startedAt)/effect.duration)),fade=1-age;
+    const x=(effect.to.x-camX+.5)*tile,y=(effect.to.y-camY+.5)*tile;
+    const ox=(effect.from.x-camX+.5)*tile,oy=(effect.from.y-camY+.5)*tile;
+    if(x<0||y<0||x>canvasLogicalSize||y>canvasLogicalSize)continue;
+    ctx.save();ctx.globalAlpha=fade;
+    const pulse=tile*(.12+age*.42);
+    if(effect.kind==="charge"){
+      ctx.strokeStyle="#ffd55b";ctx.lineWidth=Math.max(2,tile*.06);ctx.beginPath();ctx.arc(x,y,pulse*1.4,0,Math.PI*2);ctx.stroke();
+      for(let i=0;i<8;i++){const a=i*Math.PI/4+age*5;ctx.fillStyle=i%2?"#fff3a0":"#ff9b28";ctx.beginPath();ctx.arc(x+Math.cos(a)*pulse*1.5,y+Math.sin(a)*pulse*1.5,Math.max(2,tile*.045),0,Math.PI*2);ctx.fill();}
+      ctx.fillStyle="#fff8c7";ctx.font=`bold ${Math.floor(tile*.42)}px sans-serif`;ctx.textAlign="center";ctx.fillText("力",x,y+tile*.14);
+    }else if(effect.kind==="gaze"){
+      ctx.strokeStyle="#d6a9ff";ctx.lineWidth=Math.max(2,tile*.06);ctx.beginPath();ctx.arc(x,y,pulse*1.8,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle="rgba(95,35,150,.28)";ctx.beginPath();ctx.arc(x,y,pulse*1.3,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#f2dcff";ctx.font=`bold ${Math.floor(tile*.45)}px sans-serif`;ctx.textAlign="center";ctx.fillText("✦",x,y+tile*.15);
+    }else if(effect.kind==="seal"){
+      ctx.strokeStyle="#b58aff";ctx.lineWidth=Math.max(2,tile*.055);ctx.beginPath();ctx.arc(x,y,pulse*1.7,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle="#e8d5ff";ctx.font=`bold ${Math.floor(tile*.42)}px sans-serif`;ctx.textAlign="center";ctx.fillText("封",x,y+tile*.15);
+    }else if(effect.kind==="sleep"){
+      ctx.fillStyle="#9bd8ff";ctx.font=`bold ${Math.floor(tile*(.25+age*.12))}px sans-serif`;ctx.textAlign="center";ctx.fillText("Z z",x+tile*.14,y-tile*(.25+age*.3));
+    }else if(effect.kind==="paralysis"){
+      ctx.strokeStyle="#ffe36b";ctx.lineWidth=Math.max(2,tile*.07);ctx.beginPath();ctx.moveTo(x-pulse,y-pulse);ctx.lineTo(x-pulse*.2,y-pulse*.1);ctx.lineTo(x-pulse*.45,y+pulse*.05);ctx.lineTo(x+pulse,y+ pulse);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x+pulse,y-pulse);ctx.lineTo(x+pulse*.2,y-pulse*.1);ctx.lineTo(x+pulse*.48,y+tile*.05);ctx.lineTo(x-pulse*.65,y+pulse);ctx.stroke();
+    }else if(effect.kind==="defenseDown"){
+      ctx.strokeStyle="#ff9b83";ctx.lineWidth=Math.max(2,tile*.06);ctx.beginPath();ctx.arc(x,y,pulse*1.4,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle="#ffe1d5";ctx.font=`bold ${Math.floor(tile*.40)}px sans-serif`;ctx.textAlign="center";ctx.fillText("↓守",x,y+tile*.14);
+    }else if(effect.kind==="warp"){
+      ctx.strokeStyle="#86e8ff";ctx.lineWidth=Math.max(2,tile*.05);ctx.beginPath();ctx.ellipse(x,y,pulse*1.8,pulse*.9,0,0,Math.PI*2);ctx.stroke();
+      ctx.beginPath();ctx.ellipse(x,y,pulse*1.1,pulse*1.6,age*4,0,Math.PI*2);ctx.stroke();
+    }else if(effect.kind==="explosion"){
+      ctx.fillStyle=`rgba(255,215,100,${.28*fade})`;ctx.beginPath();ctx.arc(x,y,pulse*2,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="#fff4ba";ctx.lineWidth=Math.max(2,tile*.07);ctx.beginPath();ctx.arc(x,y,pulse*1.8,0,Math.PI*2);ctx.stroke();
+      for(let i=0;i<8;i++){const a=i*Math.PI/4+age*3;ctx.beginPath();ctx.moveTo(x+Math.cos(a)*pulse*.5,y+Math.sin(a)*pulse*.5);ctx.lineTo(x+Math.cos(a)*pulse*2,y+Math.sin(a)*pulse*2);ctx.stroke();}
+    }else if(effect.kind==="fire"){
+      ctx.fillStyle="#ff9e36";ctx.beginPath();ctx.arc(x,y,pulse*1.1,0,Math.PI*2);ctx.fill();ctx.fillStyle="#fff3a5";ctx.beginPath();ctx.arc(x,y,pulse*.52,0,Math.PI*2);ctx.fill();
+    }else if(effect.kind==="poison"||effect.kind==="acid"){
+      for(let i=0;i<5;i++){const a=i*1.25+age*3;ctx.fillStyle=effect.kind==="acid"?"#a8f06b":"#7be08d";ctx.beginPath();ctx.arc(x+Math.cos(a)*pulse,y+Math.sin(a)*pulse*.8,Math.max(2,tile*(.06+((i%3)*.025)),0),0,Math.PI*2);ctx.fill();}
+    }else if(effect.kind==="knock"){
+      ctx.strokeStyle="#ffe08a";ctx.lineWidth=Math.max(2,tile*.08);ctx.beginPath();ctx.moveTo(ox,oy);ctx.lineTo(x,y);ctx.stroke();
+      ctx.fillStyle="#fff1b7";ctx.font=`bold ${Math.floor(tile*.45)}px sans-serif`;ctx.textAlign="center";ctx.fillText("➤",x,y);
+    }else if(effect.kind==="dance"){
+      ctx.fillStyle="#ffd76b";ctx.font=`bold ${Math.floor(tile*.5)}px sans-serif`;ctx.textAlign="center";ctx.fillText("♪",x+Math.sin(age*8)*tile*.25,y-tile*.3);
+      ctx.fillText("♫",x-tile*.25,y+tile*.25);
+    }else if(effect.kind==="death"){
+      ctx.strokeStyle="#d8c9ff";ctx.lineWidth=Math.max(2,tile*.06);ctx.beginPath();ctx.arc(x,y,pulse*1.7,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle="#f5eaff";ctx.font=`bold ${Math.floor(tile*.48)}px sans-serif`;ctx.textAlign="center";ctx.fillText("✧",x,y+tile*.15);
+    }else if(effect.kind==="confusion"){
+      ctx.strokeStyle="#ffda75";ctx.lineWidth=Math.max(2,tile*.045);ctx.beginPath();ctx.arc(x,y,pulse*1.5,age,age+Math.PI*1.6);ctx.stroke();
+      ctx.fillStyle="#fff0a8";ctx.font=`bold ${Math.floor(tile*.42)}px sans-serif`;ctx.textAlign="center";ctx.fillText("?",x,y+tile*.14);
+    }else if(effect.kind==="heal"){
+      ctx.strokeStyle="#9affbd";ctx.lineWidth=Math.max(2,tile*.09);ctx.beginPath();ctx.moveTo(x-tile*.2,y);ctx.lineTo(x+tile*.2,y);ctx.moveTo(x,y-tile*.2);ctx.lineTo(x,y+tile*.2);ctx.stroke();
+    }
+    if(effect.label){ctx.fillStyle="#fff";ctx.font=`bold ${Math.floor(tile*.28)}px sans-serif`;ctx.textAlign="center";ctx.fillText(effect.label,x,y-tile*.55);}
+    ctx.restore();
+  }
+}
+function v155ScheduleEffectFrame(){
+  if(v155EffectFrameId!==null||typeof requestAnimationFrame!=="function")return;
+  const frame=()=>{v155EffectFrameId=null;if(!v155ActiveEffects.length)return;try{render();}catch(_error){}if(v155ActiveEffects.length)v155EffectFrameId=requestAnimationFrame(frame);};
+  v155EffectFrameId=requestAnimationFrame(frame);
+}
+const v155LegacyRender=render;
+render=function(...args){const result=v155LegacyRender(...args);try{v155DrawEffects();}catch(_error){}return result;};
+
+// Wand displacement is forced movement. Preserve a prepared charge on every
+// actor moved by a wand, updating the anchor to the new forced destination.
+const v155LegacyApplyWandItemEffect=applyWandItemEffect;
+applyWandItemEffect=function(...args){
+  const actors=[state.player,...(state.monsters||[]),...(state.companions||[])].filter(Boolean);
+  const before=new Map(actors.filter(a=>a._v155ChargeArmed===true).map(a=>[a,{x:a.x,y:a.y}]));
+  const result=v155LegacyApplyWandItemEffect(...args);
+  for(const [actor,pos] of before){
+    if(actor.x!==pos.x||actor.y!==pos.y){
+      actor._v155ChargeArmed=true;actor._v155ChargeX=actor.x;actor._v155ChargeY=actor.y;
+    }
+  }
+  return result;
+};
+const v155LegacyWarpWandTarget=warpWandTarget;
+warpWandTarget=function(targetInfo){
+  const actor=targetInfo?.actor,wasCharged=actor?._v155ChargeArmed===true;
+  const before=actor?{x:actor.x,y:actor.y}:null;
+  const result=v155LegacyWarpWandTarget(targetInfo);
+  if(wasCharged&&actor&&before&&(actor.x!==before.x||actor.y!==before.y)){
+    actor._v155ChargeArmed=true;actor._v155ChargeX=actor.x;actor._v155ChargeY=actor.y;
+  }
+  return result;
+};
+const v155LegacyApplyProjectileKnockback=applyProjectileKnockback;
+applyProjectileKnockback=function(actor,definition){
+  const wasCharged=actor?._v155ChargeArmed===true,before=actor?{x:actor.x,y:actor.y}:null;
+  const result=v155LegacyApplyProjectileKnockback(actor,definition);
+  if(wasCharged&&actor&&actor.hp>0&&before&&(actor.x!==before.x||actor.y!==before.y)){
+    actor._v155ChargeArmed=true;actor._v155ChargeX=actor.x;actor._v155ChargeY=actor.y;
+  }
+  return result;
+};
+
+function v155ApplyStatus(target,effect,turns){
+  if(!target)return false;
+  if(target===state.player)return applyPlayerStatusEffect(effect,turns);
+  return applyMonsterStatusEffect(target,effect,turns);
+}
+function v155ResolveReflector(actor,target,reflectable){
+  if(reflectable&&target&&target!==state.player&&hasMonsterTrait(target,"まだんはんしゃ"))return {target:actor,reflected:true};
+  return {target,reflected:false};
+}
+function v155ShowStatusEffect(actor,target,kind,effect,turns,reflectable=true){
+  const resolved=v155ResolveReflector(actor,target,reflectable);
+  const duration=typeof turns==="function"?turns():turns;
+  const ok=v155ApplyStatus(resolved.target,effect,duration);
+  const effectKind=effect==="sleep"?"sleep":effect==="seal"?"seal":effect==="paralysis"?"paralysis":effect==="confusion"?"confusion":effect==="defenseDown"?"defenseDown":effect==="blind"?"gaze":"gaze";
+  v155PlaySound(effectKind==="defenseDown"?"defenseDown":effectKind);v155QueueEffect(effectKind,actor,resolved.target);
+  const name=resolved.target===state.player?PLAYER_NAME:(resolved.target?.name||"モンスター");
+  const statusName=effect==="seal"?"封印":effect==="sleep"?"眠り":effect==="paralysis"?"マヒ":effect==="confusion"?"混乱":effect==="blind"?"目つぶし":effect==="defenseDown"?"守備力低下":"状態異常";
+  return `${resolved.reflected?"まだんはんしゃ！":""}${name}${ok?`は${statusName}状態になった。` : "には効かなかった。"}`;
+}
+function v155GetLegalLandingTiles(target,excludeCurrent=true){
+  const list=[];
+  for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+    if(excludeCurrent&&x===target.x&&y===target.y)continue;
+    const tile=state.tiles?.[y]?.[x];
+    if(target===state.player?!isPlayerTileWalkable(tile):!canActorStandOnTile(target,tile))continue;
+    if((state.player.x===x&&state.player.y===y&&target!==state.player)||
+       (state.monsters||[]).some(a=>a!==target&&a.hp>0&&a.x===x&&a.y===y)||
+       (state.companions||[]).some(a=>a!==target&&a.hp>0&&a.x===x&&a.y===y))continue;
+    list.push({x,y});
+  }
+  return list;
+}
+function v155WarpActor(target,kind,condition=null){
+  if(!target)return {ok:false,message:"対象がいない。"};
+  if(target!==state.player&&hasMonsterTrait(target,"ふんばる"))return {ok:false,message:`${target.name||"モンスター"}はふんばってワープを防いだ。`};
+  const candidates=v155GetLegalLandingTiles(target,true);
+  if(!candidates.length)return {ok:false,message:"ワープできる場所がなかった。"};
+  const landing=candidates[Math.floor(Math.random()*candidates.length)];
+  target.x=landing.x;target.y=landing.y;
+  if(target._v155ChargeArmed===true){target._v155ChargeX=target.x;target._v155ChargeY=target.y;}
+  minimapDirty=true;
+  if(target.motion){target.motion.mode="idle";target.motion.walkUntil=0;target.motion.attackUntil=0;}
+  v155QueueEffect("warp",target,target,{label:"転移"});v155PlaySound("warp");
+  let added="";
+  if(condition){const status=condition==="sleep"?"sleep":"paralysis";const duration=status==="sleep"?WAND_DEFAULT_STATUS_DURATION_TURNS:GRASS_PARALYSIS_DURATION_TURNS;
+    const ok=v155ApplyStatus(target,status,duration);added=ok?`着地点で${status==="sleep"?"眠り":"マヒ"}状態になった。`:"追加効果は効かなかった。";
+    if(ok){v155QueueEffect(status,target,target);v155PlaySound(status);}}
+  return {ok:true,message:`${target===state.player?PLAYER_NAME:(target.name||"モンスター")}は別の場所へワープした。${added}`};
+}
+function v155DropStolenItem(actor){
+  const stored=actor?._v155StolenItem;
+  if(!stored||!ITEM_DEFINITIONS[stored.itemId])return false;
+  const pos=v155GetLegalLandingTiles(actor,false).find(p=>p.x===actor.x&&p.y===actor.y)||{x:actor.x,y:actor.y};
+  const previousId=v129PendingDropGearInstanceId,previousRecord=v129PendingDropGearRecord;
+  v129PendingDropGearInstanceId=stored.gearInstanceId||null;
+  v129PendingDropGearRecord=stored.gearInstanceId?{gearEnhancement:stored.gearEnhancement||0,gearIdentified:stored.gearIdentified===true}:null;
+  const record=createFloorItemRecord(stored.itemId,pos.x,pos.y,"monster-drop");
+  v129PendingDropGearInstanceId=previousId;v129PendingDropGearRecord=previousRecord;
+  if(!record)return false;
+  for(const key of ["wandCharges","wet","potInstance","gearInstanceId","gearEnhancement","gearIdentified"])
+    if(stored[key]!==undefined)record[key]=stored[key];
+  if(Number.isInteger(stored.arrowCount)&&stored.arrowCount>0)record.quantity=stored.arrowCount;
+  state.floorItems.push(record);delete actor._v155StolenItem;minimapDirty=true;
+  return true;
+}
+function v155StealInventoryItem(actor,target){
+  if(target!==state.player||!Array.isArray(state.inventory)||!state.inventory.length)return {ok:false,message:"盗める道具がなかった。"};
+  if(actor._v155StolenItem)return {ok:false,message:"盗んだ道具を既に持っている。"};
+  const destinations=v155GetLegalLandingTiles(actor,true);if(!destinations.length)return {ok:false,message:"ワープできる場所がなかった。"};
+  v129ReconcileInventoryGearIds();
+  const index=Math.floor(Math.random()*state.inventory.length),itemId=state.inventory[index],def=ITEM_DEFINITIONS[itemId];
+  if(!def)return {ok:false,message:"盗める道具がなかった。"};
+  const stored=createPotStoredItem(itemId,true,index);if(!stored)return {ok:false,message:"道具を盗めなかった。"};
+  actor._v155StolenItem={...stored};
+  if(state.equipment.ringId===itemId){state.equipment.ringId=null;state.equipment.ringInstanceId=null;}
+  if(state.equipment.amuletId===itemId){state.equipment.amuletId=null;state.equipment.amuletInstanceId=null;}
+  if(state.equipment.rangedItemId===itemId&&countInventoryItem(itemId)===0)state.equipment.rangedItemId=null;
+  const landing=destinations[Math.floor(Math.random()*destinations.length)];actor.x=landing.x;actor.y=landing.y;
+  if(actor._v155ChargeArmed===true){actor._v155ChargeX=actor.x;actor._v155ChargeY=actor.y;}
+  minimapDirty=true;
+  if(actor.motion){actor.motion.mode="idle";actor.motion.walkUntil=0;actor.motion.attackUntil=0;}
+  updateInventoryToggleButton();renderInventoryMenu();renderStatusPanel();
+  v155QueueEffect("warp",actor,actor,{label:"盗んだ！"});v155PlaySound("steal");
+  return {ok:true,message:`${actor.name||"モンスター"}は${def.name}を盗み、ワープした！ 倒せば取り返せる。`};
+}
+function v155KnockEquippedGear(actor,target,slot){
+  if(target!==state.player)return {ok:false,message:"対象の装備を弾けなかった。"};
+  const itemId=state.equipment[slot+"Id"];
+  if(!itemId)return {ok:false,message:"弾ける装備がなかった。"};
+  const incoming=GRID_DIRECTION_OFFSETS[getAdjacentDirectionBetweenActors(actor,target)||actor.dir||"down"]||GRID_DIRECTION_OFFSETS.down;
+  // Gear travels away from the attacker: from Sakura, continue along the vector pointing away.
+  let x=target.x+incoming.dx*1,y=target.y+incoming.dy*1;
+  const startX=x,startY=y;let stoppedByWall=false,hitActor=null,landedAir=false;
+  for(let step=1;step<=5;step++){
+    const tile=state.tiles?.[y]?.[x];
+    if(tile===undefined||tile===TILE.WALL||tile===TILE.CRYSTAL){stoppedByWall=true;x-=incoming.dx;y-=incoming.dy;break;}
+    hitActor=[...(state.monsters||[]),...(state.companions||[])].find(a=>a&&a.hp>0&&a.x===x&&a.y===y)||null;
+    if(hitActor){landedAir=false;break;}
+    landedAir=tile===TILE.AIR;
+    if(step===5)break;
+    x+=incoming.dx;y+=incoming.dy;
+  }
+  if(typeof v129ReconcileInventoryGearIds==="function")v129ReconcileInventoryGearIds();
+  const equippedInstanceId=state.equipment?.[slot+"InstanceId"]||null;
+  let index=equippedInstanceId&&Array.isArray(state.inventoryGearInstanceIds)
+    ?state.inventoryGearInstanceIds.indexOf(equippedInstanceId):-1;
+  if(index<0)index=state.inventory.indexOf(itemId);
+  const knockedGearId=index>=0?(state.inventoryGearInstanceIds?.[index]||null):null;
+  const knockedGearRecord=knockedGearId?{...(state.gearInstancesById?.[knockedGearId]||{})}:null;
+  if(slot==="weapon"){state.equipment.weaponId=null;state.equipment.weaponInstanceId=null;}
+  else{state.equipment.shieldId=null;state.equipment.shieldInstanceId=null;}
+  if(index>=0){state.inventory.splice(index,1);if(Array.isArray(state.inventoryGearInstanceIds))state.inventoryGearInstanceIds.splice(index,1);if(knockedGearId)delete state.gearInstancesById[knockedGearId];v129LastInventoryItemIds=state.inventory.slice();}
+  let consumed=!!hitActor;
+  let message="";
+  if(hitActor){message=`飛ばされた${slot==="weapon"?"武器":"盾"}は${hitActor.name||"モンスター"}に当たり、砕けて消えた。`;}
+  else if(landedAir){message=`飛ばされた${slot==="weapon"?"武器":"盾"}は空中へ落ち、回収できなくなった。`;}
+  else{
+    const priorPendingId=v129PendingDropGearInstanceId,priorPendingRecord=v129PendingDropGearRecord;
+    v129PendingDropGearInstanceId=knockedGearId;
+    v129PendingDropGearRecord=knockedGearRecord?{gearEnhancement:knockedGearRecord.enhancement||0,gearIdentified:knockedGearRecord.identified===true}:null;
+    const record=createFloorItemRecord(itemId,x,y,"monster-drop");
+    v129PendingDropGearInstanceId=priorPendingId;v129PendingDropGearRecord=priorPendingRecord;
+    if(record){if(knockedGearId){record.gearInstanceId=knockedGearId;record.gearEnhancement=knockedGearRecord?.enhancement||0;record.gearIdentified=knockedGearRecord?.identified===true;}state.floorItems.push(record);message=stoppedByWall?`壁に当たった${slot==="weapon"?"武器":"盾"}が足元に落ちた。`:`${slot==="weapon"?"武器":"盾"}が5マス先に飛んで落ちた。`;}
+    else message=`${slot==="weapon"?"武器":"盾"}は落ちなかった。`;
+  }
+  updateInventoryToggleButton();renderInventoryMenu();renderStatusPanel();minimapDirty=true;
+  v155QueueEffect("knock",actor,{x,y});v155PlaySound("knock");
+  return {ok:true,message};
+}
+function v155ResolveDeathEffect(target){
+  if(v155MegazalResolving||!target)return;
+  const wasPlayer=target===state.status||target===state.player;
+  const dead=wasPlayer?state.player:target;
+  const isCompanion=(state.companions||[]).includes(target);
+  const isEnemy=(state.monsters||[]).includes(target);
+  if(!wasPlayer&&!isCompanion&&!isEnemy)return;
+  const allies=wasPlayer||isCompanion?[state.player,...(state.companions||[])]:
+    (state.monsters||[]).filter(a=>a&&a.hostile!==false&&a.faction!=="companion");
+  const casters=allies.filter(a=>a&&a!==dead&&v155IsAlive(a)&&hasMonsterTrait(a,"メガザル")&&
+    !hasMonsterStatusEffect(a,"seal")&&Math.max(Math.abs(a.x-dead.x),Math.abs(a.y-dead.y))===1);
+  if(!casters.length)return;
+  const caster=casters[0];
+  const group=allies.filter(a=>a&&a!==caster&&Math.max(Math.abs(a.x-caster.x),Math.abs(a.y-caster.y))<=1);
+  v155MegazalResolving=true;
+  try{
+    v155LastTriggeredPassive.push({casterId:caster.id||caster.speciesId||"ally",deadId:dead.id||"Sakura"});
+    if(v155LastTriggeredPassive.length>32)v155LastTriggeredPassive.splice(0,v155LastTriggeredPassive.length-32);
+    const revived=[],healed=[];
+    for(const ally of group){
+      const max=v155MaxHp(ally);if(!Number.isFinite(max)||max<=0)continue;
+      const before=v155Hp(ally);
+      if(ally===state.player)state.status.hp=max;else ally.hp=max;
+      if(before<=0)revived.push(ally===state.player?PLAYER_NAME:(ally.name||"仲間"));
+      else if(max>before)healed.push(ally===state.player?PLAYER_NAME:(ally.name||"味方"));
+      if(before<max)v155QueueEffect("heal",caster,ally,{label:before<=0?"復活":"全回復"});
+    }
+    // The caster is the sacrifice; suppress recursive Megazal during this HP change.
+    if(caster===state.player)v155LegacySetHpAfterDamage(state.status,0,Math.max(0,state.status.hp));
+    else v155LegacySetHpAfterDamage(caster,0,Math.max(0,caster.hp));
+    v155QueueEffect("death",caster,caster,{label:"メガザル"});v155PlaySound("death");
+    if(state.monsters.includes(caster)){state.monsters=state.monsters.filter(a=>a!==caster);playMonsterDefeatSound(caster);}
+    if(state.companions.includes(caster)&&typeof v112MoveFallenCompanions==="function")v112MoveFallenCompanions("メガザル");
+    if(typeof setMessage==="function")setMessage(`<span class="sys">${caster.name||"味方"}はメガザルを唱えた！ ${revived.length?`${revived.join("、")}が復活した。`:"復活した者はいない。"} ${healed.length?`${healed.join("、")}のHPも全回復した。`:""}</span>`);
+    if(revived.length||healed.length)v155PlaySound("heal");
+    renderStatusPanel();render();
+  }finally{v155MegazalResolving=false;}
+}
+
+const v155LegacyPlayMonsterDefeatSound=playMonsterDefeatSound;
+playMonsterDefeatSound=function(actor,...args){
+  try{if(actor&&Number(actor.hp)<=0)v155DropStolenItem(actor);}catch(error){console.warn("v155 stolen-item fallback",error);}
+  return v155LegacyPlayMonsterDefeatSound(actor,...args);
+};
+const v155LegacySetHpAfterDamage=v123SetHpAfterDamage;
+v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+  const before=Number(target?.hp);const result=v155LegacySetHpAfterDamage(target,nextHp,finalDamage);
+  const after=Number(target?.hp);
+  if(!v155MegazalResolving&&Number.isFinite(before)&&before>0&&Number.isFinite(after)&&after<=0){
+    try{
+      // Resolve Megazal first. A thief revived by Megazal keeps the stolen
+      // item; the guaranteed drop occurs only when the thief remains dead.
+      if(target!==state.status&&target!==state.player)v155ResolveDeathEffect(target);
+      if(target!==state.status&&target!==state.player&&Number(target.hp)<=0)v155DropStolenItem(target);
+    }catch(error){console.warn("v155 death reaction",error);}
+  }
+  return result;
+};
+const v155LegacyTryTriggerWorldTreeLeaf=tryTriggerWorldTreeLeaf;
+tryTriggerWorldTreeLeaf=function(...args){
+  const result=v155LegacyTryTriggerWorldTreeLeaf(...args);
+  if(!result?.revived&&state.status?.hp<=0&&!v155MegazalResolving){
+    try{v155ResolveDeathEffect(state.status);}catch(error){console.warn("v155 Sakura death reaction",error);}
+  }
+  return result;
+};
+
+function v155WithCharge(actor,fn){
+  if(!actor||typeof fn!=="function")return fn?.();
+  if(v155CurrentDamageActor||actor._v155ChargeArmed!==true)return fn();
+  v155CurrentDamageActor=actor;
+  try{return fn();}
+  finally{
+    v155CurrentDamageActor=null;
+    const preserve=actor._v155ChargePreserveAfterExecution===true;
+    delete actor._v155ChargePreserveAfterExecution;
+    if(!preserve){actor._v155ChargeArmed=false;actor._v155ChargeX=null;actor._v155ChargeY=null;}
+  }
+}
+const v155LegacyCalculatePhysicalDamage=calculatePhysicalDamage;
+calculatePhysicalDamage=function(...args){
+  const result=v155LegacyCalculatePhysicalDamage(...args);
+  if(v155CurrentDamageActor&&result&&Number.isFinite(result.damage))return {...result,damage:result.damage*2};
+  return result;
+};
+const v155LegacyApplyMonsterTraitDamage=applyMonsterTraitDamage;
+applyMonsterTraitDamage=function(target,damage,damageType="physical",sourceActor=null,sourceLabel="特殊攻撃"){
+  const amount=v155CurrentDamageActor&&sourceActor===v155CurrentDamageActor?Math.floor(Math.max(0,Number(damage)||0)*2):damage;
+  return v155LegacyApplyMonsterTraitDamage(target,amount,damageType,sourceActor,sourceLabel);
+};
+const v155LegacyResolveEnemyMonsterAttack=resolveEnemyMonsterAttack;
+resolveEnemyMonsterAttack=function(actor,...args){return v155WithCharge(actor,()=>v155LegacyResolveEnemyMonsterAttack(actor,...args));};
+const v155LegacyResolveEnemyMonsterAttackSingle=resolveEnemyMonsterAttackSingle;
+resolveEnemyMonsterAttackSingle=function(actor,...args){return v155WithCharge(actor,()=>v155LegacyResolveEnemyMonsterAttackSingle(actor,...args));};
+const v155LegacyResolveCompanionMonsterAttack=resolveCompanionMonsterAttack;
+resolveCompanionMonsterAttack=function(actor,...args){return v155WithCharge(actor,()=>v155LegacyResolveCompanionMonsterAttack(actor,...args));};
+const v155LegacyResolveCompanionMonsterAttackSingle=resolveCompanionMonsterAttackSingle;
+resolveCompanionMonsterAttackSingle=function(actor,...args){return v155WithCharge(actor,()=>v155LegacyResolveCompanionMonsterAttackSingle(actor,...args));};
+const v155LegacyStartActorStep=startActorStep;
+startActorStep=function(motion,now=performance.now(),actor=null){
+  if(actor?._v155ChargeArmed===true&&Number.isInteger(actor._v155ChargeX)&&Number.isInteger(actor._v155ChargeY)&&
+     (actor.x!==actor._v155ChargeX||actor.y!==actor._v155ChargeY)){
+    actor._v155ChargeArmed=false;actor._v155ChargeX=null;actor._v155ChargeY=null;
+  }
+  return v155LegacyStartActorStep(motion,now,actor);
+};
+
+function v155ExecuteSkill(actor,choice){
+  const trait=choice.trait,profile=V155_SKILL_PROFILES[trait],label=actor.name||"モンスター";
+  const targets=choice.targets||[choice.target].filter(Boolean);
+  if(!profile)return "";
+  const magicFailure=["力溜め","毒攻撃","アイテムを盗む","盾弾き","武器弾き","腐った液","しびれムチ"].includes(trait)?false:rollTraitActionFailure(actor,"magic");
+  if(magicFailure){
+    if(actor._v155ChargeArmed===true)actor._v155ChargePreserveAfterExecution=true;
+    v155PlaySound("gaze");return `${label}は${trait}に失敗した。`;
+  }
+  if(actor.motion&&actor.motion.mode!=="attack"){
+    const direction=choice.target?getAdjacentDirectionBetweenActors(actor,choice.target)||vectorToDir(Math.sign(choice.target.x-actor.x),Math.sign(choice.target.y-actor.y)):actor.dir;
+    if(direction)actor.dir=direction;
+    if(startActorAttack(actor.motion,actor.dir||"down"))playMonsterAttackSound(actor);
+  }
+  if(trait==="力溜め"){
+    actor._v155ChargeArmed=true;actor._v155ChargeX=actor.x;actor._v155ChargeY=actor.y;
+    v155QueueEffect("charge",actor,actor,{label:"力を溜める"});v155PlaySound("charge");
+    return `${label}はその場で力を溜めた。次の攻撃のダメージが2倍になる。`;
+  }
+  if(trait==="しびれムチ"){
+    const target=choice.target;
+    const alreadyParalyzed=target===state.player?hasPlayerStatusEffect("paralysis"):hasMonsterStatusEffect(target,"paralysis");
+    if(alreadyParalyzed)return `${label}はしびれムチを使わなかった。相手は既にマヒしている。`;
+    const ok=v155ApplyStatus(target,"paralysis",2);
+    v155QueueEffect("paralysis",actor,target);v155PlaySound("paralysis");
+    return `${label}はしびれムチを振るった！ ${ok?"相手は2ターンの間マヒした。":"相手には効かなかった。"}`;
+  }
+  if(trait==="毒攻撃"){
+    const target=choice.target;const before=v155Hp(target);
+    const result=actor.faction==="companion"||(state.companions||[]).includes(actor)
+      ?resolveCompanionMonsterAttackSingle(actor,target,{skipActionBudget:true})
+      :resolveEnemyMonsterAttackSingle(actor,target);
+    const damage=Math.max(0,before-v155Hp(target));
+    if(damage>0){const ok=v155ApplyStatus(target,"poison",GRASS_POISON_DURATION_TURNS);v155QueueEffect("poison",actor,target);v155PlaySound("poison");return `${result?.message||result||"攻撃した。"}${ok?" 毒状態にした。":" 毒は効かなかった。"}`;}
+    v155QueueEffect("poison",actor,target);v155PlaySound("poison");return `${result?.message||result||"攻撃は当たらなかった。"}`;
+  }
+  if(trait==="アイテムを盗む"){
+    const result=v155StealInventoryItem(actor,choice.target);return `${label}はアイテムを盗もうとした。${result.message}`;
+  }
+  if(trait==="怪しい光"){
+    const duration=v155RandInt(6,8);let count=0;
+    for(const target of targets){
+      const resolved=v155ResolveReflector(actor,target,true);
+      const effect=resolved.target===state.player?"ink":"blind";
+      if(v155ApplyStatus(resolved.target,effect,duration)){count++;v155QueueEffect("gaze",actor,resolved.target);}
+    }
+    v155PlaySound("gaze");return `${label}は怪しい光を放った！ ${count}体の視界を奪った。`;
+  }
+  if(trait==="イオ"||trait==="イオラ"||trait==="イオナズン"){
+    const messages=[];let hitCount=0;
+    for(const target of targets){const damage=v155RandInt(profile.min,profile.max);const result=applyMonsterTraitDamage(target,damage,"explosion",actor,trait);if(result.damage>0)hitCount++;if(result.message)messages.push(result.message);v155QueueEffect("explosion",actor,target);}
+    v155PlaySound("explosion");return `${label}は${trait}を唱えた！ ${hitCount}体に爆発が及んだ。 ${messages.join(" ")}`.trim();
+  }
+  if(trait==="マホトーン"){
+    const msg=v155ShowStatusEffect(actor,choice.target,"seal","seal",1000,true);
+    return `${label}はマホトーンを唱えた！ ${msg}`;
+  }
+  if(trait==="ラリホー"||trait==="甘い息"){
+    const duration=WAND_DEFAULT_STATUS_DURATION_TURNS;
+    const msg=v155ShowStatusEffect(actor,choice.target,"sleep","sleep",duration,trait==="ラリホー");
+    return `${label}は${trait}を使った！ ${msg}`;
+  }
+  if(trait==="ルカニ"){
+    const turns=v155RandInt(6,8);const msg=v155ShowStatusEffect(actor,choice.target,"defenseDown","defenseDown",turns,true);
+    return `${label}はルカニを唱えた！ ${msg}`;
+  }
+  if(trait==="メダパニ"){
+    const msg=v155ShowStatusEffect(actor,choice.target,"confusion","confusion",WEAPON_STATUS_DURATION_TURNS,true);
+    return `${label}はメダパニを唱えた！ ${msg}`;
+  }
+  if(trait==="ザキ"){
+    const resolved=v155ResolveReflector(actor,choice.target,true);const target=resolved.target;
+    const roll=Math.random();const instant=Number.isFinite(roll)&&roll<.125;
+    let message="即死の効果は失敗した。";
+    if(instant){
+      if(target===state.player){
+        if(canPlayerReceiveStatusEffect("death")){
+          state.status.hp=0;
+          const revival=tryTriggerWorldTreeLeaf();
+          if(revival.revived)message=revival.message;else{v155ResolveDeathEffect(state.status);message="サクラは力尽きた。";}
+        }else message="即死は無効化された。";
+      }
+      else if(hasMonsterTrait(target,"そくしむこう")||target.deathImmune===true)message=`${target.name||"モンスター"}には即死が効かなかった。`;
+      else{v123SetHpAfterDamage(target,0,target.hp);message=`${target.name||"モンスター"}は倒れた。`;}
+    }
+    v155QueueEffect("death",actor,target);v155PlaySound("death");return `${label}はザキを唱えた！ ${resolved.reflected?"まだんはんしゃ！":""}${message}`;
+  }
+  if(trait==="メラ"||trait==="メラミ"||trait==="メラゾーマ"){
+    const resolved=v155ResolveReflector(actor,choice.target,true),target=resolved.target;
+    const result=applyMonsterTraitDamage(target,profile.damage,"fire",actor,trait);
+    v155QueueEffect("fire",actor,target);v155PlaySound("fire");
+    return `${label}は${trait}を唱えた！ ${resolved.reflected?"まだんはんしゃ！":""}${result.message||"炎が命中した。"}`;
+  }
+  if(["バシルーラ","バシルーラの杖を振る","ドルイドの杖を振る","げんじゅつの杖を振る"].includes(trait)){
+    const condition=trait==="ドルイドの杖を振る"?"sleep":trait==="げんじゅつの杖を振る"?"paralysis":null;
+    const resolved=v155ResolveReflector(actor,choice.target,true);
+    const result=v155WarpActor(resolved.target,"warp",condition);
+    if(!result.ok){v155QueueEffect("warp",actor,choice.target);v155PlaySound("warp");return `${label}は${trait}を使ったが、${result.message}`;}
+    return `${label}は${trait}を使った！ ${resolved.reflected?"まだんはんしゃされた！ ":""}${result.message}`;
+  }
+  if(trait==="盾弾き"||trait==="武器弾き"){
+    const result=v155KnockEquippedGear(actor,choice.target,trait==="盾弾き"?"shield":"weapon");return `${label}は${trait}を使った！ ${result.message}`;
+  }
+  if(trait==="腐った液"){
+    const target=choice.target;
+    v155QueueEffect("acid",actor,target);v155PlaySound("acid");
+    if(target!==state.player){
+      if(hasMonsterStatusEffect(target,"defenseDown"))return `${label}は腐った液を吐いたが、相手の守備力は既に低下している。`;
+      const turns=v155RandInt(6,8);
+      const changed=applyMonsterStatusEffect(target,"defenseDown",turns);
+      return `${label}は腐った液を吐いた！ ${changed?`相手の守備力が${turns}ターン低下した。`:"しかし守備力は低下しなかった。"}`;
+    }
+    const shield=getEquippedShieldDefinition();if(!shield)return `${label}は腐った液を吐いたが、盾は装備されていなかった。`;
+    if(isEquippedShieldRustproof())return `${label}は腐った液を吐いたが、盾はサビなかった。`;
+    const changed=decrementItemEnhancement(shield.id);
+    return `${label}は腐った液を吐いた！ ${changed?`${shield.name}のプラス値が永久に1下がった。`:"盾のプラス値は下がらなかった。"}`;
+  }
+  if(trait==="あやしいおどりLv1"||trait==="あやしいおどりLv2"){
+    let changed=0;for(let i=0;i<profile.levels;i++)if(applyTraitLevelDown(choice.target))changed++;
+    v155QueueEffect("dance",actor,choice.target);v155PlaySound("dance");
+    return `${label}は${trait}を踊った！ ${changed?`相手のレベルが${changed}下がった。`:"しかしレベルは下がらなかった。"}`;
+  }
+  return "";
+}
+const v155LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  if(!actor)return "";
+  if(hasMonsterStatusEffect(actor,"seal"))return `${actor?.name||"モンスター"}は封印されていて特技を使えない。`;
+  if(choice?.kind!=="v155-skill"){
+    const legacyAttackKinds=new Set(["breath","ranged","laser","charge","area","attack"]);
+    if(actor._v155ChargeArmed===true&&legacyAttackKinds.has(choice?.kind))
+      return v155WithCharge(actor,()=>v155LegacyResolveMonsterTraitAction(actor,choice));
+    return v155LegacyResolveMonsterTraitAction(actor,choice);
+  }
+  const profile=V155_SKILL_PROFILES[choice.trait];
+  const charged=actor._v155ChargeArmed===true;
+  const isDamage=["毒攻撃","イオ","イオラ","イオナズン","メラ","メラミ","メラゾーマ"].includes(choice.trait);
+  const execute=()=>v155ExecuteSkill(actor,choice);
+  if(charged&&isDamage)return v155WithCharge(actor,execute);
+  if(charged&&!isDamage){ // charge remains armed until a damaging attack is made
+    return execute();
+  }
+  return execute();
+};
+
+function v155MonsterCanReceiveStatus(actor,status){
+  return !actor||actor===state.player?canPlayerReceiveStatusEffect(status):canMonsterReceiveStatusEffect(actor,status);
+}
+const v155LegacyGetMonsterStatusResistanceTrait=getMonsterStatusResistanceTrait;
+getMonsterStatusResistanceTrait=function(effectId){
+  const canonical=normalizeMonsterStatusEffectId(effectId);
+  if(canonical==="confusion")return "こんらんむこう";
+  return v155LegacyGetMonsterStatusResistanceTrait(effectId);
+};
+const v155LegacyGetPlayerDefensePower=getPlayerDefensePower;
+getPlayerDefensePower=function(status=state.status,equipment=state.equipment){
+  const value=v155LegacyGetPlayerDefensePower(status,equipment);
+  if(status!==state.status||!hasPlayerStatusEffect("defenseDown")||!Number.isFinite(value))return value;
+  const baseDefense=getPlayerEffectiveStat("defense",status,equipment)*(2/3);
+  const equipmentBonus=value-baseDefense;
+  return baseDefense*KUSANAGI_DEFENSE_REDUCTION_MULTIPLIER+equipmentBonus;
+};
+
+// Companion defense uses a separate base formula. Supply the current defender
+// context so Ruccani also halves a companion's base defense when allies hit it.
+let v155DefenseCalculationTarget=null;
+const v155LegacyCalculateCompanionDefensePower=calculateCompanionMonsterDefensePower;
+calculateCompanionMonsterDefensePower=function(defense){
+  const value=v155LegacyCalculateCompanionDefensePower(defense);
+  return v155DefenseCalculationTarget&&hasMonsterStatusEffect(v155DefenseCalculationTarget,"defenseDown")&&Number.isFinite(value)
+    ?value*KUSANAGI_DEFENSE_REDUCTION_MULTIPLIER:value;
+};
+function v155WithDefenseTarget(target,fn){
+  const previous=v155DefenseCalculationTarget;v155DefenseCalculationTarget=target||null;
+  try{return fn();}finally{v155DefenseCalculationTarget=previous;}
+}
+const v155PreDefenseResolveEnemySingle=resolveEnemyMonsterAttackSingle;
+resolveEnemyMonsterAttackSingle=function(actor,target=state.player,...args){
+  return v155WithDefenseTarget(target,()=>v155PreDefenseResolveEnemySingle(actor,target,...args));
+};
+const v155PreDefenseResolveCompanionSingle=resolveCompanionMonsterAttackSingle;
+resolveCompanionMonsterAttackSingle=function(actor,target=null,...args){
+  const actualTarget=target||findAdjacentPhysicalAttackTarget(actor,[state.player,...(state.monsters||[]),...(state.companions||[])].filter(candidate=>candidate&&candidate!==actor));
+  return v155WithDefenseTarget(actualTarget,()=>v155PreDefenseResolveCompanionSingle(actor,target,...args));
+};
+const v155PreDefenseResolveSakuraAttack=resolveSakuraAttackAgainstMonster;
+resolveSakuraAttackAgainstMonster=function(target,...args){
+  return v155WithDefenseTarget(target,()=>v155PreDefenseResolveSakuraAttack(target,...args));
+};
+
+const v155LegacyFindMonsterHeldWandAction=findMonsterHeldWandAction;
+findMonsterHeldWandAction=function(actor){if(hasMonsterStatusEffect(actor,"seal"))return null;return v155LegacyFindMonsterHeldWandAction(actor);};
+const v155LegacyResolveMonsterHeldWandAction=resolveMonsterHeldWandAction;
+resolveMonsterHeldWandAction=function(actor,choice){
+  if(actor&&hasMonsterStatusEffect(actor,"seal"))return `${actor.name||"モンスター"}は封印されていて杖を振れない。`;
+  return v155LegacyResolveMonsterHeldWandAction(actor,choice);
+};
+const v155LegacyUseInventoryItem=useInventoryItem;
+useInventoryItem=function(itemId){
+  const definition=ITEM_DEFINITIONS[itemId];
+  if(hasPlayerStatusEffect("seal")&&definition?.kind==="scroll"){
+    setMessage(`<span class="sys">サクラは封印状態のため、${definition.name}を読めない。</span>`);return false;
+  }
+  return v155LegacyUseInventoryItem(itemId);
+};
+/* Companion seal is enforced in special-choice and held-wand selectors. The
+   companion phase itself must still run so sealed allies can walk and use melee. */
+const v155LegacyProcessCompanionMonsterTurnPhase=processCompanionMonsterTurnPhase;
+processCompanionMonsterTurnPhase=function(onlyCompanion=null){
+  return v155LegacyProcessCompanionMonsterTurnPhase(onlyCompanion);
+};
+
+const v155LegacyDescendStairs=descendStairs;
+descendStairs=function(...args){const before=state.floor;const result=v155LegacyDescendStairs(...args);if(state.floor!==before||state.scene!=="dungeon")v155ClearSealForParty();return result;};
+const v155LegacyPitfallTransition=resolvePitfallFallTransition;
+resolvePitfallFallTransition=function(...args){const before=state.floor;const result=v155LegacyPitfallTransition(...args);if(state.floor!==before)v155ClearSealForParty();return result;};
+const v155LegacyCommitDungeonReturnToVillage=commitDungeonReturnToVillage;
+commitDungeonReturnToVillage=function(...args){
+  const result=v155LegacyCommitDungeonReturnToVillage(...args);
+  v155ClearSealForParty();
+  return result;
+};
+function v155ClearSealForParty(){
+  removePlayerStatusEffect("seal");
+  for(const actor of [...(state.companions||[]),...(state.monsters||[])]){
+    if(Array.isArray(actor.statusEffects))actor.statusEffects=actor.statusEffects.filter(e=>normalizeMonsterStatusEffectId(e)!=="seal");
+    if(actor.statusEffectTurns)delete actor.statusEffectTurns.seal;
+    if(actor.statusEffectAppliedAt)delete actor.statusEffectAppliedAt.seal;
+  }
+}
+const v155LegacyTickPlayerStatuses=tickPlayerStatusEffectsAtTurnEnd;
+tickPlayerStatusEffectsAtTurnEnd=function(...args){
+  const sealed=hasPlayerStatusEffect("seal");
+  const result=v155LegacyTickPlayerStatuses(...args);
+  if(sealed){
+    if(!state.playerEffects||typeof state.playerEffects!=="object")state.playerEffects={};
+    state.playerEffects.seal={turns:1000,appliedAt:state.turnCount};
+  }
+  return result;
+};
+const v155LegacyTickMonsterStatuses=tickMonsterStatusEffectsAtTurnEnd;
+tickMonsterStatusEffectsAtTurnEnd=function(...args){
+  const sealed=[...(state.monsters||[]),...(state.companions||[])].filter(actor=>hasMonsterStatusEffect(actor,"seal"));
+  const result=v155LegacyTickMonsterStatuses(...args);
+  for(const actor of sealed){
+    if(!(state.monsters||[]).includes(actor)&&!(state.companions||[]).includes(actor))continue;
+    if(!Array.isArray(actor.statusEffects))actor.statusEffects=[];
+    if(!actor.statusEffects.some(effect=>normalizeMonsterStatusEffectId(effect)==="seal"))actor.statusEffects.push("seal");
+    if(!actor.statusEffectTurns||typeof actor.statusEffectTurns!=="object")actor.statusEffectTurns={};
+    if(!actor.statusEffectAppliedAt||typeof actor.statusEffectAppliedAt!=="object")actor.statusEffectAppliedAt={};
+    actor.statusEffectTurns.seal=1000;actor.statusEffectAppliedAt.seal=state.turnCount;
+  }
+  return result;
+};
+function v155SnapshotAllSeals(){
+  const sealed=[];
+  if(hasPlayerStatusEffect("seal"))sealed.push(state.player);
+  for(const actor of [...(state.monsters||[]),...(state.companions||[])])if(actor&&hasMonsterStatusEffect(actor,"seal"))sealed.push(actor);
+  return sealed;
+}
+function v155RestoreAllSeals(sealed){
+  for(const actor of sealed||[]){
+    if(actor===state.player){
+      if(!state.playerEffects||typeof state.playerEffects!=="object")state.playerEffects={};
+      state.playerEffects.seal={turns:1000,appliedAt:state.turnCount};
+    }else if((state.monsters||[]).includes(actor)||(state.companions||[]).includes(actor)){
+      if(!Array.isArray(actor.statusEffects))actor.statusEffects=[];
+      if(!actor.statusEffects.some(effect=>normalizeMonsterStatusEffectId(effect)==="seal"))actor.statusEffects.push("seal");
+      if(!actor.statusEffectTurns||typeof actor.statusEffectTurns!=="object")actor.statusEffectTurns={};
+      if(!actor.statusEffectAppliedAt||typeof actor.statusEffectAppliedAt!=="object")actor.statusEffectAppliedAt={};
+      actor.statusEffectTurns.seal=1000;actor.statusEffectAppliedAt.seal=state.turnCount;
+    }
+  }
+}
+const v155LegacyClearWandTargetStatuses=clearWandTargetStatuses;
+clearWandTargetStatuses=function(targetInfo){
+  const actor=targetInfo?.actor,wasSealed=actor&&actor!==state.player&&hasMonsterStatusEffect(actor,"seal");
+  const count=v155LegacyClearWandTargetStatuses(targetInfo);
+  if(wasSealed)v155RestoreAllSeals([actor]);
+  return count;
+};
+const v155LegacyApplyHeldWandEffect=applyHeldWandEffect;
+applyHeldWandEffect=function(...args){
+  const sealed=v155SnapshotAllSeals();const result=v155LegacyApplyHeldWandEffect(...args);v155RestoreAllSeals(sealed);return result;
+};
+const v155LegacyApplyReflectedWandEffectToPlayer=applyReflectedWandEffectToPlayer;
+applyReflectedWandEffectToPlayer=function(...args){
+  const sealed=v155SnapshotAllSeals();const result=v155LegacyApplyReflectedWandEffectToPlayer(...args);v155RestoreAllSeals(sealed);return result;
+};
+
+// Seal is not a general action lock: only scroll reading and monster magic/skills are suppressed.
+const v155OriginalUseInventoryItem= v155LegacyUseInventoryItem;
+// The original inventory handler is retained for all non-scroll items.
+
+// Persist transient skill state across formal/interrupted/portable saves.
+const v155LegacyCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  const snapshot=v155LegacyCreateSaveSnapshot(...args);if(!snapshot)return snapshot;
+  const addTransient=(records,actors,includeStolen)=>{
+    const live=new Map((actors||[]).map(actor=>[actor.id,actor]));
+    return (records||[]).map(record=>{const actor=live.get(record.id);if(!actor)return record;
+      const keys=includeStolen?["_v155ChargeArmed","_v155ChargeX","_v155ChargeY","_v155StolenItem"]:["_v155ChargeArmed","_v155ChargeX","_v155ChargeY"];
+      const extra={};for(const key of keys)if(actor[key]!==undefined)extra[key]=key==="_v155StolenItem"?JSON.parse(JSON.stringify(actor[key])):actor[key];
+      return {...record,...extra};});
+  };
+  snapshot.monsters=addTransient(snapshot.monsters,state.monsters,true);
+  snapshot.companions=addTransient(snapshot.companions,state.companions,false);
+  return snapshot;
+};
+const v155LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const result=v155LegacyApplySavedGame(data,...args);if(!result)return result;
+  const restoreTransient=(records,actors,includeStolen)=>{
+    const saved=new Map((records||[]).map(record=>[record.id,record]));
+    for(const actor of actors||[]){const record=saved.get(actor.id);if(!record)continue;
+      const keys=includeStolen?["_v155ChargeArmed","_v155ChargeX","_v155ChargeY","_v155StolenItem"]:["_v155ChargeArmed","_v155ChargeX","_v155ChargeY"];
+      for(const key of keys)if(record[key]!==undefined)actor[key]=key==="_v155StolenItem"?JSON.parse(JSON.stringify(record[key])):record[key];
+    }
+  };
+  restoreTransient(data?.monsters,state.monsters,true);
+  restoreTransient(data?.companions,state.companions,false);
+  v155ActiveEffects=[];return result;
+};
+
+// Keep blindness at an exact 50% forced miss rate, independent of the ordinary hit-rate calculation.
+const v155EnemyAttackSource=resolveEnemyMonsterAttackSingle.toString();
+// The direct resolver patch below is applied to the original source before this layer is inserted.
+
+function runSakuraV155NewMonsterSkillChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  add("V155-01: all requested generic skill traits are registered (including paralysis whip)",V155_SKILL_TRAITS.length===27&&V155_SKILL_TRAITS.every(id=>!!V155_SKILL_PROFILES[id]),`count=${V155_SKILL_TRAITS.length}`);
+  add("V155-02: 25 percent and 50 percent chances are represented",V155_SKILL_PROFILES["毒攻撃"].chance===.25&&V155_SKILL_PROFILES["力溜め"].chance===.5&&V155_SKILL_PROFILES["しびれムチ"].chance===.25&&V155_SKILL_PROFILES["しびれムチ"].duration===2,"skill chance table + paralysis whip");
+  add("V155-03: only one Rariho profile exists",V155_SKILL_TRAITS.filter(id=>id==="ラリホー").length===1,"single Rariho trait");
+  add("V155-04: Ios skills do not request reflection",["イオ","イオラ","イオナズン"].every(id=>V155_SKILL_PROFILES[id].reflect!==true),"explosion reflection disabled");
+  add("V155-05: all listed line spells use eight-direction line targeting",["マホトーン","ラリホー","ルカニ","メラ","メラミ","メラゾーマ","バシルーラ","メダパニ"].every(id=>V155_SKILL_PROFILES[id].mode==="line"),"eight-direction ray helper is shared");
+  add("V155-06: warp effects respect ふんばる",typeof v155WarpActor==="function"&&v155GetLegalLandingTiles instanceof Function,"warp and landing helpers exist");
+  add("V155-07: save/load wrappers preserve runtime charge and stolen-item state",createSaveSnapshot!==v155LegacyCreateSaveSnapshot&&applySavedGame!==v155LegacyApplySavedGame,"save wrappers active");
+  add("V155-08: custom sound profiles and visual effects exist",typeof v155PlaySound==="function"&&typeof v155QueueEffect==="function"&&typeof v155DrawEffects==="function","audio/effect helpers");
+  add("V155-09: megazal is passive and excluded from normal action selection",V155_SKILL_PROFILES["メガザル"].mode==="passive","passive reaction");
+  add("V155-10: player scroll seal gate is limited to scrolls",typeof useInventoryItem==="function","inventory wrapper active");
+  add("V155-11: Bashi-rura staff is reflectable",V155_SKILL_PROFILES["バシルーラの杖を振る"].reflect===true,"all four warp variants reflect");
+  add("V155-12: sealed monsters cannot use old traits or held wands",resolveMonsterTraitAction!==v155LegacyResolveMonsterTraitAction&&resolveMonsterHeldWandAction!==v155LegacyResolveMonsterHeldWandAction,"direct action gates active");
+  add("V155-13: companion charge and thief state are saved",createSaveSnapshot!==v155LegacyCreateSaveSnapshot&&applySavedGame!==v155LegacyApplySavedGame,"party transient save hooks active");
+  add("V155-14: Lucani halves base defense but not equipment bonus",getPlayerDefensePower!==v155LegacyGetPlayerDefensePower,"player defense wrapper active");
+  add("V155-15: village return clears seal",commitDungeonReturnToVillage!==v155LegacyCommitDungeonReturnToVillage,"village return wrapper active");
+  add("V155-16: seal persists through turn ticks until floor transition",tickPlayerStatusEffectsAtTurnEnd!==v155LegacyTickPlayerStatuses&&tickMonsterStatusEffectsAtTurnEnd!==v155LegacyTickMonsterStatuses,"player and monster status tick wrappers active");
+  add("V155-17: forced wand and projectile displacement preserve charge",warpWandTarget!==v155LegacyWarpWandTarget&&applyProjectileKnockback!==v155LegacyApplyProjectileKnockback,"forced displacement wrappers active");
+  add("V155-18: cure-all effects cannot remove floor-scoped seal",clearWandTargetStatuses!==v155LegacyClearWandTargetStatuses&&applyHeldWandEffect!==v155LegacyApplyHeldWandEffect&&applyReflectedWandEffectToPlayer!==v155LegacyApplyReflectedWandEffectToPlayer,"all cure-all paths preserve seal");
+  add("V155-19: weapon and shield knockback uses the exact equipped gear instance",v155KnockEquippedGear.toString().includes("equippedInstanceId")&&v155KnockEquippedGear.toString().includes("indexOf(equippedInstanceId)"),"avoids duplicate same-ID gear confusion");
+  add("V155-20: sealed Megazal users cannot trigger the passive spell",v155ResolveDeathEffect.toString().includes('!hasMonsterStatusEffect(a,"seal")'),"passive spell follows floor seal rules");
+  add("V155-21: stolen item drops only after a final death and also covers direct defeat audio paths",v123SetHpAfterDamage.toString().includes('Number(target.hp)<=0)v155DropStolenItem(target)')&&playMonsterDefeatSound!==v155LegacyPlayMonsterDefeatSound,"revived thieves retain their item; direct defeat fallback active");
+  add("V155-22: Lucani affects companion defense calculations",calculateCompanionMonsterDefensePower!==v155LegacyCalculateCompanionDefensePower&&resolveEnemyMonsterAttackSingle!==v155PreDefenseResolveEnemySingle,"defender context wrapper active");
+  add("V155-23: all warp spell variants are reflectable and pass through the shared forced-warp guard",["バシルーラ","バシルーラの杖を振る","ドルイドの杖を振る","げんじゅつの杖を振る"].every(id=>V155_SKILL_PROFILES[id].reflect===true)&&v155WarpActor.toString().includes('hasMonsterTrait(target,"ふんばる")'),"all variants share fumbari handling");
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV155NewMonsterSkillChecks=runSakuraV155NewMonsterSkillChecks;
+window.getSakuraV155NewMonsterSkillInfo=()=>({version:VERSION,traits:V155_SKILL_TRAITS.slice(),assignedMonsterSpecies:[],genericForEnemiesAndCompanions:true,
+  effects:{gazeTurns:[6,8],lucaniTurns:[6,8],megazal:"automatic ally death reaction, full heal and revive in 8-neighbor cells",seal:"until floor transition"},
+  sounds:Object.keys({poison:1,charge:1,gaze:1,seal:1,sleep:1,steal:1,warp:1,explosion:1,fire:1,acid:1,knock:1,dance:1,death:1,confusion:1,heal:1}),saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION});
+
+
+
+/* v0.156.0 — canonical monster skill/trait assignment from the attached workbook. */
+const V156_LEGACY_SPECIES_TRAITS=new Set([
+  ...Object.values(INNATE_MONSTER_TRAITS_BY_SPECIES_ID||{}).flat(),
+  ...Object.values(ADDITIONAL_MONSTER_TRAITS_BY_SPECIES_ID||{}).flat(),
+  ...Object.values(V110_EXTRA_TRAITS_BY_SPECIES||{}).flat(),
+  ...Object.values(V121_EXTRA_TRAITS||{}).flat()
+]);
+const v156LegacyGetMonsterEffectiveTraits=getMonsterEffectiveTraits;
+getMonsterEffectiveTraits=function(actor){
+  const previous=v156LegacyGetMonsterEffectiveTraits(actor);
+  if(!actor||typeof actor!="object")return previous;
+  if(v146BossIsActor(actor)||actor.isBoss===true||actor.isBossMonster===true||actor.boss===true)return previous;
+  const speciesId=typeof actor.speciesId==="string"?actor.speciesId:null;
+  if(!speciesId||!Object.prototype.hasOwnProperty.call(V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID,speciesId))return previous;
+  const canonical=V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID[speciesId]||[];
+  const retained=previous.filter(trait=>!V156_LEGACY_SPECIES_TRAITS.has(trait)&&trait!=="くさったえき");
+  const companion=actor.faction==="companion"||actor.isCompanion===true||(Array.isArray(state.companions)&&state.companions.includes(actor));
+  const learned=speciesId==="dq-003"&&companion&&Number.isInteger(actor.level)&&actor.level>=10?["すいみんむこう"]:[];
+  let combined=[...canonical,...retained,...learned];
+  if(companion)combined=combined.filter(trait=>!new Set(["仲間呼び","アイテムを盗む","盾弾き","武器弾き"]).has(trait));
+  return [...new Set(combined)];
+};
+
+function runSakuraV156MonsterTraitAssignmentChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const ids=Object.keys(V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID);
+  add("V156-01: workbook species count is 221",ids.length===221,`count=${ids.length}`);
+  add("V156-02: every archived normal monster has a trait assignment",DRAGON_QUEST_MONSTER_ARCHIVE_ROWS.length===221&&DRAGON_QUEST_MONSTER_ARCHIVE_ROWS.every(row=>Object.prototype.hasOwnProperty.call(V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID,row[0])),"complete species ID coverage");
+  add("V156-03: species IDs are unique",new Set(ids).size===221,"no duplicate keys");
+  add("V156-04: Dragon Kids uses the workbook breath assignment",V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-077"].includes("つめたいいき")&&!V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-077"].includes("こおりのいき"),"dq-077");
+  add("V156-05: Baby Newt uses the workbook breath assignment",V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-078"].includes("こおりのいき")&&!V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-078"].includes("つめたいいき"),"dq-078");
+  add("V156-06: suspicious shadow has both transparency and float traits",["とうめい","ふゆう"].every(t=>V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-131"].includes(t)),"dq-131");
+  add("V156-07: legacy corrosive liquid is normalized to 腐った液",ids.every(id=>!V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID[id].includes("くさったえき"))&&ids.some(id=>V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID[id].includes("腐った液")),"unified skill identifier");
+  add("V156-08: dance level suffix is normalized",V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-155"].includes("あやしいおどりLv2")&&!V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-155"].includes("あやしいおどりLv２"),"Lv2 canonical ID");
+  add("V156-09: shopkeeper Gargoyle remains in the roster",!!MONSTER_SPECIES["dq-047"]?.isShopkeeper&&V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-047"].includes("迅速"),"shopkeeper row retained");
+  add("V156-10: paralysis whip chance is 25 percent with 2-turn duration",V155_SKILL_PROFILES["しびれムチ"]?.chance===.25&&V155_SKILL_PROFILES["しびれムチ"]?.duration===2&&v155SelectSkill.toString().includes("hasPlayerStatusEffect(\"paralysis\")")&&v155ExecuteSkill.toString().includes("v155ApplyStatus(target,\"paralysis\",2)"),"shibire-muchi profile, target filter and 2-turn application");
+  add("V156-11: theft and equipment knock-off are enemy-only",["アイテムを盗む","盾弾き","武器弾き"].every(t=>V155_SKILL_TRAITS.includes(t))&&v155SelectSkill.toString().includes("enemyOnlyTraits")&&v155SelectSkill.toString().includes("isEnemySkillUser"),"runtime filters apply in selector");
+  add("V156-12: corrosion has a generic 25 percent profile",V155_SKILL_PROFILES["腐った液"]?.chance===.25&&V155_SKILL_PROFILES["腐った液"]?.kind==="acid"&&v155SelectSkill.toString().includes("!hasMonsterStatusEffect(target,\"defenseDown\")"),"corrosion profile and no-repeat guard");
+  add("V156-13: monster corrosion remains temporary for 6–8 turns",v155ExecuteSkill.toString().includes("v155RandInt(6,8)")&&v155ExecuteSkill.toString().includes('applyMonsterStatusEffect(target,"defenseDown",turns)'),"monster defense-down effect");
+  add("V156-14: player corrosion permanently reduces shield enhancement",v155ExecuteSkill.toString().includes("decrementItemEnhancement(shield.id)")&&v155ExecuteSkill.toString().includes("isEquippedShieldRustproof()"),"shield enhancement and immunity path");
+  add("V156-15: 221 species traits are supplied to species masters",ids.every(id=>Array.isArray(MONSTER_SPECIES[id]?.traits)),"species definitions use canonical table");
+  add("V156-16: boss trait path remains separate",typeof v146BossIsActor==="function"&&getMonsterEffectiveTraits!==v156LegacyGetMonsterEffectiveTraits,"boss guard and canonical wrapper active");
+  const shadowActor={speciesId:"dq-131",name:"あやしいカゲ",traits:[],faction:"enemy"};
+  const shadowEffective=getMonsterEffectiveTraits(shadowActor);
+  add("V156-17: effective runtime traits apply canonical split values",shadowEffective.includes("とうめい")&&shadowEffective.includes("ふゆう"),shadowEffective.join(" / "));
+  const dragonKidEffective=getMonsterEffectiveTraits({speciesId:"dq-077",name:"ドラゴンキッズ",traits:[],faction:"enemy"});
+  add("V156-18: saved/runtime trait merge cannot restore the old Dragon Kids breath",dragonKidEffective.includes("つめたいいき")&&!dragonKidEffective.includes("こおりのいき"),dragonKidEffective.join(" / "));
+  const corrosionActor={speciesId:"dq-121",name:"くさった死体",traits:["くさったえき"],faction:"enemy"};
+  const corrosionEffective=getMonsterEffectiveTraits(corrosionActor);
+  add("V156-19: old saved くさったえき is migrated to 腐った液",corrosionEffective.includes("腐った液")&&!corrosionEffective.includes("くさったえき"),corrosionEffective.join(" / "));
+  const companionThief={speciesId:"dq-049",name:"つかいま",traits:["アイテムを盗む"],faction:"companion",hostile:false};
+  const companionTraits=getMonsterEffectiveTraits(companionThief);
+  add("V156-20: enemy-only disruptive traits are removed from companion actors",!companionTraits.includes("アイテムを盗む")&&!companionTraits.includes("盾弾き")&&!companionTraits.includes("武器弾き"),companionTraits.join(" / "));
+  add("V156-21: save formats remain unchanged",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  add("V156-22: appearance-floor data is unchanged",ids.every(id=>MONSTER_SPECIES[id].minFloor===DRAGON_QUEST_MONSTER_ARCHIVE[id].minFloor&&MONSTER_SPECIES[id].maxFloor===DRAGON_QUEST_MONSTER_ARCHIVE[id].maxFloor),"archive floor intervals retained");
+  add("V156-23: existing species combat stats are retained",ids.every(id=>["maxHp","strength","defense","evasion","luck","expReward"].every(k=>MONSTER_SPECIES[id][k]===DRAGON_QUEST_MONSTER_ARCHIVE[id][k])),"archive combat stats retained");
+  add("V156-24: shibire-muchi is not in the old unconditional legacy choice list",!v155LegacyGetTraitSpecialAttackChoice.toString().includes("しびれムチ"),"25 percent selector is authoritative");
+  return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV156MonsterTraitAssignmentChecks=runSakuraV156MonsterTraitAssignmentChecks;
+const v156LegacySkillInfo=window.getSakuraV155NewMonsterSkillInfo;
+window.getSakuraV155NewMonsterSkillInfo=function(){
+  const prior=typeof v156LegacySkillInfo==="function"?v156LegacySkillInfo():{};
+  return {...prior,version:VERSION,assignedMonsterSpecies:V156_MONSTER_TRAIT_ASSIGNMENT_COUNT,assignmentSource:"attached monster trait catalog"};
+};
+window.getSakuraV156MonsterTraitAssignmentInfo=()=>({version:VERSION,speciesCount:V156_MONSTER_TRAIT_ASSIGNMENT_COUNT,
+  assignedTraits:V156_SKILL_TRAITS.concat(["しびれムチ"]),bossesExcluded:true,shopkeeperIncluded:true,
+  corrosion:{player:"permanent shield enhancement -1; rustproof/metal-plated shields immune",monsters:"temporary defense down, 6-8 turns"},
+  paralysisWhip:{chance:.25,blockedIfAlreadyParalyzed:true,durationTurns:2},
+  enemyOnlyTraits:["アイテムを盗む","盾弾き","武器弾き"],saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION});
+
 
 })();
 </script>

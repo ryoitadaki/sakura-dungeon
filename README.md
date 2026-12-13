@@ -1,3 +1,13 @@
+# v0.155.0 — 新モンスター特技26種類
+
+- 敵・仲間モンスター共通で使用可能な特技26種類を追加（種族への割り当ては未実施）。
+- 毒攻撃、力溜め、怪しい光、マホトーン、ラリホー、盗難、ワープ系、イオ／メラ系、ルカニ、盾・武器弾き、腐った液、レベル低下、ザキ、メガザル、メダパニを実装。
+- Web Audio APIによる新効果音とCanvasによる手続き型エフェクトを追加。
+- 強制ワープと「ふんばる」、魔法反射、封印、盗品保証ドロップ、メガザル、守備力低下を既存処理と統合。
+- 力溜め状態と盗品をセーブ／ロードで保持。
+- セーブ形式 v1、ポータブルバックアップ形式 v2を維持。
+- 睡眠中の被弾解除確率は元コードで確認できず、値も未指定のため新規追加していない。
+
 # 少女サクラと不思議のダンジョン — v0.154.0
 
 ## v0.154.0 追加内容：神秘の塔46F「光の番人」とボス共通BGM
@@ -921,3 +931,14 @@ assets/audio/
 ```
 
 `assets/audio/` のフォルダ階層とファイル名を変更しないでください。HTML単体ではBGMを再生できません。GitHubへはこのZIP全体を登録してください。
+
+
+## v0.156.0 — 221 normal monster trait assignments
+
+- Applied the attached monster trait catalog to all 221 regular monster species.
+- Split とうめいふゆう into とうめい + ふゆう; unified くさったえき as 腐った液.
+- Applied workbook Dragon Kids / Baby Newt breath assignments and the specified suspicious shadow traits.
+- Added 25% paralysis-whip selection, skips already-paralyzed targets, and sets its paralysis to 2 turns.
+- 腐った液 permanently lowers Sakura's equipped shield enhancement by 1 (except rustproof/plated shields), or temporarily lowers monster defense for 6–8 turns.
+- Kept アイテムを盗む / 盾弾き / 武器弾き enemy-only.
+- Boss-only traits and all existing floor intervals / combat stats remain unchanged.
