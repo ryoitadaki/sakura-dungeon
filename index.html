@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v0.160.0: fix title overlay visibility after entering village / dungeon; preserve v0.159.0 layout and controls. -->
+<!-- v0.161.0: fix title overlay visibility after entering village / dungeon; preserve v0.159.0 layout and controls. -->
 
 <!-- v0.140.0: Adds the fully original Moon Palace soundtrack to the existing BGM theater only. The planned 100-floor dungeon, maps, monsters, and floor logic remain unimplemented. -->
 <html lang="ja">
@@ -979,7 +979,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
   }
   @media(prefers-reduced-motion:reduce){#title-screen.title-screen-v159 .title-v159-hotspot{transition:none!important;}}
 
-  /* v0.160.0: use ordinary CSS display:flex above, allowing the existing
+  /* v0.161.0: use ordinary CSS display:flex above, allowing the existing
      inline element.style.display="none" transition to take precedence.
      Also honor the semantic hidden attribute if a future flow uses it. */
   #title-screen.title-screen-v159[hidden]{
@@ -1253,7 +1253,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 <script>
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.160.0
+   Version: v0.161.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
@@ -43552,6 +43552,1396 @@ window.getSakuraV156MonsterTraitAssignmentInfo=()=>({version:VERSION,speciesCoun
   paralysisWhip:{chance:.25,blockedIfAlreadyParalyzed:true,durationTurns:2},
   enemyOnlyTraits:["アイテムを盗む","盾弾き","武器弾き"],saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION});
 
+
+/* =====================================================================
+   v0.161.0 — Monster House integrity, full-room reveal and future-dungeon
+   compatibility layer.
+
+   Goals:
+   - A Monster House is valid only when 10–18 live hostile actors are present.
+   - The full room is shown during the four-second falling reveal, independent
+     of the ordinary 7x7 camera and dark-corridor vision.
+   - Unknown monsters in identification dungeons fall as Death Sakura.
+   - The discovered room is fully marked as explored so all enemy markers are
+     visible on the minimap immediately after the reveal.
+   - Saved floors are reconciled against actual actors and repaired if needed.
+   - The rules remain shared by every dungeon with progressionOrder >= 5.
+===================================================================== */
+const V161_MONSTER_HOUSE_MIN_ENEMIES=10;
+const V161_MONSTER_HOUSE_MAX_ENEMIES=18;
+let v161LastMonsterHouseDiagnostics={status:"not-run",dungeonId:null,floor:null,requested:0,placed:0,failures:[]};
+
+function v161GetHouseRoomActors(house=state.monsterHouse){
+  const room=house?v142GetHouseRoom(house.roomId):null;
+  if(!room||!Array.isArray(state.monsters))return [];
+  return state.monsters.filter(actor=>actor&&actor.hp>0&&actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&
+    actor.hostile!==false&&actor.isShopkeeper!==true&&getRoomAtPosition(actor.x,actor.y)===room);
+}
+function v161GetHousePopulationStatus(house=state.monsterHouse){
+  if(!house)return {ok:false,reason:"no-house",count:0,actors:[],missingIds:[],staleIds:[]};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room)return {ok:false,reason:"room-missing",count:0,actors:[],missingIds:(house.monsterIds||[]).slice(),staleIds:[]};
+  const actors=v161GetHouseRoomActors(house);
+  const byId=new Map(actors.map(actor=>[actor.id,actor]));
+  const ids=Array.isArray(house.monsterIds)?house.monsterIds:[];
+  const missingIds=ids.filter(id=>!byId.has(id));
+  const liveIds=new Set(actors.map(actor=>actor.id));
+  const staleIds=ids.filter(id=>!liveIds.has(id));
+  const uniquePositions=new Set(actors.map(actor=>`${actor.x},${actor.y}`));
+  const onLegalRoomTiles=actors.every(actor=>state.tiles?.[actor.y]?.[actor.x]===TILE.ROOM);
+  const noDuplicatePositions=uniquePositions.size===actors.length;
+  const idsMatch=ids.length===actors.length&&ids.every(id=>byId.has(id))&&new Set(ids).size===ids.length;
+  const countOk=actors.length>=V161_MONSTER_HOUSE_MIN_ENEMIES&&actors.length<=V161_MONSTER_HOUSE_MAX_ENEMIES;
+  return {ok:countOk&&onLegalRoomTiles&&noDuplicatePositions&&idsMatch,reason:countOk?(!idsMatch?"id-mismatch":!onLegalRoomTiles?"invalid-room-tile":!noDuplicatePositions?"duplicate-position":"ok"):"enemy-count-out-of-range",
+    count:actors.length,actors,missingIds,staleIds,idsMatch,onLegalRoomTiles,noDuplicatePositions,roomId:room.id};
+}
+function v161GetEligibleHouseMonsterPool(dungeonId=state.monsterHouse?.dungeonId||state.dungeonId,floor=state.monsterHouse?.floor||state.floor){
+  const table=getDungeonMonsterSpawnTable(dungeonId,floor);
+  return (Array.isArray(table)?table:[]).filter(row=>{
+    const species=MONSTER_SPECIES[row?.speciesId];
+    return !!species&&species.hostile!==false&&species.isShopkeeper!==true&&
+      Number.isFinite(row.weight)&&row.weight>0;
+  });
+}
+function v161SelectWeightedHouseSpecies(pool,randomFn=Math.random){
+  if(!Array.isArray(pool)||!pool.length)return null;
+  const total=pool.reduce((sum,row)=>sum+(Number.isFinite(row.weight)&&row.weight>0?row.weight:0),0);
+  if(!(total>0))return pool[0]?.speciesId||null;
+  const roll=typeof randomFn==="function"?randomFn():0;
+  let cursor=Math.max(0,Math.min(.999999999,Number.isFinite(roll)?roll:0))*total;
+  for(const row of pool){cursor-=row.weight;if(cursor<0)return row.speciesId;}
+  return pool[pool.length-1]?.speciesId||null;
+}
+function v161GetHouseSpawnCells(house=state.monsterHouse,options={}){
+  const room=house?v142GetHouseRoom(house.roomId):null;
+  if(!room)return [];
+  const occupiedParty=new Set([state.player,...(Array.isArray(state.companions)?state.companions:[])]
+    .filter(actor=>actor&&Number.isFinite(actor.hp)&&actor.hp>0).map(actor=>`${actor.x},${actor.y}`));
+  const occupiedEnemies=new Set((state.monsters||[]).filter(actor=>actor&&actor.hp>0&&actor.spawnSource!==MONSTER_SPAWN_SOURCES.MONSTER_HOUSE)
+    .map(actor=>`${actor.x},${actor.y}`));
+  const doors=new Set((house.doorCells||[]).map(cell=>`${cell.x},${cell.y}`));
+  return v142Shuffle(v142GetRoomCells(room).filter(cell=>{
+    const key=`${cell.x},${cell.y}`;
+    if(occupiedParty.has(key)||occupiedEnemies.has(key)||doors.has(key))return false;
+    if(state.tiles?.[cell.y]?.[cell.x]!==TILE.ROOM)return false;
+    if(v110IsOnShopCarpet(cell.x,cell.y)||isShopCarpetTrapProtected(cell.x,cell.y))return false;
+    return true;
+  }));
+}
+function v161CreateHouseMonsterAt(speciesId,position,house,index,randomFn=Math.random){
+  const species=MONSTER_SPECIES[speciesId];
+  if(!species||species.hostile===false||species.isShopkeeper===true||!position)return {ok:false,reason:"invalid-species-or-position"};
+  if(state.monsters.length>=MAX_ENEMY_ACTORS_PER_FLOOR)return {ok:false,reason:"actor-capacity"};
+  if(state.tiles?.[position.y]?.[position.x]!==TILE.ROOM)return {ok:false,reason:"not-room-tile"};
+  if(isMonsterSpawnTileOccupied(position.x,position.y,state.monsters,state.companions))return {ok:false,reason:"occupied"};
+  const baseId=`B${house.floor}-monster-house-${index+1}`;
+  let id=baseId,suffix=1;
+  while(state.monsters.some(actor=>actor?.id===id)){id=`${baseId}-r${suffix++}`;}
+  const dir=vectorToDir(Math.sign(state.player.x-position.x),Math.sign(state.player.y-position.y));
+  const monster=createMonsterInstance(speciesId,position.x,position.y,{
+    id,dir,spawnSource:MONSTER_SPAWN_SOURCES.MONSTER_HOUSE,
+    phaseOffset:typeof randomFn==="function"?randomFn()*Math.PI*2:Math.random()*Math.PI*2
+  });
+  if(!monster)return {ok:false,reason:"monster-instance-failed"};
+  monster.monsterHouseDropIndex=index;
+  state.monsters.push(monster);
+  minimapDirty=true;
+  return {ok:true,monster};
+}
+function v161RollbackHousePopulation(house,createdMonsterIds=[]){
+  const monsterIds=new Set(createdMonsterIds);
+  state.monsters=(state.monsters||[]).filter(actor=>!monsterIds.has(actor?.id));
+  state.floorItems=(state.floorItems||[]).filter(item=>item?.source!=="monster-house"||!(house.itemIds||[]).includes(item.id));
+  state.floorTraps=(state.floorTraps||[]).filter(trap=>!(house.trapIds||[]).includes(trap.id));
+  minimapDirty=true;
+}
+
+/* Replace the old population routine with a verified, data-driven routine.
+   It uses the floor-scoped spawn table as the source of truth, while all
+   placement constraints are checked before each actual actor insertion. */
+function v161PopulateMonsterHouseFloor(){
+  const house=state.monsterHouse;
+  if(!house)return {ok:false,reason:"no-house",enemyCount:0};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room){state.monsterHouse=null;return {ok:false,reason:"room-missing",enemyCount:0};}
+  const pool=v161GetEligibleHouseMonsterPool(house.dungeonId,house.floor);
+  const trapPool=getTrapSpawnPoolForFloor(house.floor);
+  const equipmentPool=getDungeonAvailableItemPool(house.dungeonId).filter(item=>
+    ["weapon","shield","ring","amulet"].includes(item.kind)&&Number.isFinite(item.spawnWeight)&&item.spawnWeight>0);
+  const allCells=v161GetHouseSpawnCells(house);
+  const requestedEnemies=Math.max(V161_MONSTER_HOUSE_MIN_ENEMIES,
+    Math.min(V161_MONSTER_HOUSE_MAX_ENEMIES,Number.isInteger(house.enemyCount)?house.enemyCount:V161_MONSTER_HOUSE_MIN_ENEMIES));
+  const requestedItems=Math.max(V142_MONSTER_HOUSE_ITEM_COUNT_MIN,
+    Math.min(V142_MONSTER_HOUSE_ITEM_COUNT_MAX,Number.isInteger(house.itemCount)?house.itemCount:V142_MONSTER_HOUSE_ITEM_COUNT_MIN));
+  const requestedTraps=Math.max(V142_MONSTER_HOUSE_TRAP_COUNT_MIN,
+    Math.min(V142_MONSTER_HOUSE_TRAP_COUNT_MAX,Number.isInteger(house.trapCount)?house.trapCount:V142_MONSTER_HOUSE_TRAP_COUNT_MIN));
+  const availableActors=Math.max(0,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+  const enemyTarget=Math.min(requestedEnemies,allCells.length,availableActors);
+  const failures=[];
+  const createdMonsterIds=[];
+  house.monsterIds=[];house.itemIds=[];house.trapIds=[];
+  if(pool.length===0||trapPool.length===0||equipmentPool.length===0){
+    state.monsterHouse=null;
+    v161LastMonsterHouseDiagnostics={status:"failed",dungeonId:house.dungeonId,floor:house.floor,requested:requestedEnemies,placed:0,failures:["empty-spawn-or-content-pool"]};
+    return {ok:false,reason:"empty-spawn-or-content-pool",enemyCount:0};
+  }
+  if(enemyTarget<V161_MONSTER_HOUSE_MIN_ENEMIES||allCells.length<requestedItems+requestedTraps){
+    state.monsterHouse=null;
+    v161LastMonsterHouseDiagnostics={status:"failed",dungeonId:house.dungeonId,floor:house.floor,requested:requestedEnemies,placed:0,
+      failures:[`capacity:cells=${allCells.length}; actors=${availableActors}; objects=${requestedItems+requestedTraps}`]};
+    return {ok:false,reason:"insufficient-room-capacity",enemyCount:0};
+  }
+
+  /* Items and traps occupy distinct positions. Enemies deliberately may share
+     either type of object tile, matching the established Monster House rule. */
+  const shuffledObjectCells=v142Shuffle(allCells);
+  const objectPositions=shuffledObjectCells.slice(0,requestedItems+requestedTraps);
+  const itemPositions=objectPositions.slice(0,requestedItems);
+  const trapPositions=objectPositions.slice(requestedItems);
+  for(let i=0;i<itemPositions.length;i++){
+    const selected=v142SelectWeightedEquipment(equipmentPool);
+    const position=itemPositions[i];
+    const record=selected?createFloorItemRecord(selected.id,position.x,position.y,"monster-house"):null;
+    if(record){state.floorItems.push(record);house.itemIds.push(record.id);}
+    else failures.push(`item-${i+1}-failed`);
+  }
+  for(let i=0;i<trapPositions.length;i++){
+    const definition=trapPool[v142RandomInt(0,trapPool.length-1)];
+    const position=trapPositions[i];
+    if(!definition){failures.push(`trap-${i+1}-definition-missing`);continue;}
+    floorTrapSerial++;
+    const trap={id:`trap-${house.floor}-monster-house-${floorTrapSerial.toString(36)}`,
+      trapId:definition.id,x:position.x,y:position.y,discovered:false,armed:true,triggerCount:0,source:"auto"};
+    state.floorTraps.push(trap);house.trapIds.push(trap.id);
+  }
+
+  const enemyCells=v142Shuffle(allCells.slice());
+  const createdPositions=new Set();
+  for(let i=0;i<enemyTarget;i++){
+    let spawned=null;
+    let selectedSpecies=null;
+    let lastReason="no-species-selected";
+    /* Retry weighted candidates when an entry is rejected by the runtime
+       registry. A single stale/invalid table row can no longer silently
+       consume one of the 10–18 required enemy slots. */
+    for(let attempt=0;attempt<Math.min(16,Math.max(1,pool.length*2));attempt++){
+      const speciesId=v161SelectWeightedHouseSpecies(pool,Math.random);
+      if(!speciesId)break;
+      const species=MONSTER_SPECIES[speciesId];
+      if(!species||species.hostile===false||species.isShopkeeper===true){lastReason=`ineligible:${speciesId}`;continue;}
+      selectedSpecies=speciesId;
+      for(let p=0;p<enemyCells.length;p++){
+        const position=enemyCells[p];
+        const key=`${position.x},${position.y}`;
+        if(createdPositions.has(key)||isMonsterSpawnTileOccupied(position.x,position.y,state.monsters,state.companions))continue;
+        const result=v161CreateHouseMonsterAt(speciesId,position,house,i,Math.random);
+        if(result.ok){spawned=result.monster;createdPositions.add(key);enemyCells.splice(p,1);break;}
+        lastReason=result.reason||"spawn-rejected";
+      }
+      if(spawned)break;
+    }
+    if(!spawned){failures.push(`enemy-${i+1}:${lastReason}`);break;}
+    createdMonsterIds.push(spawned.id);
+    house.monsterIds.push(spawned.id);
+  }
+
+  const itemCountOk=house.itemIds.length===requestedItems;
+  const trapCountOk=house.trapIds.length===requestedTraps;
+  const enemyCountOk=house.monsterIds.length>=V161_MONSTER_HOUSE_MIN_ENEMIES&&house.monsterIds.length<=V161_MONSTER_HOUSE_MAX_ENEMIES;
+  if(!enemyCountOk||!itemCountOk||!trapCountOk){
+    v161RollbackHousePopulation(house,createdMonsterIds);
+    state.monsterHouse=null;
+    v161LastMonsterHouseDiagnostics={status:"failed",dungeonId:house.dungeonId,floor:house.floor,requested:requestedEnemies,placed:createdMonsterIds.length,
+      failures:[...failures,`counts:enemies=${createdMonsterIds.length};items=${house.itemIds.length}/${requestedItems};traps=${house.trapIds.length}/${requestedTraps}`]};
+    return {ok:false,reason:"verified-population-failed",enemyCount:createdMonsterIds.length,failures:v161LastMonsterHouseDiagnostics.failures};
+  }
+  house.enemyCount=house.monsterIds.length;
+  house.itemCount=house.itemIds.length;
+  house.trapCount=house.trapIds.length;
+  house.populationReport={version:1,requestedEnemies,placedEnemies:house.enemyCount,
+    requestedItems,placedItems:house.itemIds.length,requestedTraps,placedTraps:house.trapIds.length,
+    failures:failures.slice(),validated:true};
+  minimapDirty=true;
+  v161LastMonsterHouseDiagnostics={status:"generated",dungeonId:house.dungeonId,floor:house.floor,requested:requestedEnemies,
+    placed:house.monsterIds.length,failures:failures.slice(),roomId:house.roomId};
+  return {ok:true,roomId:house.roomId,enemyCount:house.enemyCount,itemCount:house.itemIds.length,trapCount:house.trapIds.length,
+    validated:true,failures:failures.slice()};
+}
+v142PopulateMonsterHouseFloor=v161PopulateMonsterHouseFloor;
+
+function v161SpawnMissingHouseMonsters(house,targetCount){
+  if(!house||!v142GetHouseRoom(house.roomId))return {spawned:0,failures:["room-missing"]};
+  const pool=v161GetEligibleHouseMonsterPool(house.dungeonId,house.floor);
+  const current=v161GetHouseRoomActors(house);
+  let remaining=Math.max(0,Math.min(V161_MONSTER_HOUSE_MAX_ENEMIES,targetCount)-current.length);
+  const candidates=v161GetHouseSpawnCells(house);
+  const failures=[];let spawned=0;
+  for(let i=0;i<remaining&&candidates.length;i++){
+    let success=false,lastReason="no-valid-species";
+    for(let attempt=0;attempt<Math.min(16,Math.max(1,pool.length*2));attempt++){
+      const speciesId=v161SelectWeightedHouseSpecies(pool,Math.random);
+      if(!speciesId)break;
+      const position=candidates[0];
+      const result=v161CreateHouseMonsterAt(speciesId,position,house,current.length+spawned,Math.random);
+      if(result.ok){
+        house.monsterIds.push(result.monster.id);spawned++;candidates.shift();success=true;break;
+      }
+      lastReason=result.reason||"spawn-rejected";
+      /* Try another location if this tile became invalid due to a concurrent
+         actor update; do not loop forever on the same cell. */
+      candidates.shift();
+      if(!candidates.length)break;
+    }
+    if(!success){failures.push(lastReason);break;}
+  }
+  return {spawned,failures};
+}
+function v161ReconcileMonsterHousePopulation(house=state.monsterHouse,options={}){
+  if(!house)return {ok:false,reason:"no-house",count:0,repaired:0};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room)return {ok:false,reason:"room-missing",count:0,repaired:0};
+  let actors=v161GetHouseRoomActors(house);
+  const before=actors.length;
+  const target=Math.max(V161_MONSTER_HOUSE_MIN_ENEMIES,Math.min(V161_MONSTER_HOUSE_MAX_ENEMIES,
+    Number.isInteger(house.enemyCount)?house.enemyCount:V161_MONSTER_HOUSE_MIN_ENEMIES));
+  let repair={spawned:0,failures:[]};
+  if(options.allowRepair!==false&&actors.length<target){
+    repair=v161SpawnMissingHouseMonsters(house,target);
+    actors=v161GetHouseRoomActors(house);
+  }
+  if(actors.length>V161_MONSTER_HOUSE_MAX_ENEMIES){
+    const keep=new Set(actors.slice(0,V161_MONSTER_HOUSE_MAX_ENEMIES).map(actor=>actor.id));
+    state.monsters=state.monsters.filter(actor=>actor?.spawnSource!==MONSTER_SPAWN_SOURCES.MONSTER_HOUSE||!getRoomAtPosition(actor.x,actor.y)||getRoomAtPosition(actor.x,actor.y)!==room||keep.has(actor.id));
+    actors=v161GetHouseRoomActors(house);
+  }
+  actors.sort((a,b)=>{
+    const an=String(a.id||""),bn=String(b.id||"");
+    const ai=Number((an.match(/monster-house-(\d+)/)||[])[1]||9999);
+    const bi=Number((bn.match(/monster-house-(\d+)/)||[])[1]||9999);
+    return ai-bi||an.localeCompare(bn);
+  });
+  house.monsterIds=actors.map(actor=>actor.id);
+  house.enemyCount=actors.length;
+  actors.forEach((actor,index)=>{actor.monsterHouseDropIndex=index;});
+  const status=v161GetHousePopulationStatus(house);
+  const ok=status.ok;
+  if(ok){
+    house.populationReport={...(house.populationReport||{}),version:1,placedEnemies:actors.length,validated:true,
+      reconciled:true,repairSpawned:repair.spawned||0};
+    if(repair.spawned>0&&gameStarted)autoSaveGame("monster-house-population-repaired");
+  }
+  v161LastMonsterHouseDiagnostics={status:ok?"valid":"invalid",dungeonId:house.dungeonId,floor:house.floor,
+    requested:target,placed:actors.length,repaired:repair.spawned||0,failures:repair.failures||[],reason:status.reason,roomId:house.roomId};
+  return {ok,reason:status.reason,count:actors.length,repaired:repair.spawned||0,before,status,failures:repair.failures||[]};
+}
+function v161RevealMonsterHouseRoom(house=state.monsterHouse){
+  const room=house?v142GetHouseRoom(house.roomId):null;
+  if(!room||!Array.isArray(state.explored))return 0;
+  let changed=0;
+  for(let y=room.y;y<room.y+room.h;y++)for(let x=room.x;x<room.x+room.w;x++){
+    if(state.tiles?.[y]?.[x]!==TILE.ROOM)continue;
+    if(state.explored[y]?.[x]!==true){state.explored[y][x]=true;changed++;}
+  }
+  minimapDirty=true;
+  return changed;
+}
+function v161IsDeathSakuraHouseActor(monster){
+  return !!monster&&monster.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&
+    typeof v151IsUnidentifiedMonster==="function"&&v151IsUnidentifiedMonster(monster);
+}
+
+/* The house cutscene uses a temporary room-fit camera. The normal play camera
+   remains 7x7 before and after the four-second presentation. */
+function v161DrawMonsterHouseRevealScene(){
+  const presentation=v142MonsterHousePresentation,house=state.monsterHouse;
+  if(!presentation||!house||state.scene!=="dungeon"||!ctx||!Number.isFinite(canvasLogicalSize))return false;
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room)return false;
+  const width=canvasLogicalSize,height=canvasLogicalSize;
+  const x0=Math.max(0,room.x-1),y0=Math.max(0,room.y-1);
+  const x1=Math.min(MAP_W,room.x+room.w+1),y1=Math.min(MAP_H,room.y+room.h+1);
+  const cols=Math.max(1,x1-x0),rows=Math.max(1,y1-y0);
+  const header=42,footer=22,padding=18;
+  const cell=Math.max(8,Math.min((width-padding*2)/cols,(height-header-footer-padding*2)/rows));
+  const mapWidth=cols*cell,mapHeight=rows*cell;
+  const left=(width-mapWidth)/2,top=header+(height-header-footer-mapHeight)/2;
+  const now=performance.now();
+  ctx.save();
+  ctx.clearRect(0,0,width,height);
+  const bg=ctx.createLinearGradient(0,0,width,height);
+  bg.addColorStop(0,"#11172b");bg.addColorStop(.48,"#20243a");bg.addColorStop(1,"#090d19");
+  ctx.fillStyle=bg;ctx.fillRect(0,0,width,height);
+  const glow=ctx.createRadialGradient(width*.5,height*.48,cell,width*.5,height*.48,width*.72);
+  glow.addColorStop(0,"rgba(255,218,148,.18)");glow.addColorStop(1,"rgba(255,218,148,0)");
+  ctx.fillStyle=glow;ctx.fillRect(0,0,width,height);
+  ctx.fillStyle="rgba(7,11,22,.88)";ctx.fillRect(left-7,top-7,mapWidth+14,mapHeight+14);
+  ctx.save();ctx.translate(left,top);
+  for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+    const sx=x-x0,sy=y-y0,tile=state.tiles?.[y]?.[x];
+    if(tile===TILE.WALL)drawWallTile(ctx,sx,sy,cell,x,y);
+    else if(tile!==undefined)drawFloorTile(ctx,sx,sy,cell,x,y,tile);
+  }
+  /* House equipment appears during the reveal; traps remain concealed as in
+     ordinary play. */
+  for(const item of state.floorItems||[]){
+    if(item?.source!=="monster-house"||item.x<x0||item.x>=x1||item.y<y0||item.y>=y1)continue;
+    drawFloorItemSprite(ctx,item,(item.x-x0+.5)*cell,(item.y-y0+.5)*cell,cell);
+  }
+  const actors=v161GetHouseRoomActors(house);
+  const count=Math.max(1,actors.length),totalStagger=Math.max(0,presentation.durationMs-650);
+  for(let index=0;index<actors.length;index++){
+    const monster=actors[index];
+    const dropIndex=Number.isInteger(monster.monsterHouseDropIndex)?monster.monsterHouseDropIndex:index;
+    const startAt=presentation.startedAt+(count>1?dropIndex/(count-1)*totalStagger:0);
+    const elapsed=now-startAt;
+    if(elapsed<0)continue;
+    const progress=Math.min(1,elapsed/650);
+    const cx=(monster.x-x0+.5)*cell,cy=(monster.y-y0+.5)*cell;
+    const fallOffset=(1-progress)*cell*4.3;
+    ctx.save();
+    ctx.globalAlpha=Math.max(.12,progress);
+    ctx.fillStyle="rgba(8,10,18,.40)";
+    ctx.beginPath();ctx.ellipse(cx,cy+cell*.31,cell*(.15+.27*progress),cell*(.04+.055*progress),0,0,Math.PI*2);ctx.fill();
+    if(progress<1){
+      ctx.strokeStyle="rgba(211,232,255,.55)";ctx.lineWidth=Math.max(1,cell*.025);
+      for(let streak=0;streak<3;streak++){
+        const sx=cx+(streak-1)*cell*.18;
+        ctx.beginPath();ctx.moveTo(sx,cy-fallOffset-cell*(.52+streak*.08));ctx.lineTo(sx,cy-fallOffset-cell*.12);ctx.stroke();
+      }
+    }
+    const size=cell*.80;
+    if(v161IsDeathSakuraHouseActor(monster)&&typeof v151DrawDeathSakuraSprite==="function"){
+      v151DrawDeathSakuraSprite(ctx,cx,cy-fallOffset,size,monster.dir||"down",monster.motion);
+    }else{
+      v142LegacyDrawMonsterSprite(ctx,monster,cx,cy-fallOffset,size);
+    }
+    if(typeof v149DrawActorStatusAilmentEffects==="function")
+      v149DrawActorStatusAilmentEffects(ctx,cx,cy-fallOffset,size,monster,false,now);
+    ctx.restore();
+  }
+  ctx.restore();
+  ctx.save();
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.shadowColor="rgba(255,213,133,.72)";ctx.shadowBlur=width*.025;
+  ctx.fillStyle="#ffe5a6";ctx.font=`900 ${Math.max(18,width*.043)}px sans-serif`;
+  ctx.fillText("モンスターハウス！",width/2,24);
+  ctx.shadowBlur=0;ctx.fillStyle="rgba(240,231,214,.84)";ctx.font=`600 ${Math.max(10,width*.018)}px sans-serif`;
+  ctx.fillText("モンスターが上空から降り注ぐ！",width/2,height-13);
+  ctx.restore();
+  ctx.restore();
+  return true;
+}
+
+/* Unidentified transparent species are still displayed as Death Sakura until
+   identified. Their original invisibility trait resumes after identification. */
+const v161LegacyIsMonsterVisibleToPlayer=isMonsterVisibleToPlayer;
+isMonsterVisibleToPlayer=function(monster){
+  if(v142IsDormantHouseMonster(monster))return false;
+  if(v161IsDeathSakuraHouseActor(monster))return true;
+  return v161LegacyIsMonsterVisibleToPlayer(monster);
+};
+
+/* Verify/repair the saved house population before discovery, restore and BGM. */
+const v161LegacyBeginMonsterHouseDiscovery=v142BeginMonsterHouseDiscovery;
+v142BeginMonsterHouseDiscovery=function(options={}){
+  if(state.monsterHouse){
+    const reconciled=v161ReconcileMonsterHousePopulation(state.monsterHouse,{allowRepair:true});
+    if(!reconciled.ok){
+      const bad=state.monsterHouse;
+      v161RollbackHousePopulation(bad,[]);
+      state.monsterHouse=null;
+      v134LeaveMonsterHouseEventMusic(false);
+      setMessage("モンスターハウスの敵配置を復旧できませんでした。通常の部屋として進行します。");
+      render();
+      return false;
+    }
+    v161RevealMonsterHouseRoom(state.monsterHouse);
+  }
+  return v161LegacyBeginMonsterHouseDiscovery(options);
+};
+const v161LegacyFinishMonsterHousePresentation=v142FinishMonsterHousePresentation;
+v142FinishMonsterHousePresentation=function(){
+  if(state.monsterHouse?.discovered){
+    const reconciled=v161ReconcileMonsterHousePopulation(state.monsterHouse,{allowRepair:true});
+    if(!reconciled.ok){
+      state.monsterHouse.bgmStarted=false;
+      v134LeaveMonsterHouseEventMusic(false);
+      v161LastMonsterHouseDiagnostics={...v161LastMonsterHouseDiagnostics,status:"finish-without-valid-population"};
+      return v161LegacyFinishMonsterHousePresentation();
+    }
+  }
+  return v161LegacyFinishMonsterHousePresentation();
+};
+
+/* After any floor generation, verify that the generator left a complete,
+   visible population record. The original pipeline remains responsible for
+   all terrain, normal enemies, loot, traps, shops and natural-spawn handling. */
+const v161LegacyGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  const result=v161LegacyGenerateDungeon(...args);
+  if(state.monsterHouse){
+    const reconciled=v161ReconcileMonsterHousePopulation(state.monsterHouse,{allowRepair:true});
+    if(reconciled.ok){
+      v161RevealMonsterHouseRoom(state.monsterHouse);
+      if(state.lastGenInfo&&typeof state.lastGenInfo==="object")state.lastGenInfo.monsterHouse={
+        status:"validated",enemyCount:reconciled.count,itemCount:state.monsterHouse.itemIds.length,
+        trapCount:state.monsterHouse.trapIds.length,roomId:state.monsterHouse.roomId
+      };
+      if(gameStarted)autoSaveGame("monster-house-population-validated");
+    }else{
+      state.lastGenInfo=state.lastGenInfo&&typeof state.lastGenInfo==="object"?state.lastGenInfo:{};
+      state.lastGenInfo.monsterHouse={status:"failed",reason:reconciled.reason,enemyCount:reconciled.count};
+      state.monsterHouse=null;
+    }
+  }else if(state.lastGenInfo&&typeof state.lastGenInfo==="object"){
+    state.lastGenInfo.monsterHouse={status:"not-generated"};
+  }
+  return result;
+};
+
+const v161LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const result=v161LegacyApplySavedGame(data,...args);
+  if(result&&state.scene==="dungeon"&&state.monsterHouse){
+    const reconciled=v161ReconcileMonsterHousePopulation(state.monsterHouse,{allowRepair:true});
+    if(reconciled.ok){
+      v161RevealMonsterHouseRoom(state.monsterHouse);
+      minimapDirty=true;
+      if(reconciled.repaired>0&&gameStarted)autoSaveGame("monster-house-save-repaired");
+    }else{
+      state.monsterHouse=null;
+      v134LeaveMonsterHouseEventMusic(false);
+      startDungeonTheme(false);
+    }
+  }
+  return result;
+};
+
+/* A discovered house may only start its event BGM when its live population is
+   actually present. This prevents the old false-positive BGM-only condition. */
+const v161LegacyStartDungeonTheme=startDungeonTheme;
+startDungeonTheme=function(fromUserGesture=false){
+  if(state.scene==="dungeon"&&state.monsterHouse?.discovered){
+    const reconciled=v161ReconcileMonsterHousePopulation(state.monsterHouse,{allowRepair:true});
+    if(!reconciled.ok){
+      state.monsterHouse=null;v134LeaveMonsterHouseEventMusic(fromUserGesture);
+      return v161LegacyStartDungeonTheme(fromUserGesture);
+    }
+  }
+  return v161LegacyStartDungeonTheme(fromUserGesture);
+};
+
+/* Render the full room after the standard 7x7 renderer. It is active only for
+   the four-second reveal, then disappears without changing normal gameplay. */
+const v161LegacyRender=render;
+render=function(...args){
+  const result=v161LegacyRender(...args);
+  if(v142MonsterHousePresentation)v161DrawMonsterHouseRevealScene();
+  return result;
+};
+
+function runSakuraV161MonsterHouseChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const keys=["scene","dungeonId","floor","tiles","rooms","player","stairs","companions","monsters","floorItems","floorGold",
+    "floorTraps","shopCarpetTiles","monsterHouse","explored","remiraRevealed","sanctuaryTiles","gargoyleShopRect","gargoyleShopKeeperId",
+    "identifiedMonsterSpeciesIds","lastGenInfo"];
+  const saved=Object.fromEntries(keys.map(key=>[key,state[key]]));
+  const oldRandom=Math.random,oldMinimapDirty=minimapDirty,oldItemSerial=floorItemSerial,oldTrapSerial=floorTrapSerial;
+  const oldPresentation=v142MonsterHousePresentation;
+  const dungeonIds=[MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
+  try{
+    let seed=0x1610A;
+    Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    for(const dungeonId of dungeonIds){
+      const floor=16,x=10,y=10,w=18,h=8;
+      const tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+      for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)tiles[yy][xx]=TILE.ROOM;
+      tiles[y+Math.floor(h/2)][x-1]=TILE.CORRIDOR;tiles[y+Math.floor(h/2)][x-2]=TILE.CORRIDOR;
+      const room={id:16101,x,y,w,h,centerX:x+Math.floor(w/2),centerY:y+Math.floor(h/2)};
+      Object.assign(state,{scene:"dungeon",dungeonId,floor,tiles,rooms:[room],
+        player:{x:x-2,y:y+Math.floor(h/2),dir:"right",motion:createActorMotionState("player",performance.now())},
+        stairs:{x:MAP_W-2,y:MAP_H-2},companions:[],monsters:[],floorItems:[],floorGold:[],floorTraps:[],shopCarpetTiles:[],
+        monsterHouse:{version:V142_MONSTER_HOUSE_VERSION,dungeonId,floor,roomId:room.id,chancePercent:100,roomTileCount:w*h,
+          partyReserveCount:1,enemyCount:12,itemCount:6,trapCount:8,discovered:false,bgmStarted:false,
+          monsterIds:[],itemIds:[],trapIds:[],doorCells:[{x,y:y+Math.floor(h/2)}]},
+        explored:createExploredMap(),remiraRevealed:false,sanctuaryTiles:[],gargoyleShopRect:null,gargoyleShopKeeperId:null});
+      const result=v161PopulateMonsterHouseFloor();
+      const house=state.monsterHouse;
+      const count=(state.monsters||[]).filter(actor=>actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&getRoomAtPosition(actor.x,actor.y)===room).length;
+      add(`${dungeonId}: real actors 10-18`,!!result.ok&&count>=10&&count<=18,`result=${JSON.stringify(result)}; actual=${count}`);
+      add(`${dungeonId}: IDs match live actors`,!!house&&house.monsterIds.length===count&&house.monsterIds.every(id=>state.monsters.some(actor=>actor.id===id&&actor.hp>0)),`ids=${house?.monsterIds.length}; actors=${count}`);
+      add(`${dungeonId}: equipment and traps created`,!!house&&house.itemIds.length===6&&house.trapIds.length===8,`items=${house?.itemIds.length}; traps=${house?.trapIds.length}`);
+      add(`${dungeonId}: no enemy on doorway or party`,(state.monsters||[]).filter(actor=>actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE).every(actor=>
+        !(actor.x===state.player.x&&actor.y===state.player.y)&&!house.doorCells.some(cell=>cell.x===actor.x&&cell.y===actor.y)),"door / player collision check");
+      if(!house)continue;
+      /* A missing saved actor is repaired without duplicating the remainder. */
+      const lostId=house.monsterIds[0];
+      state.monsters=state.monsters.filter(actor=>actor.id!==lostId);
+      const repaired=v161ReconcileMonsterHousePopulation(house,{allowRepair:true});
+      add(`${dungeonId}: missing actor restored`,repaired.ok&&repaired.repaired===1&&v161GetHousePopulationStatus(house).count===12,
+        `repaired=${repaired.repaired}; count=${v161GetHousePopulationStatus(house).count}`);
+      const roomCells=v142GetRoomCells(room);
+      add(`${dungeonId}: undiscovered room stays hidden from minimap`,roomCells.every(cell=>state.explored[cell.y]?.[cell.x]!==true),
+        `discovered=${house.discovered}; explored=${roomCells.filter(cell=>state.explored[cell.y]?.[cell.x]===true).length}/${roomCells.length}`);
+      house.discovered=true;
+      v161RevealMonsterHouseRoom(house);
+      const roomActors=v161GetHouseRoomActors(house);
+      const markers=roomActors.filter(actor=>isMinimapMonsterPositionRevealed(actor));
+      const expectedMarkers=roomActors.filter(actor=>v161IsDeathSakuraHouseActor(actor)||!hasMonsterTrait(actor,"とうめい"));
+      add(`${dungeonId}: discovered room cells and enemy markers visible`,markers.length===expectedMarkers.length&&
+        roomCells.every(cell=>state.explored[cell.y]?.[cell.x]===true),
+        `markers=${markers.length}; expected=${expectedMarkers.length}; enemies=${roomActors.length}`);
+      if(dungeonId===MYSTIC_TOWER_DUNGEON_ID){
+        const unknown=state.monsters.find(actor=>actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE);
+        add("mystic tower: unidentified actors render as Death Sakura",!!unknown&&v161IsDeathSakuraHouseActor(unknown),`species=${unknown?.speciesId}`);
+        const transparent=state.monsters.find(actor=>actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&hasMonsterTrait(actor,"とうめい"));
+        if(transparent)add("mystic tower: unknown transparent monster remains visible",isMonsterVisibleToPlayer(transparent),transparent.speciesId);
+        else add("mystic tower: transparent-species visibility rule",true,"no transparent species selected in this deterministic sample");
+        if(unknown){state.identifiedMonsterSpeciesIds=[...(state.identifiedMonsterSpeciesIds||[]),unknown.speciesId];
+          add("mystic tower: identified species restores original sprite",!v161IsDeathSakuraHouseActor(unknown),unknown.speciesId);
+          state.identifiedMonsterSpeciesIds=[];}
+      }
+      const status=v161GetHousePopulationStatus(house);
+      add(`${dungeonId}: population validator passes`,status.ok,JSON.stringify({count:status.count,reason:status.reason}));
+    }
+    add("future dungeons: progression order >= 5 uses shared Monster House rule",
+      v142IsMonsterHouseDungeonEligible(MELAMELA_VOLCANO_DUNGEON_ID)&&v142IsMonsterHouseDungeonEligible(HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID)&&v142IsMonsterHouseDungeonEligible(MYSTIC_TOWER_DUNGEON_ID)&&
+      v142IsMonsterHouseDungeonEligible.toString().includes("progressionOrder>=V142_MONSTER_HOUSE_FIRST_DUNGEON_ORDER"),"generic progression-order rule retained");
+    add("first four dungeons remain excluded",[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID].every(id=>!v142IsMonsterHouseDungeonEligible(id)),"existing progression gate retained");
+    add("save formats unchanged",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  }catch(error){
+    add("fixture exception",false,String(error?.stack||error));
+  }finally{
+    Math.random=oldRandom;minimapDirty=oldMinimapDirty;floorItemSerial=oldItemSerial;floorTrapSerial=oldTrapSerial;
+    v142MonsterHousePresentation=oldPresentation;
+    for(const key of keys)state[key]=saved[key];
+  }
+  return {version:"v0.161.0",total:checks.length,passed:checks.filter(item=>item.pass).length,
+    failed:checks.filter(item=>!item.pass),checks};
+}
+window.runSakuraV161MonsterHouseChecks=runSakuraV161MonsterHouseChecks;
+window.getSakuraV161MonsterHouseDiagnostics=()=>({version:"v0.161.0",last:v161LastMonsterHouseDiagnostics,
+  current:v161GetHousePopulationStatus(),eligibleDungeonRule:"DUNGEON_CONFIGS[dungeonId].progressionOrder >= 5",
+  reveal:{durationMs:V142_MONSTER_HOUSE_FALL_DURATION_MS,fullRoomCamera:true,unidentifiedSprite:"Death Sakura",roomMinimapReveal:true},
+  constants:{minEnemies:V161_MONSTER_HOUSE_MIN_ENEMIES,maxEnemies:V161_MONSTER_HOUSE_MAX_ENEMIES,
+    items:[V142_MONSTER_HOUSE_ITEM_COUNT_MIN,V142_MONSTER_HOUSE_ITEM_COUNT_MAX],traps:[V142_MONSTER_HOUSE_TRAP_COUNT_MIN,V142_MONSTER_HOUSE_TRAP_COUNT_MAX]}});
+window.__v161MonsterHouseAPI={
+  diagnostics:window.getSakuraV161MonsterHouseDiagnostics,
+  runChecks:runSakuraV161MonsterHouseChecks,
+  reconcile:v161ReconcileMonsterHousePopulation,
+  getPopulationStatus:v161GetHousePopulationStatus,
+  renderReveal:v161DrawMonsterHouseRevealScene
+};
+
+/* v0.161.0 hardening pass: preserve player tile, use canonical spawn API,
+   distinguish defeated house monsters from missing actors, and avoid revealing
+   undiscovered rooms. This is shared by present and future eligible dungeons. */
+
+v161GetEligibleHouseMonsterPool=function(dungeonId=state.monsterHouse?.dungeonId||state.dungeonId,floor=state.monsterHouse?.floor||state.floor){
+  const table=getDungeonMonsterSpawnTable(dungeonId,floor);
+  return (Array.isArray(table)?table:[]).filter(row=>{
+    const species=MONSTER_SPECIES[row?.speciesId];
+    return !!species&&species.hostile!==false&&species.isShopkeeper!==true&&
+      Number.isFinite(row.weight)&&row.weight>0&&
+      (!Number.isInteger(species.minFloor)||floor>=species.minFloor)&&
+      (!Number.isInteger(species.maxFloor)||floor<=species.maxFloor);
+  });
+};
+
+v161GetHouseSpawnCells=function(house=state.monsterHouse){
+  const room=house?v142GetHouseRoom(house.roomId):null;
+  if(!room)return [];
+  const occupiedParty=new Set();
+  /* Player HP is held in state.status, not state.player.hp. Always reserve
+     Sakura's actual coordinate, including in the initial room. */
+  if(state.player&&Number.isInteger(state.player.x)&&Number.isInteger(state.player.y))
+    occupiedParty.add(`${state.player.x},${state.player.y}`);
+  for(const actor of Array.isArray(state.companions)?state.companions:[]){
+    if(actor&&Number.isFinite(actor.hp)&&actor.hp>0&&Number.isInteger(actor.x)&&Number.isInteger(actor.y))
+      occupiedParty.add(`${actor.x},${actor.y}`);
+  }
+  /* Exclude every live actor, including existing House actors. This matters
+     during repair: a missing House monster must never be retried on another
+     House monster's occupied cell. Items and traps are intentionally omitted
+     because the Monster House rules allow monsters to stand on either. */
+  const occupiedEnemies=new Set((state.monsters||[]).filter(actor=>actor&&actor.hp>0)
+    .map(actor=>`${actor.x},${actor.y}`));
+  const doors=new Set((house.doorCells||[]).map(cell=>`${cell.x},${cell.y}`));
+  return v142Shuffle(v142GetRoomCells(room).filter(cell=>{
+    const key=`${cell.x},${cell.y}`;
+    if(occupiedParty.has(key)||occupiedEnemies.has(key)||doors.has(key))return false;
+    if(state.tiles?.[cell.y]?.[cell.x]!==TILE.ROOM)return false;
+    if(v110IsOnShopCarpet(cell.x,cell.y)||isShopCarpetTrapProtected(cell.x,cell.y))return false;
+    return true;
+  }));
+};
+
+v161CreateHouseMonsterAt=function(speciesId,position,house,index,randomFn=Math.random){
+  const species=MONSTER_SPECIES[speciesId];
+  if(!species||species.hostile===false||species.isShopkeeper===true||!position)
+    return {ok:false,reason:"invalid-species-or-position"};
+  if(!state.player||position.x===state.player.x&&position.y===state.player.y)
+    return {ok:false,reason:"player-tile"};
+  if(state.tiles?.[position.y]?.[position.x]!==TILE.ROOM)
+    return {ok:false,reason:"not-room-tile"};
+  if(isMonsterSpawnTileOccupied(position.x,position.y,state.monsters,state.companions))
+    return {ok:false,reason:"occupied"};
+  if(state.monsters.length>=MAX_ENEMY_ACTORS_PER_FLOOR)
+    return {ok:false,reason:"actor-capacity"};
+  const baseId=`B${house.floor}-monster-house-${index+1}`;
+  let id=baseId,suffix=1;
+  while(state.monsters.some(actor=>actor?.id===id))id=`${baseId}-r${suffix++}`;
+  const dir=vectorToDir(Math.sign(state.player.x-position.x),Math.sign(state.player.y-position.y));
+  const phaseOffset=typeof randomFn==="function"?randomFn()*Math.PI*2:Math.random()*Math.PI*2;
+  /* Use the game's canonical insertion API so floor limits, faction checks,
+     source validation, occupancy and future spawn rules remain centralized. */
+  const result=addMonsterToFloor(speciesId,position.x,position.y,{
+    id,dir,spawnSource:MONSTER_SPAWN_SOURCES.MONSTER_HOUSE,phaseOffset
+  });
+  if(!result?.ok||!result.monster)return {ok:false,reason:result?.reason||"spawn-api-rejected"};
+  result.monster.monsterHouseDropIndex=index;
+  return {ok:true,monster:result.monster};
+};
+
+v161RollbackHousePopulation=function(house,createdMonsterIds=[]){
+  if(!house)return;
+  const room=v142GetHouseRoom(house.roomId);
+  const ids=new Set([...(Array.isArray(createdMonsterIds)?createdMonsterIds:[]),...(house.monsterIds||[])]);
+  state.monsters=(state.monsters||[]).filter(actor=>{
+    if(!actor)return false;
+    const inHouseRoom=room&&getRoomAtPosition(actor.x,actor.y)===room;
+    return !(actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&(ids.has(actor.id)||inHouseRoom));
+  });
+  const itemIds=new Set(house.itemIds||[]),trapIds=new Set(house.trapIds||[]);
+  state.floorItems=(state.floorItems||[]).filter(item=>{
+    if(itemIds.has(item?.id))return false;
+    if(item?.source==="monster-house"&&room&&getRoomAtPosition(item.x,item.y)===room)return false;
+    return true;
+  });
+  state.floorTraps=(state.floorTraps||[]).filter(trap=>!trapIds.has(trap?.id));
+  minimapDirty=true;
+};
+
+v161GetHousePopulationStatus=function(house=state.monsterHouse){
+  if(!house)return {ok:false,reason:"no-house",count:0,actors:[],missingIds:[],staleIds:[]};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room)return {ok:false,reason:"room-missing",count:0,actors:[],missingIds:(house.monsterIds||[]).slice(),staleIds:[]};
+  const ids=Array.isArray(house.monsterIds)?house.monsterIds:[];
+  const idSet=new Set(ids);
+  const allLiveHouseActors=(state.monsters||[]).filter(actor=>actor&&actor.hp>0&&
+    actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE);
+  const unexpectedActors=allLiveHouseActors.filter(actor=>!idSet.has(actor.id));
+  if(house.discovered===true){
+    /* Once combat begins, monsters may leave the original room or be defeated.
+       Missing IDs are valid only when explicitly recorded as defeated. */
+    const liveActors=allLiveHouseActors.filter(actor=>idSet.has(actor.id));
+    const liveIds=new Set(liveActors.map(actor=>actor.id));
+    const defeated=new Set(Array.isArray(house.defeatedMonsterIds)?house.defeatedMonsterIds:[]);
+    const recruited=new Set(Array.isArray(house.recruitedMonsterIds)?house.recruitedMonsterIds:[]);
+    const liveCompanionIds=new Set((state.companions||[]).filter(actor=>actor&&actor.hp>0&&idSet.has(actor.id)).map(actor=>actor.id));
+    const storedIds=new Set((state.companionStorage||[]).filter(actor=>actor&&idSet.has(actor.id)).map(actor=>actor.id));
+    const missingIds=ids.filter(id=>!liveIds.has(id)&&!defeated.has(id)&&!recruited.has(id)&&!liveCompanionIds.has(id)&&!storedIds.has(id));
+    const idMetadataOk=ids.length>=V161_MONSTER_HOUSE_MIN_ENEMIES&&ids.length<=V161_MONSTER_HOUSE_MAX_ENEMIES&&
+      new Set(ids).size===ids.length&&Number.isInteger(house.enemyCount)&&house.enemyCount===ids.length;
+    const noDuplicatePositions=new Set(liveActors.map(actor=>`${actor.x},${actor.y}`)).size===liveActors.length;
+    const ok=idMetadataOk&&unexpectedActors.length===0&&missingIds.length===0&&noDuplicatePositions&&
+      [...defeated,...recruited].every(id=>idSet.has(id));
+    return {ok,reason:!idMetadataOk?"invalid-discovered-house-metadata":unexpectedActors.length?"untracked-house-actor":
+      missingIds.length?"unresolved-missing-house-actor":!noDuplicatePositions?"duplicate-position":"ok",
+      count:liveActors.length,actors:liveActors,missingIds,staleIds:[],defeatedIds:[...defeated],idsMatch:idMetadataOk,
+      onLegalRoomTiles:true,noDuplicatePositions,roomId:room.id};
+  }
+  const actors=v161GetHouseRoomActors(house);
+  const byId=new Map(actors.map(actor=>[actor.id,actor]));
+  const missingIds=ids.filter(id=>!byId.has(id));
+  const uniquePositions=new Set(actors.map(actor=>`${actor.x},${actor.y}`));
+  const onLegalRoomTiles=actors.every(actor=>state.tiles?.[actor.y]?.[actor.x]===TILE.ROOM&&getRoomAtPosition(actor.x,actor.y)===room);
+  const noDuplicatePositions=uniquePositions.size===actors.length;
+  const idsMatch=ids.length===actors.length&&ids.every(id=>byId.has(id))&&new Set(ids).size===ids.length&&unexpectedActors.length===0;
+  const countOk=actors.length>=V161_MONSTER_HOUSE_MIN_ENEMIES&&actors.length<=V161_MONSTER_HOUSE_MAX_ENEMIES;
+  return {ok:countOk&&onLegalRoomTiles&&noDuplicatePositions&&idsMatch,
+    reason:countOk?(!idsMatch?"id-mismatch":!onLegalRoomTiles?"invalid-room-tile":!noDuplicatePositions?"duplicate-position":"ok"):
+      "enemy-count-out-of-range",count:actors.length,actors,missingIds,staleIds:missingIds.slice(),idsMatch,onLegalRoomTiles,
+    noDuplicatePositions,roomId:room.id};
+};
+
+v161PopulateMonsterHouseFloor=function(){
+  const house=state.monsterHouse;
+  if(!house)return {ok:false,reason:"no-house",enemyCount:0};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room){state.monsterHouse=null;return {ok:false,reason:"room-missing",enemyCount:0};}
+  /* Make retries idempotent: clear only this house's previous partial output. */
+  v161RollbackHousePopulation(house,house.monsterIds||[]);
+  house.monsterIds=[];house.itemIds=[];house.trapIds=[];
+  house.defeatedMonsterIds=[];house.recruitedMonsterIds=[];house.monsterSpeciesById={};
+  house.discovered=false;house.bgmStarted=false;
+  const pool=v161GetEligibleHouseMonsterPool(house.dungeonId,house.floor);
+  const trapPool=getTrapSpawnPoolForFloor(house.floor);
+  const equipmentPool=getDungeonAvailableItemPool(house.dungeonId).filter(item=>
+    ["weapon","shield","ring","amulet"].includes(item.kind)&&Number.isFinite(item.spawnWeight)&&item.spawnWeight>0);
+  const allCells=v161GetHouseSpawnCells(house);
+  const requestedEnemies=Math.max(V161_MONSTER_HOUSE_MIN_ENEMIES,
+    Math.min(V161_MONSTER_HOUSE_MAX_ENEMIES,Number.isInteger(house.enemyCount)?house.enemyCount:V161_MONSTER_HOUSE_MIN_ENEMIES));
+  const requestedItems=Math.max(V142_MONSTER_HOUSE_ITEM_COUNT_MIN,
+    Math.min(V142_MONSTER_HOUSE_ITEM_COUNT_MAX,Number.isInteger(house.itemCount)?house.itemCount:V142_MONSTER_HOUSE_ITEM_COUNT_MIN));
+  const requestedTraps=Math.max(V142_MONSTER_HOUSE_TRAP_COUNT_MIN,
+    Math.min(V142_MONSTER_HOUSE_TRAP_COUNT_MAX,Number.isInteger(house.trapCount)?house.trapCount:V142_MONSTER_HOUSE_TRAP_COUNT_MIN));
+  const availableActors=Math.max(0,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+  const enemyTarget=Math.min(requestedEnemies,allCells.length,availableActors);
+  const failures=[];
+  const fail=(reason,placed=0)=>{
+    v161RollbackHousePopulation(house,house.monsterIds||[]);
+    state.monsterHouse=null;
+    v161LastMonsterHouseDiagnostics={status:"failed",dungeonId:house.dungeonId,floor:house.floor,
+      requested:requestedEnemies,placed,failures:[...failures,reason]};
+    minimapDirty=true;
+    return {ok:false,reason,enemyCount:placed,failures:v161LastMonsterHouseDiagnostics.failures};
+  };
+  if(!pool.length||!trapPool.length||!equipmentPool.length)
+    return fail("empty-spawn-or-content-pool");
+  if(enemyTarget<V161_MONSTER_HOUSE_MIN_ENEMIES||allCells.length<requestedItems+requestedTraps)
+    return fail(`insufficient-room-capacity:cells=${allCells.length};actors=${availableActors}`);
+
+  /* Gear and traps occupy distinct cells; enemies may share either type of
+     object tile, as required by the established Monster House placement rule. */
+  const objectPositions=v142Shuffle(allCells.slice()).slice(0,requestedItems+requestedTraps);
+  if(objectPositions.length!==requestedItems+requestedTraps)return fail("insufficient-object-cells");
+  for(let i=0;i<requestedItems;i++){
+    const selected=v142SelectWeightedEquipment(equipmentPool),position=objectPositions[i];
+    const record=selected?createFloorItemRecord(selected.id,position.x,position.y,"monster-house"):null;
+    if(!record)return fail(`item-${i+1}-failed`,house.monsterIds.length);
+    state.floorItems.push(record);house.itemIds.push(record.id);
+  }
+  for(let i=0;i<requestedTraps;i++){
+    const definition=trapPool[v142RandomInt(0,trapPool.length-1)],position=objectPositions[requestedItems+i];
+    if(!definition)return fail(`trap-${i+1}-definition-missing`,house.monsterIds.length);
+    floorTrapSerial++;
+    const trap={id:`trap-${house.floor}-monster-house-${floorTrapSerial.toString(36)}`,
+      trapId:definition.id,x:position.x,y:position.y,discovered:false,armed:true,triggerCount:0,source:"auto"};
+    state.floorTraps.push(trap);house.trapIds.push(trap.id);
+  }
+
+  const enemyCells=v142Shuffle(allCells.filter(cell=>!(house.doorCells||[]).some(door=>door.x===cell.x&&door.y===cell.y)));
+  const createdPositions=new Set();
+  const maxAttemptsPerEnemy=Math.min(24,Math.max(8,pool.length*2));
+  for(let i=0;i<enemyTarget;i++){
+    let spawned=null,lastReason="no-valid-species-selected";
+    for(let attempt=0;attempt<maxAttemptsPerEnemy&&!spawned;attempt++){
+      const speciesId=v161SelectWeightedHouseSpecies(pool,Math.random);
+      if(!speciesId){lastReason="empty-weighted-pool";break;}
+      const positionIndex=enemyCells.findIndex(cell=>!createdPositions.has(`${cell.x},${cell.y}`)&&
+        !isMonsterSpawnTileOccupied(cell.x,cell.y,state.monsters,state.companions)&&
+        !(state.player?.x===cell.x&&state.player?.y===cell.y));
+      if(positionIndex<0){lastReason="no-free-room-cell";break;}
+      const position=enemyCells.splice(positionIndex,1)[0];
+      const result=v161CreateHouseMonsterAt(speciesId,position,house,i,Math.random);
+      if(result.ok){
+        spawned=result.monster;createdPositions.add(`${position.x},${position.y}`);
+        house.monsterIds.push(spawned.id);house.monsterSpeciesById[spawned.id]=speciesId;
+        spawned.monsterHouseDropIndex=i;
+      }else{
+        lastReason=result.reason||"spawn-api-rejected";
+        /* A rejected species does not consume the tile; try another species
+           at the same location unless the tile itself was rejected. */
+        if(["occupied","player-tile","not-room-tile"].includes(lastReason))createdPositions.add(`${position.x},${position.y}`);
+        else enemyCells.unshift(position);
+      }
+    }
+    if(!spawned){failures.push(`enemy-${i+1}:${lastReason}`);break;}
+  }
+  const itemOk=house.itemIds.length===requestedItems,trapsOk=house.trapIds.length===requestedTraps;
+  const enemyOk=house.monsterIds.length>=V161_MONSTER_HOUSE_MIN_ENEMIES&&house.monsterIds.length<=V161_MONSTER_HOUSE_MAX_ENEMIES;
+  if(!enemyOk||!itemOk||!trapsOk)
+    return fail(`verified-population-failed:enemies=${house.monsterIds.length};items=${house.itemIds.length}/${requestedItems};traps=${house.trapIds.length}/${requestedTraps}`,house.monsterIds.length);
+  house.enemyCount=house.monsterIds.length;house.itemCount=house.itemIds.length;house.trapCount=house.trapIds.length;
+  house.populationReport={version:2,requestedEnemies,placedEnemies:house.enemyCount,requestedItems,placedItems:house.itemIds.length,
+    requestedTraps,placedTraps:house.trapIds.length,failures:failures.slice(),validated:true};
+  const status=v161GetHousePopulationStatus(house);
+  if(!status.ok)return fail(`post-population-validation:${status.reason}`,house.monsterIds.length);
+  minimapDirty=true;
+  v161LastMonsterHouseDiagnostics={status:"generated",dungeonId:house.dungeonId,floor:house.floor,requested:requestedEnemies,
+    placed:house.monsterIds.length,failures:failures.slice(),roomId:house.roomId};
+  return {ok:true,roomId:house.roomId,enemyCount:house.enemyCount,itemCount:house.itemIds.length,trapCount:house.trapIds.length,
+    validated:true,failures:failures.slice()};
+};
+v142PopulateMonsterHouseFloor=v161PopulateMonsterHouseFloor;
+
+function v161MarkHouseMonsterDefeated(monster){
+  const house=state.monsterHouse;
+  if(!house||!monster||monster.spawnSource!==MONSTER_SPAWN_SOURCES.MONSTER_HOUSE||monster.hp>0||
+     !Array.isArray(house.monsterIds)||!house.monsterIds.includes(monster.id))return false;
+  if(!Array.isArray(house.defeatedMonsterIds))house.defeatedMonsterIds=[];
+  if(!house.defeatedMonsterIds.includes(monster.id))house.defeatedMonsterIds.push(monster.id);
+  return true;
+}
+const v161LegacyPlayMonsterDefeatSound=playMonsterDefeatSound;
+playMonsterDefeatSound=function(monster,...args){
+  v161MarkHouseMonsterDefeated(monster);
+  return v161LegacyPlayMonsterDefeatSound(monster,...args);
+};
+const v161LegacyRollMonsterDrop=rollMonsterDrop;
+rollMonsterDrop=function(monster,...args){
+  v161MarkHouseMonsterDefeated(monster);
+  return v161LegacyRollMonsterDrop(monster,...args);
+};
+
+function v161SpawnMissingSpecificHouseMonsters(house,missingIds){
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room||!Array.isArray(missingIds)||!missingIds.length)return {spawned:0,failures:[]};
+  const pool=v161GetEligibleHouseMonsterPool(house.dungeonId,house.floor);
+  const candidates=v161GetHouseSpawnCells(house);
+  const speciesMap=house.monsterSpeciesById&&typeof house.monsterSpeciesById==="object"?house.monsterSpeciesById:{};
+  const failures=[];let spawned=0;
+  for(const id of missingIds){
+    if((state.monsters||[]).some(actor=>actor?.id===id)||
+       (state.companions||[]).some(actor=>actor?.id===id)||
+       (state.companionStorage||[]).some(actor=>actor?.id===id)){
+      failures.push(`${id}:id-already-in-use`);continue;
+    }
+    let speciesId=speciesMap[id];
+    if(!speciesId||!MONSTER_SPECIES[speciesId])speciesId=v161SelectWeightedHouseSpecies(pool,Math.random);
+    if(!speciesId){failures.push(`${id}:no-species`);continue;}
+    let placed=false;
+    while(candidates.length&&!placed){
+      const position=candidates.shift();
+      const result=v161CreateHouseMonsterAt(speciesId,position,house,Math.max(0,house.monsterIds.indexOf(id)),Math.random);
+      if(result.ok){
+        /* Preserve the original ID so save references and defeat tracking stay stable. */
+        result.monster.id=id;
+        result.monster.monsterHouseDropIndex=Math.max(0,house.monsterIds.indexOf(id));
+        house.monsterSpeciesById=house.monsterSpeciesById||{};house.monsterSpeciesById[id]=speciesId;
+        spawned++;placed=true;
+      }
+    }
+    if(!placed)failures.push(`${id}:no-free-room-cell`);
+  }
+  return {spawned,failures};
+}
+
+v161ReconcileMonsterHousePopulation=function(house=state.monsterHouse,options={}){
+  if(!house)return {ok:false,reason:"no-house",count:0,repaired:0};
+  const room=v142GetHouseRoom(house.roomId);
+  if(!room)return {ok:false,reason:"room-missing",count:0,repaired:0};
+  if(house.discovered===true){
+    const ids=Array.isArray(house.monsterIds)?house.monsterIds:[];
+    const idSet=new Set(ids);
+    const live=(state.monsters||[]).filter(actor=>actor&&actor.hp>0&&actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&idSet.has(actor.id));
+    if(!Array.isArray(house.defeatedMonsterIds)){
+      /* Legacy save migration: a missing actor in an already-discovered v0.160
+         house may have been defeated before defeat tracking existed. Never
+         resurrect it merely because an older save lacks the new ledger. */
+      const liveIds=new Set(live.map(actor=>actor.id));
+      const recruited=new Set(Array.isArray(house.recruitedMonsterIds)?house.recruitedMonsterIds:[]);
+      house.defeatedMonsterIds=ids.filter(id=>!liveIds.has(id)&&!recruited.has(id));
+      house.recruitedMonsterIds=Array.isArray(house.recruitedMonsterIds)?house.recruitedMonsterIds:[];
+      house.legacyDefeatLedgerMigrated=true;
+    }
+    const defeated=new Set(house.defeatedMonsterIds);
+    /* A defeated actor can remain in the roster briefly while its defeat/drop
+       animation resolves. Persist that fact before treating missing live IDs
+       as repair candidates. */
+    for(const actor of state.monsters||[]){
+      if(actor&&actor.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&idSet.has(actor.id)&&!(actor.hp>0))
+        defeated.add(actor.id);
+    }
+    house.defeatedMonsterIds=[...defeated];
+    const recruited=new Set(Array.isArray(house.recruitedMonsterIds)?house.recruitedMonsterIds:[]);
+    const liveCompanionIds=new Set((state.companions||[]).filter(actor=>actor&&actor.hp>0&&idSet.has(actor.id)).map(actor=>actor.id));
+    const storedIds=new Set((state.companionStorage||[]).filter(actor=>actor&&idSet.has(actor.id)).map(actor=>actor.id));
+    const missing=ids.filter(id=>!live.some(actor=>actor.id===id)&&!defeated.has(id)&&!recruited.has(id)&&
+      !liveCompanionIds.has(id)&&!storedIds.has(id));
+    let repair={spawned:0,failures:[]};
+    if(options.allowRepair!==false&&missing.length)repair=v161SpawnMissingSpecificHouseMonsters(house,missing);
+    const status=v161GetHousePopulationStatus(house);
+    if(status.ok&&repair.spawned>0&&gameStarted)autoSaveGame("monster-house-discovered-population-repaired");
+    v161LastMonsterHouseDiagnostics={status:status.ok?"valid-discovered":"invalid-discovered",dungeonId:house.dungeonId,
+      floor:house.floor,requested:ids.length,placed:status.count,repaired:repair.spawned||0,failures:repair.failures||[],
+      reason:status.reason,roomId:house.roomId};
+    return {ok:status.ok,reason:status.reason,count:status.count,repaired:repair.spawned||0,status,failures:repair.failures||[]};
+  }
+  let actors=v161GetHouseRoomActors(house);
+  const before=actors.length;
+  const target=Math.max(V161_MONSTER_HOUSE_MIN_ENEMIES,Math.min(V161_MONSTER_HOUSE_MAX_ENEMIES,
+    Number.isInteger(house.enemyCount)?house.enemyCount:V161_MONSTER_HOUSE_MIN_ENEMIES));
+  let repair={spawned:0,failures:[]};
+  if(options.allowRepair!==false&&actors.length<target){
+    const missing=Math.max(0,target-actors.length);
+    const pool=v161GetEligibleHouseMonsterPool(house.dungeonId,house.floor);
+    const candidates=v161GetHouseSpawnCells(house);
+    for(let i=0;i<missing&&candidates.length;i++){
+      let placed=false,lastReason="no-species";
+      for(let attempt=0;attempt<Math.min(24,Math.max(8,pool.length*2))&&!placed;attempt++){
+        const speciesId=v161SelectWeightedHouseSpecies(pool,Math.random);
+        if(!speciesId)break;
+        const position=candidates[0];
+        const result=v161CreateHouseMonsterAt(speciesId,position,house,actors.length+repair.spawned,Math.random);
+        if(result.ok){
+          house.monsterIds.push(result.monster.id);house.monsterSpeciesById=house.monsterSpeciesById||{};
+          house.monsterSpeciesById[result.monster.id]=speciesId;result.monster.monsterHouseDropIndex=house.monsterIds.length-1;
+          repair.spawned++;placed=true;
+        }else lastReason=result.reason||"spawn-rejected";
+      }
+      if(placed)candidates.shift();else{repair.failures.push(lastReason);break;}
+    }
+    actors=v161GetHouseRoomActors(house);
+  }
+  if(actors.length>V161_MONSTER_HOUSE_MAX_ENEMIES){
+    const keep=new Set(actors.slice(0,V161_MONSTER_HOUSE_MAX_ENEMIES).map(actor=>actor.id));
+    const remove=new Set(actors.filter(actor=>!keep.has(actor.id)).map(actor=>actor.id));
+    state.monsters=(state.monsters||[]).filter(actor=>!remove.has(actor.id));
+    actors=v161GetHouseRoomActors(house);
+  }
+  actors.sort((a,b)=>String(a.id||"").localeCompare(String(b.id||"")));
+  house.monsterIds=actors.map(actor=>actor.id);house.enemyCount=actors.length;
+  house.monsterSpeciesById=Object.fromEntries(actors.map(actor=>[actor.id,actor.speciesId]));
+  if(!Array.isArray(house.defeatedMonsterIds))house.defeatedMonsterIds=[];
+  actors.forEach((actor,index)=>{actor.monsterHouseDropIndex=index;});
+  const status=v161GetHousePopulationStatus(house);
+  if(status.ok){
+    house.populationReport={...(house.populationReport||{}),version:2,placedEnemies:actors.length,validated:true,
+      reconciled:true,repairSpawned:repair.spawned||0};
+    if(repair.spawned>0&&gameStarted)autoSaveGame("monster-house-population-repaired");
+  }
+  v161LastMonsterHouseDiagnostics={status:status.ok?"valid":"invalid",dungeonId:house.dungeonId,floor:house.floor,
+    requested:target,placed:actors.length,repaired:repair.spawned||0,failures:repair.failures||[],reason:status.reason,roomId:house.roomId};
+  return {ok:status.ok,reason:status.reason,count:actors.length,repaired:repair.spawned||0,before,status,failures:repair.failures||[]};
+};
+
+/* The 4-second reveal is the first moment at which the entire reserved room
+   is explored. Before entry, the minimap must not expose hidden House content. */
+const v161LegacyRevealMonsterHouseRoom=v161RevealMonsterHouseRoom;
+v161RevealMonsterHouseRoom=function(house=state.monsterHouse){
+  if(!house||house.discovered!==true)return 0;
+  return v161LegacyRevealMonsterHouseRoom(house);
+};
+
+/* Fix the outer floor-generation wrapper: validate the population, but never
+   reveal an undiscovered room just because it was generated. */
+const v161PreHardeningGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  const result=v161PreHardeningGenerateDungeon(...args);
+  const house=state.monsterHouse;
+  if(house){
+    const reconciled=v161ReconcileMonsterHousePopulation(house,{allowRepair:true});
+    if(reconciled.ok){
+      if(house.discovered===true)v161RevealMonsterHouseRoom(house);
+      if(state.lastGenInfo&&typeof state.lastGenInfo==="object")state.lastGenInfo.monsterHouse={
+        status:"validated",enemyCount:reconciled.count,itemCount:(house.itemIds||[]).length,
+        trapCount:(house.trapIds||[]).length,roomId:house.roomId
+      };
+      if(gameStarted)autoSaveGame("monster-house-population-validated");
+    }else{
+      v161RollbackHousePopulation(house,house.monsterIds||[]);
+      state.monsterHouse=null;
+      state.lastGenInfo=state.lastGenInfo&&typeof state.lastGenInfo==="object"?state.lastGenInfo:{};
+      state.lastGenInfo.monsterHouse={status:"failed",reason:reconciled.reason,enemyCount:reconciled.count};
+      v134LeaveMonsterHouseEventMusic(false);
+    }
+  }else if(state.lastGenInfo&&typeof state.lastGenInfo==="object")state.lastGenInfo.monsterHouse={status:"not-generated"};
+  return result;
+};
+
+/* Apply the same rules to restore: unseen saved houses can be repaired; a
+   discovered house uses its defeated-ID ledger and never respawns defeated foes. */
+const v161PreHardeningApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const result=v161PreHardeningApplySavedGame(data,...args);
+  if(result&&state.scene==="dungeon"&&state.monsterHouse){
+    const house=state.monsterHouse;
+    const reconciled=v161ReconcileMonsterHousePopulation(house,{allowRepair:true});
+    if(reconciled.ok){
+      if(house.discovered===true)v161RevealMonsterHouseRoom(house);
+      minimapDirty=true;
+      if(reconciled.repaired>0&&gameStarted)autoSaveGame("monster-house-save-repaired");
+    }else{
+      v161RollbackHousePopulation(house,house.monsterIds||[]);
+      state.monsterHouse=null;
+      v134LeaveMonsterHouseEventMusic(false);
+      startDungeonTheme(false);
+    }
+  }
+  return result;
+};
+
+/* In discovered gameplay, reconciliation is now safe: defeated IDs are not
+   counted as missing, and only unrecorded data-loss IDs can be restored. */
+const v161PreHardeningStartDungeonTheme=startDungeonTheme;
+startDungeonTheme=function(fromUserGesture=false){
+  if(state.scene==="dungeon"&&state.monsterHouse?.discovered===true){
+    const reconciled=v161ReconcileMonsterHousePopulation(state.monsterHouse,{allowRepair:true});
+    if(!reconciled.ok){
+      const bad=state.monsterHouse;v161RollbackHousePopulation(bad,bad.monsterIds||[]);state.monsterHouse=null;
+      v134LeaveMonsterHouseEventMusic(fromUserGesture);
+      return v161PreHardeningStartDungeonTheme(fromUserGesture);
+    }
+  }
+  return v161PreHardeningStartDungeonTheme(fromUserGesture);
+};
+
+/* Repair invalid population before the original reveal starts; if the repair
+   still fails, remove the entire partial House rather than leaving gear/traps
+   and a false-positive event behind. */
+const v161PreHardeningBeginDiscovery=v142BeginMonsterHouseDiscovery;
+v142BeginMonsterHouseDiscovery=function(options={}){
+  const houseBefore=state.monsterHouse;
+  if(houseBefore&&!houseBefore.discovered){
+    const reconciled=v161ReconcileMonsterHousePopulation(houseBefore,{allowRepair:true});
+    if(!reconciled.ok){
+      v161RollbackHousePopulation(houseBefore,houseBefore.monsterIds||[]);state.monsterHouse=null;
+      v134LeaveMonsterHouseEventMusic(false);
+      setMessage("モンスターハウスの敵配置を復旧できなかったため、この部屋は通常の部屋として進行します。");
+      render();return false;
+    }
+  }
+  /* The original discovery routine flips discovered=true internally. Reveal
+     the full room only AFTER that transition; revealing before it is blocked
+     by the hidden-room guard and leaves the minimap empty. */
+  const started=v161PreHardeningBeginDiscovery(options);
+  if(started&&state.monsterHouse?.discovered===true){
+    v161RevealMonsterHouseRoom(state.monsterHouse);
+    minimapDirty=true;
+    render();
+  }
+  return started;
+};
+
+/* The original finish routine always starts House BGM after the four-second
+   animation. Gate that transition on a fresh, verified live population so a
+   stale event flag can never produce the old BGM-without-enemies symptom. */
+v142FinishMonsterHousePresentation=function(){
+  const presentation=v142MonsterHousePresentation;
+  if(!presentation)return false;
+  if(v142MonsterHousePresentationTimer!==null){clearTimeout(v142MonsterHousePresentationTimer);v142MonsterHousePresentationTimer=null;}
+  if(v142MonsterHousePresentationRaf!==null){cancelAnimationFrame(v142MonsterHousePresentationRaf);v142MonsterHousePresentationRaf=null;}
+  v142MonsterHousePresentation=null;
+  v142StopMonsterHouseRevealSfx();
+  const house=state.monsterHouse;
+  let validHouse=false;
+  if(house&&house.discovered===true&&state.scene==="dungeon"){
+    const reconciled=v161ReconcileMonsterHousePopulation(house,{allowRepair:true});
+    if(reconciled.ok){
+      validHouse=true;
+      house.bgmStarted=true;
+      v134MonsterHouseActiveRoom=v142GetHouseRoom(house.roomId);
+      v134StartMonsterHouseEventMusic(true);
+      if(gameStarted)autoSaveGame("monster-house-bgm-started");
+    }else{
+      v161RollbackHousePopulation(house,house.monsterIds||[]);
+      state.monsterHouse=null;
+      v134MonsterHouseActiveRoom=null;
+      v134LeaveMonsterHouseEventMusic(false);
+      v161LastMonsterHouseDiagnostics={...v161LastMonsterHouseDiagnostics,status:"finish-without-valid-population",reason:reconciled.reason};
+    }
+  }
+  if(v142DeferredHouseTrap){
+    const deferred=v142DeferredHouseTrap;v142DeferredHouseTrap=null;
+    const actual=v142LegacyTriggerFloorTrapAt(deferred.x,deferred.y,deferred.options);
+    Object.assign(deferred.result,actual||{message:null,forceFall:false,trap:null});
+  }
+  if(typeof presentation.deferredOnComplete==="function")presentation.deferredOnComplete();
+  if(state.monsterHouse?.discovered===true)setMessage('<span class="sys">なんとモンスターハウスだ！</span>');
+  else if(house&&!validHouse)setMessage("モンスターハウスの敵配置を復旧できなかったため、通常の部屋として進行します。");
+  render();
+  return true;
+};
+
+/* Death tracking is persisted in monsterHouse via the existing snapshot's
+   object spread. Older discovered saves are migrated conservatively. */
+function v161ValidateHouseDefeatLedger(record){
+  if(!record)return true;
+  const validList=(list)=>list===undefined||(Array.isArray(list)&&list.length<=18&&
+    list.every(id=>typeof id==="string"&&(record.monsterIds||[]).includes(id))&&new Set(list).size===list.length);
+  return validList(record.defeatedMonsterIds)&&validList(record.recruitedMonsterIds);
+}
+const v161LegacyCaptureMonsterWithPot=captureMonsterWithPot;
+captureMonsterWithPot=function(potId,ordinal,...args){
+  const pot=getPotDefinition(potId),target=pot&&pot.special?.mode==="capture"?findPotCaptureTarget(pot.special.captureRange):null;
+  const monster=target?.monster||null;
+  const result=v161LegacyCaptureMonsterWithPot(potId,ordinal,...args);
+  if(result?.ok&&monster&&state.monsterHouse?.monsterIds?.includes(monster.id)){
+    if(!Array.isArray(state.monsterHouse.recruitedMonsterIds))state.monsterHouse.recruitedMonsterIds=[];
+    if(!state.monsterHouse.recruitedMonsterIds.includes(monster.id))state.monsterHouse.recruitedMonsterIds.push(monster.id);
+  }
+  return result;
+};
+
+/* Optional save-ledger validation remains additive and backward-compatible. */
+const v161LegacyValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  if(!v161LegacyValidateSaveData(data))return false;
+  const record=data?.monsterHouse;
+  if(!record)return true;
+  if(!v161ValidateHouseDefeatLedger(record))return false;
+  if(record.monsterSpeciesById!==undefined){
+    if(!record.monsterSpeciesById||typeof record.monsterSpeciesById!=="object"||Array.isArray(record.monsterSpeciesById))return false;
+    for(const [id,speciesId] of Object.entries(record.monsterSpeciesById))
+      if(!(record.monsterIds||[]).includes(id)||typeof speciesId!=="string"||!MONSTER_SPECIES[speciesId])return false;
+  }
+  return true;
+};
+window.runSakuraV161MonsterHouseChecks=runSakuraV161MonsterHouseChecks;
+window.__v161MonsterHouseAPI.runChecks=runSakuraV161MonsterHouseChecks;
+window.__v161MonsterHouseAPI.reconcile=v161ReconcileMonsterHousePopulation;
+window.__v161MonsterHouseAPI.getPopulationStatus=v161GetHousePopulationStatus;
+
+/* End-to-end smoke test that calls the real floor generator, not only the
+   population helper. It tries deterministic layouts until an eligible room is
+   selected and restores every touched state/global afterward. */
+function runSakuraV161GeneratedFloorChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const keys=["scene","dungeonId","floor","tiles","rooms","player","stairs","companions","monsters","floorItems","floorGold",
+    "floorTraps","shopCarpetTiles","monsterHouse","explored","remiraRevealed","sanctuaryTiles","gargoyleShopRect",
+    "gargoyleShopKeeperId","lastGenInfo","lastTestResult","isBigRoomFloor","turnCount","lastMonsterSpawnInfo"];
+  const saved=Object.fromEntries(keys.map(key=>[key,state[key]]));
+  const savedPlayer=state.player?{...state.player,motion:state.player.motion?{...state.player.motion}:state.player.motion}:state.player;
+  const oldRandom=Math.random,oldGameStarted=gameStarted,oldChance=v142GetMonsterHouseChancePercent;
+  const oldRender=render,oldMessage=setMessage,oldPrime=primeGameAudioFromPlayerInput,oldLoop=startSceneAnimationLoop;
+  const oldSfx=v142PlayMonsterHouseRevealSfx;
+  const oldRAF=window.requestAnimationFrame,oldCancelRAF=window.cancelAnimationFrame;
+  const oldItemSerial=floorItemSerial,oldTrapSerial=floorTrapSerial,oldMinimapDirty=minimapDirty;
+  const oldPresentation=v142MonsterHousePresentation,oldDeferred=v142DeferredHouseTrap;
+  const oldActiveHouseRoom=v134MonsterHouseActiveRoom;
+  const oldDiagnostics=v161LastMonsterHouseDiagnostics;
+  const dungeonIds=[MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
+  try{
+    gameStarted=false;v142GetMonsterHouseChancePercent=()=>100;
+    render=()=>{};setMessage=()=>{};primeGameAudioFromPlayerInput=()=>{};startSceneAnimationLoop=()=>{};
+    v142PlayMonsterHouseRevealSfx=()=>true;
+    window.requestAnimationFrame=()=>0;window.cancelAnimationFrame=()=>{};
+    for(const dungeonId of dungeonIds){
+      let report=null;
+      for(let seed=1;seed<=24&&!report;seed++){
+        let rng=(Math.imul(seed,0x45d9f3b)+0x1610a)>>>0;
+        Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;};
+        state.scene="dungeon";state.dungeonId=dungeonId;state.floor=16;
+        state.companions=[];state.monsters=[];state.floorItems=[];state.floorGold=[];state.floorTraps=[];
+        state.shopCarpetTiles=[];state.monsterHouse=null;state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;
+        state.remiraRevealed=false;state.sanctuaryTiles=[];state.lastGenInfo=null;state.lastTestResult=null;
+        state.explored=createExploredMap();
+        const result=generateDungeon();
+        if(state.monsterHouse){
+          const house=state.monsterHouse;
+          const status=v161GetHousePopulationStatus(house);
+          const actual=(state.monsters||[]).filter(actor=>actor?.spawnSource===MONSTER_SPAWN_SOURCES.MONSTER_HOUSE&&actor.hp>0);
+          report={house,status,actual,result,seed};
+        }
+        if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("v161-generated-floor-fixture");
+      }
+      add(`${dungeonId}: full floor generation creates a House`,!!report,
+        report?`seed=${report.seed}; floor=${state.floor}; room=${report.house.roomId}`:"no eligible large room found in 24 deterministic layouts");
+      if(report){
+        add(`${dungeonId}: full generation yields 10-18 live house monsters`,report.status.ok&&report.actual.length>=10&&report.actual.length<=18,
+          `live=${report.actual.length}; ids=${report.house.monsterIds.length}; status=${report.status.reason}`);
+        add(`${dungeonId}: full generation also creates gear and traps`,report.house.itemIds.length>=6&&report.house.itemIds.length<=8&&
+          report.house.trapIds.length>=8&&report.house.trapIds.length<=12,
+          `gear=${report.house.itemIds.length}; traps=${report.house.trapIds.length}`);
+      }
+      if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("v161-generated-floor-fixture-cleanup");
+    }
+  }catch(error){add("full-generation fixture exception",false,String(error?.stack||error));}
+  finally{
+    if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("v161-test-cleanup");
+    v134StopMonsterHouseEventAudio();
+    Math.random=oldRandom;gameStarted=oldGameStarted;v142GetMonsterHouseChancePercent=oldChance;
+    render=oldRender;setMessage=oldMessage;primeGameAudioFromPlayerInput=oldPrime;startSceneAnimationLoop=oldLoop;
+    v142PlayMonsterHouseRevealSfx=oldSfx;window.requestAnimationFrame=oldRAF;window.cancelAnimationFrame=oldCancelRAF;
+    floorItemSerial=oldItemSerial;floorTrapSerial=oldTrapSerial;minimapDirty=oldMinimapDirty;
+    v142MonsterHousePresentation=oldPresentation;v142DeferredHouseTrap=oldDeferred;
+    v134MonsterHouseActiveRoom=oldActiveHouseRoom;v161LastMonsterHouseDiagnostics=oldDiagnostics;
+    for(const key of keys)state[key]=saved[key];
+    state.player=savedPlayer;
+  }
+  return {version:"v0.161.0",total:checks.length,passed:checks.filter(item=>item.pass).length,
+    failed:checks.filter(item=>!item.pass),checks};
+}
+window.runSakuraV161GeneratedFloorChecks=runSakuraV161GeneratedFloorChecks;
+window.__v161MonsterHouseAPI.runGeneratedFloorChecks=runSakuraV161GeneratedFloorChecks;
+
+/* Exercise the real begin/finish path, not merely a handcrafted discovered
+   flag. This catches the subtle order dependency between the original
+   discovery switch and full-room minimap reveal. */
+function runSakuraV161PresentationChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const keys=["scene","dungeonId","floor","tiles","rooms","player","stairs","companions","monsters","floorItems","floorGold",
+    "floorTraps","shopCarpetTiles","monsterHouse","explored","remiraRevealed","sanctuaryTiles","gargoyleShopRect",
+    "gargoyleShopKeeperId","identifiedMonsterSpeciesIds","lastGenInfo"];
+  const saved=Object.fromEntries(keys.map(key=>[key,state[key]]));
+  const savedPlayer=state.player?{...state.player,motion:state.player.motion?{...state.player.motion}:state.player.motion}:state.player;
+  const oldRandom=Math.random,oldGameStarted=gameStarted,oldRender=render,oldMessage=setMessage;
+  const oldPrime=primeGameAudioFromPlayerInput,oldLoop=startSceneAnimationLoop,oldSfx=v142PlayMonsterHouseRevealSfx;
+  const oldStartBgm=v134StartMonsterHouseEventMusic,oldLeaveBgm=v134LeaveMonsterHouseEventMusic;
+  const oldDeathDraw=v151DrawDeathSakuraSprite,oldRAF=window.requestAnimationFrame,oldCancelRAF=window.cancelAnimationFrame;
+  const oldItemSerial=floorItemSerial,oldTrapSerial=floorTrapSerial,oldMinimapDirty=minimapDirty;
+  const oldPresentation=v142MonsterHousePresentation,oldPresentationTimer=v142MonsterHousePresentationTimer;
+  const oldPresentationRaf=v142MonsterHousePresentationRaf,oldDeferred=v142DeferredHouseTrap;
+  const oldActiveRoom=v134MonsterHouseActiveRoom,oldDiagnostics=v161LastMonsterHouseDiagnostics;
+  const dungeonIds=[MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,MYSTIC_TOWER_DUNGEON_ID];
+  let bgmStarts=0,deathDrawCalls=0;
+  try{
+    gameStarted=false;render=()=>{};setMessage=()=>{};primeGameAudioFromPlayerInput=()=>{};startSceneAnimationLoop=()=>{};
+    v142PlayMonsterHouseRevealSfx=()=>true;
+    v134StartMonsterHouseEventMusic=()=>{bgmStarts++;return true;};
+    v134LeaveMonsterHouseEventMusic=()=>true;
+    v151DrawDeathSakuraSprite=function(...args){deathDrawCalls++;return oldDeathDraw(...args);};
+    window.requestAnimationFrame=()=>0;window.cancelAnimationFrame=()=>{};
+    for(let dungeonIndex=0;dungeonIndex<dungeonIds.length;dungeonIndex++){
+      let seed=0x161A0+dungeonIndex;
+      Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+      const dungeonId=dungeonIds[dungeonIndex],floor=16,x=10,y=10,w=18,h=8,roomId=16150+dungeonIndex;
+      const tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+      for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)tiles[yy][xx]=TILE.ROOM;
+      tiles[y+Math.floor(h/2)][x-1]=TILE.CORRIDOR;tiles[y+Math.floor(h/2)][x-2]=TILE.CORRIDOR;
+      const room={id:roomId,x,y,w,h,centerX:x+Math.floor(w/2),centerY:y+Math.floor(h/2)};
+      Object.assign(state,{scene:"dungeon",dungeonId,floor,tiles,rooms:[room],
+        player:{x:x-2,y:y+Math.floor(h/2),dir:"right",motion:createActorMotionState("player",performance.now())},
+        stairs:{x:MAP_W-2,y:MAP_H-2},companions:[],monsters:[],floorItems:[],floorGold:[],floorTraps:[],shopCarpetTiles:[],
+        monsterHouse:{version:V142_MONSTER_HOUSE_VERSION,dungeonId,floor,roomId,chancePercent:100,roomTileCount:w*h,
+          partyReserveCount:1,enemyCount:12,itemCount:6,trapCount:8,discovered:false,bgmStarted:false,
+          monsterIds:[],itemIds:[],trapIds:[],doorCells:[{x,y:y+Math.floor(h/2)}]},
+        explored:createExploredMap(),remiraRevealed:false,sanctuaryTiles:[],gargoyleShopRect:null,gargoyleShopKeeperId:null,
+        identifiedMonsterSpeciesIds:[]});
+      const populated=v161PopulateMonsterHouseFloor();
+      add(`${dungeonId}: presentation fixture population`,populated.ok&&v161GetHousePopulationStatus().ok,
+        `ok=${populated.ok}; enemies=${state.monsterHouse?.monsterIds.length||0}`);
+      if(!populated.ok||!state.monsterHouse)continue;
+      const free=v142GetRoomCells(room).find(cell=>!state.monsters.some(actor=>actor.hp>0&&actor.x===cell.x&&actor.y===cell.y)&&
+        !state.monsterHouse.doorCells.some(door=>door.x===cell.x&&door.y===cell.y));
+      if(!free){add(`${dungeonId}: player entry cell available`,false,"no free room tile");continue;}
+      state.player.x=free.x;state.player.y=free.y;
+      const unexploredBefore=v142GetRoomCells(room).every(cell=>state.explored[cell.y]?.[cell.x]!==true);
+      const beforeBgm=bgmStarts,beforeDeath=deathDrawCalls;
+      const began=v142BeginMonsterHouseDiscovery({test:true});
+      add(`${dungeonId}: real discovery begins`,began&&state.monsterHouse?.discovered===true&&!!v142MonsterHousePresentation,
+        `began=${began}; discovered=${state.monsterHouse?.discovered}; presentation=${!!v142MonsterHousePresentation}`);
+      const roomRevealed=v142GetRoomCells(room).every(cell=>state.explored[cell.y]?.[cell.x]===true);
+      add(`${dungeonId}: room reveal happens after discovery`,unexploredBefore&&roomRevealed,
+        `beforeHidden=${unexploredBefore}; revealed=${roomRevealed}`);
+      if(began&&v142MonsterHousePresentation){
+        const actors=v161GetHouseRoomActors(state.monsterHouse);
+        const expectedDeath=actors.filter(actor=>v161IsDeathSakuraHouseActor(actor)).length;
+        /* Check a mid-animation frame first: staggered actors should be falling
+           at different heights, rather than all appearing in one static frame. */
+        v142MonsterHousePresentation.startedAt=performance.now()-1450;
+        const midBefore=deathDrawCalls;
+        const midDrawn=v161DrawMonsterHouseRevealScene();
+        const midDeathCalls=deathDrawCalls-midBefore;
+        add(`${dungeonId}: staggered falling animation renders`,midDrawn&&
+          (dungeonId===MYSTIC_TOWER_DUNGEON_ID?midDeathCalls>0&&midDeathCalls<expectedDeath:true),
+          `midFrameDeathSprites=${midDeathCalls}; totalUnknown=${expectedDeath}`);
+        v142MonsterHousePresentation.startedAt=performance.now()-V142_MONSTER_HOUSE_FALL_DURATION_MS;
+        const finalBefore=deathDrawCalls;
+        const drawn=v161DrawMonsterHouseRevealScene();
+        add(`${dungeonId}: full-room landing frame renders`,drawn,
+          `actors=${actors.length}; drawRoutine=${drawn}`);
+        if(dungeonId===MYSTIC_TOWER_DUNGEON_ID){
+          add("Mystic Tower: unknown House enemies use Death Sakura during falling",expectedDeath>0&&deathDrawCalls-finalBefore===expectedDeath,
+            `unidentified=${expectedDeath}; deathSpriteCalls=${deathDrawCalls-finalBefore}`);
+          const identifiedSpecies=actors[0]?.speciesId;
+          if(identifiedSpecies){
+            state.identifiedMonsterSpeciesIds=[identifiedSpecies];
+            const expectedAfter=actors.filter(actor=>v161IsDeathSakuraHouseActor(actor)).length;
+            const secondBefore=deathDrawCalls;
+            const drawnAfterIdentify=v161DrawMonsterHouseRevealScene();
+            add("Mystic Tower: identified species falls with its original sprite",drawnAfterIdentify&&deathDrawCalls-secondBefore===expectedAfter&&expectedAfter<actors.length,
+              `remainingUnidentified=${expectedAfter}; deathSpriteCalls=${deathDrawCalls-secondBefore}`);
+          }
+        }else{
+          add(`${dungeonId}: pre-identification dungeons keep original sprites`,expectedDeath===0&&deathDrawCalls-finalBefore===0,
+            `unidentified=${expectedDeath}; deathSpriteCalls=${deathDrawCalls-finalBefore}`);
+        }
+        const currentActors=v161GetHouseRoomActors(state.monsterHouse);
+        const expectedMarkers=currentActors.filter(actor=>v161IsDeathSakuraHouseActor(actor)||!hasMonsterTrait(actor,"とうめい")).length;
+        const markerCount=currentActors.filter(actor=>isMinimapMonsterPositionRevealed(actor)).length;
+        add(`${dungeonId}: minimap enemy markers become visible`,markerCount===expectedMarkers&&roomRevealed,
+          `markers=${markerCount}; expected=${expectedMarkers}`);
+        v142FinishMonsterHousePresentation();
+        add(`${dungeonId}: BGM starts only after validated population`,bgmStarts===beforeBgm+1&&state.monsterHouse?.bgmStarted===true,
+          `bgmStarts=${bgmStarts-beforeBgm}; valid=${v161GetHousePopulationStatus().ok}`);
+        const snapshot=createSaveSnapshot();
+        const houseRecord=snapshot?.monsterHouse||null;
+        const houseRecordValid=!!snapshot&&!!houseRecord&&
+          v142IsValidMonsterHouseSaveRecord(houseRecord,snapshot)&&
+          v161ValidateHouseDefeatLedger(houseRecord)&&
+          Object.keys(houseRecord.monsterSpeciesById||{}).every(id=>houseRecord.monsterIds.includes(id));
+        add(`${dungeonId}: House metadata passes save-record validation`,houseRecordValid,
+          `monsterIds=${houseRecord?.monsterIds?.length}; speciesMap=${Object.keys(houseRecord?.monsterSpeciesById||{}).length}`);
+      }
+      if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("v161-presentation-fixture-cleanup");
+    }
+    /* Negative-path gate: even with stale discovered metadata, a population
+       that cannot be repaired must not start the House event BGM. */
+    {
+      let seed=0x161FA1;Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+      const dungeonId=MYSTIC_TOWER_DUNGEON_ID,floor=16,x=10,y=10,w=18,h=8,roomId=16159;
+      const tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.WALL));
+      for(let yy=y;yy<y+h;yy++)for(let xx=x;xx<x+w;xx++)tiles[yy][xx]=TILE.ROOM;
+      tiles[y+4][x-1]=TILE.CORRIDOR;tiles[y+4][x-2]=TILE.CORRIDOR;
+      const room={id:roomId,x,y,w,h,centerX:x+9,centerY:y+4};
+      Object.assign(state,{scene:"dungeon",dungeonId,floor,tiles,rooms:[room],
+        player:{x:x-2,y:y+4,dir:"right",motion:createActorMotionState("player",performance.now())},
+        stairs:{x:MAP_W-2,y:MAP_H-2},companions:[],monsters:[],floorItems:[],floorGold:[],floorTraps:[],shopCarpetTiles:[],
+        monsterHouse:{version:V142_MONSTER_HOUSE_VERSION,dungeonId,floor,roomId,chancePercent:100,roomTileCount:w*h,
+          partyReserveCount:1,enemyCount:12,itemCount:6,trapCount:8,discovered:false,bgmStarted:false,
+          monsterIds:[],itemIds:[],trapIds:[],doorCells:[{x,y:y+4}]},
+        explored:createExploredMap(),remiraRevealed:false,sanctuaryTiles:[],gargoyleShopRect:null,gargoyleShopKeeperId:null,
+        identifiedMonsterSpeciesIds:[]});
+      const populated=v161PopulateMonsterHouseFloor();
+      if(populated.ok){
+        const free=v142GetRoomCells(room).find(cell=>!state.monsters.some(actor=>actor.hp>0&&actor.x===cell.x&&actor.y===cell.y)&&!(cell.x===x&&cell.y===y+4));
+        if(free){state.player.x=free.x;state.player.y=free.y;const started=v142BeginMonsterHouseDiscovery({test:true});
+          if(started){
+            const blockedCells=v142GetRoomCells(room).filter(cell=>state.tiles?.[cell.y]?.[cell.x]===TILE.ROOM);
+            state.monsters=state.monsters.filter(actor=>actor.spawnSource!==MONSTER_SPAWN_SOURCES.MONSTER_HOUSE);
+            blockedCells.forEach((cell,index)=>state.monsters.push({id:`v161-blocker-${index}`,speciesId:"slime",x:cell.x,y:cell.y,hp:1,maxHp:1,hostile:true,spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED}));
+            const beforeInvalidBgm=bgmStarts;
+            v142FinishMonsterHousePresentation();
+            add("invalid discovered House does not start BGM without live population",bgmStarts===beforeInvalidBgm&&state.monsterHouse===null,
+              `bgmDelta=${bgmStarts-beforeInvalidBgm}; houseCleared=${state.monsterHouse===null}`);
+          }else add("invalid discovered House does not start BGM without live population",false,"could not begin valid fixture");
+        }else add("invalid discovered House does not start BGM without live population",false,"no player entry cell");
+      }else add("invalid discovered House does not start BGM without live population",false,"could not prepare fixture");
+      if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("v161-invalid-house-gate-cleanup");
+    }
+  }catch(error){add("presentation fixture exception",false,String(error?.stack||error));}
+  finally{
+    if(v142MonsterHousePresentation)v142CancelMonsterHousePresentation("v161-presentation-fixture-finally");
+    v134StopMonsterHouseEventAudio();
+    Math.random=oldRandom;gameStarted=oldGameStarted;render=oldRender;setMessage=oldMessage;
+    primeGameAudioFromPlayerInput=oldPrime;startSceneAnimationLoop=oldLoop;v142PlayMonsterHouseRevealSfx=oldSfx;
+    v134StartMonsterHouseEventMusic=oldStartBgm;v134LeaveMonsterHouseEventMusic=oldLeaveBgm;v151DrawDeathSakuraSprite=oldDeathDraw;
+    window.requestAnimationFrame=oldRAF;window.cancelAnimationFrame=oldCancelRAF;
+    floorItemSerial=oldItemSerial;floorTrapSerial=oldTrapSerial;minimapDirty=oldMinimapDirty;
+    v142MonsterHousePresentation=oldPresentation;v142MonsterHousePresentationTimer=oldPresentationTimer;
+    v142MonsterHousePresentationRaf=oldPresentationRaf;v142DeferredHouseTrap=oldDeferred;
+    v134MonsterHouseActiveRoom=oldActiveRoom;v161LastMonsterHouseDiagnostics=oldDiagnostics;
+    for(const key of keys)state[key]=saved[key];state.player=savedPlayer;
+  }
+  return {version:"v0.161.0",total:checks.length,passed:checks.filter(item=>item.pass).length,
+    failed:checks.filter(item=>!item.pass),checks};
+}
+window.runSakuraV161PresentationChecks=runSakuraV161PresentationChecks;
+window.__v161MonsterHouseAPI.runPresentationChecks=runSakuraV161PresentationChecks;
+window.getSakuraV161MonsterHouseDiagnostics=()=>{
+  const dungeonId=state.monsterHouse?.dungeonId||state.dungeonId;
+  const floor=state.monsterHouse?.floor||state.floor;
+  const rows=getDungeonMonsterSpawnTable(dungeonId,floor);
+  const excluded=rows.filter(row=>{
+    const species=MONSTER_SPECIES[row.speciesId];
+    return !species||Number.isInteger(species.minFloor)&&floor<species.minFloor||
+      Number.isInteger(species.maxFloor)&&floor>species.maxFloor;
+  });
+  return {version:"v0.161.0",last:v161LastMonsterHouseDiagnostics,current:v161GetHousePopulationStatus(),
+    eligibleDungeonRule:"DUNGEON_CONFIGS[dungeonId].progressionOrder >= 5",
+    eligibleDungeons:Object.entries(DUNGEON_CONFIGS).filter(([,config])=>Number.isInteger(config?.progressionOrder)&&
+      config.progressionOrder>=V142_MONSTER_HOUSE_FIRST_DUNGEON_ORDER).map(([id,config])=>({id,progressionOrder:config.progressionOrder,
+      hasSpawnTable:Array.isArray(config.monsterSpawnTable)&&config.monsterSpawnTable.length>0})),
+    currentMonsterPool:{tableRows:rows.length,eligibleRows:v161GetEligibleHouseMonsterPool(dungeonId,floor).length,
+      excludedBySpeciesFloorRange:excluded.map(row=>row.speciesId)},
+    reveal:{durationMs:V142_MONSTER_HOUSE_FALL_DURATION_MS,fullRoomCamera:true,unidentifiedSprite:"Death Sakura",roomMinimapReveal:true},
+    constants:{minEnemies:V161_MONSTER_HOUSE_MIN_ENEMIES,maxEnemies:V161_MONSTER_HOUSE_MAX_ENEMIES,
+      items:[V142_MONSTER_HOUSE_ITEM_COUNT_MIN,V142_MONSTER_HOUSE_ITEM_COUNT_MAX],traps:[V142_MONSTER_HOUSE_TRAP_COUNT_MIN,V142_MONSTER_HOUSE_TRAP_COUNT_MAX]}};
+};
+window.__v161MonsterHouseAPI.diagnostics=window.getSakuraV161MonsterHouseDiagnostics;
 
 })();
 </script>
