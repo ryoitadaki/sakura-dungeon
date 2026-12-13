@@ -942,3 +942,12 @@ assets/audio/
 - 腐った液 permanently lowers Sakura's equipped shield enhancement by 1 (except rustproof/plated shields), or temporarily lowers monster defense for 6–8 turns.
 - Kept アイテムを盗む / 盾弾き / 武器弾き enemy-only.
 - Boss-only traits and all existing floor intervals / combat stats remain unchanged.
+
+
+## v0.157.0 — Title screen redesign
+
+- Replaced the plain title background with an original high-quality fantasy illustration of Sakura and monster companions.
+- Added responsive desktop and smartphone layouts, refined typography, an accessible menu panel, and improved button styling.
+- Preserved all existing title controls, backup restore behavior, title BGM behavior, and save compatibility.
+- The title illustration is embedded in `index.html` for standalone use and also included at `assets/title/title-screen-adventure.webp`.
+- Game logic and save formats are unchanged.
