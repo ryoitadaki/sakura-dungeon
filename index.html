@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- v0.159.0: repaired button hitboxes and legacy title styles with native functional controls. -->
+<!-- v0.160.0: fix title overlay visibility after entering village / dungeon; preserve v0.159.0 layout and controls. -->
 
 <!-- v0.140.0: Adds the fully original Moon Palace soundtrack to the existing BGM theater only. The planned 100-floor dungeon, maps, monsters, and floor logic remain unimplemented. -->
 <html lang="ja">
@@ -848,7 +848,8 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
   /* v0.159.0: align native controls precisely with the printed portrait artwork. */
   #title-screen.title-screen-v159{
     position:fixed!important;inset:0!important;z-index:50!important;
-    display:flex!important;align-items:center!important;justify-content:center!important;
+    /* Keep display non-important so the existing inline display:none transition works. */
+    display:flex;align-items:center!important;justify-content:center!important;
     box-sizing:border-box!important;width:100vw!important;height:var(--app-height,100vh)!important;
     min-height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;
     isolation:isolate!important;background:radial-gradient(ellipse at 50% 24%,#2877c4 0%,#123b77 55%,#071a3d 100%)!important;
@@ -977,6 +978,15 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     }
   }
   @media(prefers-reduced-motion:reduce){#title-screen.title-screen-v159 .title-v159-hotspot{transition:none!important;}}
+
+  /* v0.160.0: use ordinary CSS display:flex above, allowing the existing
+     inline element.style.display="none" transition to take precedence.
+     Also honor the semantic hidden attribute if a future flow uses it. */
+  #title-screen.title-screen-v159[hidden]{
+    display:none!important;
+    visibility:hidden!important;
+    pointer-events:none!important;
+  }
 </style>
 
 </head>
@@ -1243,7 +1253,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 <script>
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.159.0
+   Version: v0.160.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
