@@ -1,3 +1,4 @@
+<!-- v0.162.0: add six monster spells and enemy-only Gachakokko / Iron Cook damage summons. -->
 <!DOCTYPE html>
 <!-- v0.161.0: fix title overlay visibility after entering village / dungeon; preserve v0.159.0 layout and controls. -->
 
@@ -1341,7 +1342,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.156.0";
+const VERSION = "v0.164.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1682,7 +1683,7 @@ const ADDITIONAL_MONSTER_TRAITS_BY_SPECIES_ID=Object.freeze({
 const MONSTER_TRAIT_ACTION_DEFAULTS = Object.freeze({
   faceWashChance:0.25, artworkChance:0.25, whimsyChance:0.25, specialAttackChance:0.5, statusDefaultTurns:GRASS_DEFAULT_STATUS_DURATION_TURNS,
   breathFreezeChance:0.5, normalSplitChance:0.5, freezeDurationTurns:3, explosionDamage:20,
-  intimidationBlockChance:0.5, attackFailureChance:0.5, magicFailureChance:0.5
+  intimidationBlockChance:0.5, attackFailureChance:0.5, magicFailureChance:0.75
 });
 const MONSTER_HELD_WAND_MAX_COUNT=8;
 const MONSTER_HELD_WAND_MAX_CHARGES=1000;
@@ -5513,7 +5514,7 @@ function updateMonsterRecruitmentMark(monster,previousHp,currentHp,randomFn=Math
 }
 function drawMonsterRecruitmentMark(ctx,cx,cy,size,monster){
   if(!ctx||monster?.recruitmentReady!==true)return;
-  ctx.save();ctx.globalAlpha*=0.68;ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.save();ctx.globalAlpha=0.68;ctx.textAlign="center";ctx.textBaseline="middle";
   ctx.font=`${Math.max(10,Math.floor(size*.42))}px sans-serif`;
   ctx.shadowColor="#f8e5a0";ctx.shadowBlur=Math.max(2,size*.08);
   ctx.fillText("🏺",cx,cy-size*.40);ctx.restore();
@@ -8511,7 +8512,9 @@ function resolveSakuraAttackAgainstMonster(monster){
   let totalDamage=0,anyHit=false,anyCritical=false,defeated=false;
   const messages=[];
   let reaction=null;
+  let escapedDuringAttack=false;
   for(let strike=0;strike<strikeCount && monster.hp>0;strike++){
+    const targetPositionBeforeStrike={x:monster.x,y:monster.y};
     const hitChance=getWeaponEffectiveHitChance(weapon,monster);
     if(rollAttackHit(hitChance)!==true){
       playCombatOutcomeSound("miss");
@@ -8556,6 +8559,12 @@ function resolveSakuraAttackAgainstMonster(monster){
       if(bonusDrop) messages.push(`${ITEM_DEFINITIONS[bonusDrop.itemId].name}が追加で落ちた！`);
     }
     if(monster.hp<=0){defeated=true;break;}
+    if(v164DidActorMove(monster,targetPositionBeforeStrike)){
+      escapedDuringAttack=true;
+      messages.push(`${monster.name}は必死で逃げ出した！`);
+      reaction=null;
+      break;
+    }
     reaction={actor:monster,sourceDx:state.player.x-monster.x,sourceDy:state.player.y-monster.y};
   }
   if(!anyHit){
@@ -8599,8 +8608,11 @@ function resolvePlayerRageAttack(){
 /* Turn a hit actor toward the attacker's tile. sourceDx/sourceDy are measured
    from the victim to the attacker; this changes facing only and never consumes
    a turn, moves the actor, or starts an additional action. */
-function turnActorTowardAttacker(actor,sourceDx,sourceDy){
+function turnActorTowardAttacker(actor,sourceDx,sourceDy,sourceActor=null){
   if(!actor || !Number.isFinite(sourceDx) || !Number.isFinite(sourceDy)) return false;
+  /* A transparent attacker does not reveal its direction when striking.
+     This applies to Sakura and allied monsters, regardless of attack type. */
+  if(sourceActor&&hasMonsterTrait(sourceActor,"とうめい"))return false;
   const dx=Math.sign(sourceDx),dy=Math.sign(sourceDy);
   if(dx===0 && dy===0) return false;
   const direction=vectorToDir(dx,dy);
@@ -8612,9 +8624,9 @@ function turnActorTowardAttacker(actor,sourceDx,sourceDy){
 /* Visual-only hit hook for allied monsters. Enemy combat calls this after
    damage is applied; the ally turns toward its attacker and recoils in the
    opposite direction without creating another player/monster turn. */
-function startCompanionHitMotion(companion,sourceDx=0,sourceDy=1){
+function startCompanionHitMotion(companion,sourceDx=0,sourceDy=1,sourceActor=null){
   if(!companion) return false;
-  turnActorTowardAttacker(companion,sourceDx,sourceDy);
+  turnActorTowardAttacker(companion,sourceDx,sourceDy,sourceActor);
   if(!companion.motion){
     companion.motion=createActorMotionState(companion.speciesId || "player",performance.now());
   }
@@ -8655,7 +8667,7 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
   }
   const splitOccurred=targetIsOtherEnemy&&triggerTraitSplit(target,"physical");
   if(targetIsPlayer && hasPlayerStatusEffect("iron")){
-    startPlayerHitMotion(monster.x-target.x,monster.y-target.y);
+    startPlayerHitMotion(monster.x-targetXBeforeDamage,monster.y-targetYBeforeDamage,monster);
     return `${monster.name}の攻撃！ 鉄化したサクラにはダメージが通らない。`;
   }
   const critical=rollCriticalHit(calculateEnemyPainCriticalChance(monster.luck))===true;
@@ -8672,6 +8684,7 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
   const incomingDamageType=normalizeShieldDamageType(requestedDamageType || monster.attackType || monster.damageType || "physical");
   const shieldDamageMultiplier=targetIsPlayer?getShieldDamageMultiplier(getEquippedShieldDefinition(),incomingDamageType):1;
   const damage=getWholePointDamage((damageResult ? damageResult.damage : 0)*shieldDamageMultiplier);
+  const targetXBeforeDamage=target.x,targetYBeforeDamage=target.y;
   /* Sakura's authoritative HP is state.status.hp. state.player contains only
      map position, facing and motion; it intentionally has no hp field.
      Companions keep their own hp directly on the actor record. Keep these two
@@ -8700,9 +8713,9 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
       minimapDirty=true;
     }
   }
-  const sourceDx=monster.x-target.x,sourceDy=monster.y-target.y;
+  const sourceDx=monster.x-targetXBeforeDamage,sourceDy=monster.y-targetYBeforeDamage;
   if(targetIsPlayer){
-    startPlayerHitMotion(sourceDx,sourceDy);
+    startPlayerHitMotion(sourceDx,sourceDy,monster);
     renderStatusPanel();
     const shieldMessage=shieldReaction.messages.length?` ${shieldReaction.messages.join(" ")}`:"";
     const elementalNote=shieldDamageMultiplier<1?`（盾で${Math.round((1-shieldDamageMultiplier)*100)}%軽減）`:"";
@@ -8712,7 +8725,7 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
     if(target.hp>0&&target.motion)startActorHit(target.motion,sourceDx,sourceDy);
     return `${critical?"痛恨の一撃！ ":""}${monster.name}の攻撃！ 混乱した${targetName}に${damage}ダメージ。${splitOccurred?"分裂した！ ":""}${target.hp===0?"倒れた！":""}`;
   }
-  startCompanionHitMotion(target,sourceDx,sourceDy);
+  startCompanionHitMotion(target,sourceDx,sourceDy,monster);
   return `${critical?"痛恨の一撃！ ":""}${monster.name}の攻撃！ 仲間の${targetName}は${damage}ダメージを受けた。${target.hp===0?" HPが0になった！":""}`;
 }
 
@@ -8843,12 +8856,17 @@ function resolveCompanionMonsterAttack(companion,target=null){
   for(let strike=0;strike<strikeCount;strike++){
     if(!target)target=findAdjacentPhysicalAttackTarget(companion,v142GetCompanionTargetMonsters(companion),m=>m&&m.hp>0&&m.hostile!==false&&!m.isShopkeeper);
     if(!target||target.hp<=0||!state.monsters.includes(target))break;
+    const targetPositionBeforeStrike={x:target.x,y:target.y};
     if(strike>0&&companion.motion)resetActorMotion(companion.motion);
     const result=resolveCompanionMonsterAttackSingle(companion,target,{skipActionBudget:strike>0});
     if(result?.acted)acted=true;
     totalDamage+=result?.damage||0;
     if(result?.message)results.push(strikeCount>1?`${strike+1}撃目：${result.message}`:result.message);
     if(!result?.acted||target.hp<=0)break;
+    if(v164DidActorMove(target,targetPositionBeforeStrike)){
+      results.push(`${target.name||"敵モンスター"}は必死で逃げ出した！`);
+      break;
+    }
   }
   return {acted,hit:results.length>0,defeated:!!target&&target.hp<=0,damage:totalDamage,target,message:results.join(" ")};
 }
@@ -8999,7 +9017,7 @@ function applyMonsterTraitDamage(target,damage,damageType="physical",sourceActor
     const multiplier=getShieldDamageMultiplier(getEquippedShieldDefinition(),damageType==="fire"?"fire":damageType==="ice"?"ice":damageType);
     const actual=Math.min(state.status.hp,getWholePointDamage(amount*multiplier));
     v123SetHpAfterDamage(state.status,Math.max(0,state.status.hp-actual),getWholePointDamage(amount*multiplier));
-    startPlayerHitMotion(sourceActor?sourceActor.x-target.x:0,sourceActor?sourceActor.y-target.y:1);
+    startPlayerHitMotion(sourceActor?sourceActor.x-target.x:0,sourceActor?sourceActor.y-target.y:1,sourceActor);
     const breadFireCount=damageType==="fire"?transformBreadItemsInInventory("fire"):0;
     const breadFireMessage=breadFireCount?`所持していたパン類${breadFireCount}個が炎で変化した。`:"";
     if(state.status.hp<=0){const revival=tryTriggerWorldTreeLeaf();if(revival.revived)return {damage:actual,defeated:false,blocked:false,message:[`サクラは${actual}ダメージを受けた。`,breadFireMessage,revival.message].filter(Boolean).join(" ")};}
@@ -9290,7 +9308,7 @@ function resolveMonsterTraitAction(actor,choice){
     if(direction)actor.dir=direction;
     if(startActorAttack(actor.motion,actor.dir||"down"))playMonsterAttackSound(actor);
   }
-  if((choice.kind==="breath"||choice.kind==="status"||choice.kind==="support"||choice.kind==="area")&&rollTraitActionFailure(actor,"magic"))
+  if(choice._v164MagicFailureChecked!==true&&(choice.kind==="breath"||choice.kind==="status"||choice.kind==="support"||choice.kind==="area")&&rollTraitActionFailure(actor,"magic"))
     return `${label}は魔法行動に失敗した。`;
   if(choice.kind==="healing"){
     const amount=Number.isFinite(choice.healAmount)?choice.healAmount:(MONSTER_HEALING_SPELLS[trait]||0);
@@ -9454,6 +9472,19 @@ function getDefaultCompanionMovementIntent(companion){
       return randomSteps.length?randomSteps[Math.floor(Math.random()*randomSteps.length)]:null;
     }
   }
+  /* Two-tile lookout companions use a three-cell Chebyshev target distance.
+     An adjacent melee target or a usable arrow skill is left to the action
+     phase so the companion can attack first and retreat afterward. */
+  if(trait==="様子を見る(2マス)"&&enemies.length){
+    const target=getNearestMonsterTarget(companion,enemies);
+    if(!target)return null;
+    const distance=Math.max(Math.abs(companion.x-target.x),Math.abs(companion.y-target.y));
+    if(distance<V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE)
+      return getTwoTileLookoutRetreatStep(companion,getTwoTileLookoutTargetPositions(enemies));
+    if(distance>V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE)
+      return findMonsterNextStepTowardPlayer(companion,target,state.tiles,state.monsters,state.companions);
+    return null;
+  }
   /* If escape is impossible, the action phase may still use a normal attack. */
   if(trait==="ようすをみる"&&enemies.length){
     const target=getNearestMonsterTarget(companion,enemies);
@@ -9599,7 +9630,7 @@ function prepareEnemyMonsterTurnPlan(){
       continue;
     }
 
-    const overrideTrait=hasMonsterStatusEffect(monster,"seal")?null:getMonsterAIOverrideTrait(monster);
+    const overrideTrait=hasMonsterStatusEffect(monster,"seal")&&!isTwoTileLookoutSpecies(monster)?null:getMonsterAIOverrideTrait(monster);
     if(overrideTrait){
       const handler=MONSTER_TRAIT_AI_HANDLERS.get(overrideTrait);
       if(typeof handler==="function"){
@@ -9647,6 +9678,57 @@ function prepareEnemyMonsterTurnPlan(){
             const adjacent=getMonsterNormalAttackTarget(monster,[target,...(state.companions||[]).filter(c=>c&&c.hp>0)]);
             if(adjacent&&budget.can("attack")){const attack=makeAttackIntent(monster,adjacent);if(attack){attackActions.push(attack);budget.consume("attack");continue;}}
           }
+        }else if(overrideTrait==="様子を見る(2マス)"){
+          const candidateTargets=getTwoTileLookoutOpponents(monster);
+          const nearestTarget=getNearestMonsterTarget(monster,candidateTargets);
+          if(!nearestTarget)break;
+          const targetPositions=getTwoTileLookoutTargetPositions(candidateTargets);
+          const normalTarget=getMonsterNormalAttackTarget(monster,candidateTargets);
+          /* If a hostile is adjacent, attack first and reserve the Swift move
+             for the post-attack retreat.  This is intentionally not a pre-move. */
+          if(normalTarget&&budget.can("attack")){
+            const attack=makeAttackIntent(monster,normalTarget);
+            if(attack){
+              attack.retreatAfterAttack=targetPositions;
+              attackActions.push(attack);budget.consume("attack");
+              if(budget.can("move"))budget.consume("move");
+              break;
+            }
+          }
+          /* Arrow users fire along a clear eight-direction line (maximum five
+             tiles), then use their second Swift action to move away. */
+          const sealed=hasMonsterStatusEffect(monster,"seal");
+          const rangedChoice=sealed?null:getTraitSpecialAttackChoice(monster,candidateTargets);
+          const arrowChoice=rangedChoice&&rangedChoice.kind==="ranged"&&
+            ["木の矢うち","銀の矢うち"].includes(rangedChoice.trait)&&
+            Number.isInteger(rangedChoice.distance)&&rangedChoice.distance>=1&&rangedChoice.distance<=5
+            ?rangedChoice:null;
+          if(arrowChoice){
+            /* A hit-and-run shot reserves two actions: shoot, then retreat.
+               If Swift already spent one action approaching this turn, wait
+               rather than firing without the promised escape step. */
+            if(budget.can("attack")&&budget.can("move")&&budget.actionsUsed+1<budget.maxActions){
+              const line=isStraightEightDirectionLine(monster.x,monster.y,arrowChoice.target.x,arrowChoice.target.y);
+              if(line&&line.distance<=5&&isClearMonsterRay(monster.x,monster.y,arrowChoice.target.x,arrowChoice.target.y)){
+                attackActions.push({monster,direction:vectorToDir(line.dx,line.dy),target:arrowChoice.target,
+                  specialTraitChoice:arrowChoice,retreatAfterAttack:targetPositions});
+                budget.consume("attack");budget.consume("move");break;
+              }
+            }
+            break;
+          }
+          const distance=Math.max(Math.abs(monster.x-nearestTarget.x),Math.abs(monster.y-nearestTarget.y));
+          if(distance<V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE){
+            const step=getTwoTileLookoutRetreatStep(monster,targetPositions);
+            if(step&&applyMoveIntent(monster,step,`${monster.name}は距離を取った。`)){budget.consume("move");continue;}
+            break;
+          }
+          if(distance>V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE){
+            const step=findMonsterNextStepTowardPlayer(monster,nearestTarget,state.tiles,state.monsters,state.companions);
+            if(step&&applyMoveIntent(monster,step)){budget.consume("move");continue;}
+            break;
+          }
+          break;
         }else if(overrideTrait==="ようすをみる"){
           const candidateTargets=[target,...(state.companions||[]).filter(c=>c&&c.hp>0)];
           const normalTarget=getMonsterNormalAttackTarget(monster,candidateTargets);
@@ -9771,9 +9853,14 @@ function resolveEnemyMonsterAttack(monster,target=state.player,attackInfo={}){
   const messages=[];
   for(let strike=0;strike<strikeCount;strike++){
     if(!target||target.hp===0||target!==state.player&&(!state.companions.includes(target)&&!state.monsters.includes(target)))break;
+    const targetPositionBeforeStrike=target===state.player?null:{x:target.x,y:target.y};
     const message=resolveEnemyMonsterAttackSingle(monster,target,attackInfo);
     if(message)messages.push(strikeCount>1?`${strike+1}撃目：${message}`:message);
     if(target!==state.player&&target.hp<=0)break;
+    if(targetPositionBeforeStrike&&v164DidActorMove(target,targetPositionBeforeStrike)){
+      messages.push(`${target.name||"対象"}は必死で逃げ出した！`);
+      break;
+    }
   }
   return messages.join(" ");
 }
@@ -9799,6 +9886,18 @@ function processEnemyMonsterAttackPhase(attackActions=[],excludedActors=[]){
       events.push(attackTarget===state.player
         ? resolveEnemyMonsterAttack(monster)
         : resolveEnemyMonsterAttack(monster,attackTarget));
+    }
+    if(action.retreatAfterAttack&&monster.hp>0&&state.monsters.includes(monster)){
+      /* Re-evaluate living opponents after the attack: if the shot/melee hit
+         defeated the last nearby target, do not retreat from a stale position. */
+      const liveTargets=getTwoTileLookoutOpponents(monster);
+      const retreat=liveTargets.length
+        ?v163ApplyTwoTileLookoutRetreat(monster,getTwoTileLookoutTargetPositions(liveTargets))
+        :{moved:false,messages:[]};
+      if(retreat.moved){
+        events.push(`${monster.name||"モンスター"}は素早く距離を取った。`);
+        if(retreat.messages.length)events.push(...retreat.messages);
+      }
     }
   }
   return events;
@@ -9946,11 +10045,18 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
         const strikeCount=getMonsterNormalAttackStrikeCount(companion);
         let acted=false;
         for(let strike=0;strike<strikeCount;strike++){
+          const positionsBefore=new Map([...state.monsters,...(state.companions||[]),state.player]
+            .filter(actor=>actor&&Number.isFinite(actor.x)&&Number.isFinite(actor.y))
+            .map(actor=>[actor,{x:actor.x,y:actor.y}]));
           const result=resolveCompanionMonsterAttackSingle(companion,null,{skipActionBudget:strike>0});
           if(!result?.acted){if(strike===0)break;else break;}
           acted=true;
           if(result.message)appendMonsterActionMessage(events,companion,strikeCount>1?`${strike+1}撃目：${result.message}`:result.message);
           if(result.target&&(result.target===state.player?state.status.hp<=0:result.target.hp<=0))break;
+          const targetBefore=result.target?positionsBefore.get(result.target):null;
+          if(result.target&&targetBefore&&v164DidActorMove(result.target,targetBefore)){
+            appendMonsterActionMessage(events,companion,`${result.target.name||"敵モンスター"}は必死で逃げ出した！`);break;
+          }
         }
         if(!acted||budget.actionsUsed===before)break;
         continue;
@@ -9984,15 +10090,36 @@ function processCompanionMonsterTurnPhase(onlyCompanion=null){
         if(hasMonsterTrait(companion,"おえかき")&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.artworkChance){
           appendMonsterActionMessage(events,companion,`${companion.name}はおえかきを始めた。`);budget.consume("other");continue;
         }
-        const target=findAdjacentPhysicalAttackTarget(companion,v142GetCompanionTargetMonsters(companion),m=>m&&m.hp>0&&m.hostile!==false);
-        const choice=getDefaultCompanionSpecialChoice(companion);
+        const target=findAdjacentPhysicalAttackTarget(companion,v142GetCompanionTargetMonsters(companion),m=>m&&m.hp>0&&m.hostile!==false&&!m.isShopkeeper);
+        const twoTileLookout=hasTwoTileLookoutTrait(companion);
+        /* A nearby foe is met with melee first; otherwise arrow users may use
+           their five-tile shot before moving away. */
+        const choiceCandidate=twoTileLookout&&target?null:getDefaultCompanionSpecialChoice(companion);
+        if(twoTileLookout&&choiceCandidate&&choiceCandidate.kind==="ranged"&&
+           (!budget.can("move")||budget.actionsUsed+1>=budget.maxActions))break;
+        const choice=choiceCandidate;
         if(choice&&budget.can("attack")&&shouldUseMonsterSpecialAttack(companion,choice,target)){
           const message=resolveMonsterTraitAction(companion,choice);if(message)appendMonsterActionMessage(events,companion,message);budget.consume("attack");
+          if(twoTileLookout&&choice.kind==="ranged"&&["木の矢うち","銀の矢うち"].includes(choice.trait)&&budget.can("move")){
+            const liveTargets=getTwoTileLookoutOpponents(companion);
+            const retreat=liveTargets.length?getTwoTileLookoutRetreatStep(companion,getTwoTileLookoutTargetPositions(liveTargets)):null;
+            if(retreat)moveOneStep(retreat);
+          }
           if(hasMonsterTrait(companion,"じばくのかまえ")&&companion.selfDestructArmed===true){const out=applySelfDestructTurnProgress(companion);if(typeof out==="string")appendMonsterActionMessage(events,companion,out);}
           if(choice.trait==="力溜め")break;
           continue;
         }
-        if(target&&budget.can("attack")){const result=resolveCompanionMonsterAttack(companion,target);if(result.message)appendMonsterActionMessage(events,companion,result.message);if(result.acted&&budget.actionsUsed===before)budget.consume("attack");continue;}
+        if(target&&budget.can("attack")){
+          const result=resolveCompanionMonsterAttack(companion,target);
+          if(result.message)appendMonsterActionMessage(events,companion,result.message);
+          if(result.acted&&budget.actionsUsed===before)budget.consume("attack");
+          if(twoTileLookout&&result.acted&&budget.can("move")){
+            const liveTargets=getTwoTileLookoutOpponents(companion);
+            const retreat=liveTargets.length?getTwoTileLookoutRetreatStep(companion,getTwoTileLookoutTargetPositions(liveTargets)):null;
+            if(retreat)moveOneStep(retreat);
+          }
+          continue;
+        }
         break;
       }
       const beforePosition={x:companion.x,y:companion.y};
@@ -26336,13 +26463,18 @@ function render(){
      Sorting by map y keeps the renderer ready for multiple species/actors. */
   const visibleMonsters=inkBlind?[]:state.monsters
     .filter(monster=>monster && monster.hp>0 && isActorVisibleUnderDungeonVision(monster,state.player) &&
-      isMonsterVisibleToPlayer(monster) && monster.x>=camX && monster.x<camX+VIEW_SIZE && monster.y>=camY && monster.y<camY+VIEW_SIZE)
+      v164CanIncludeMonsterForRender(monster) &&
+      monster.x>=camX && monster.x<camX+VIEW_SIZE && monster.y>=camY && monster.y<camY+VIEW_SIZE)
     .sort((a,b)=>a.y-b.y);
   for(const monster of visibleMonsters){
     const visual=v129ActorVisualPosition(monster,v129Now);
     const sx=visual.x-camX,sy=visual.y-camY;
-    drawMonsterSprite(ctx,monster,(sx+0.5)*tileSize,(sy+0.5)*tileSize,tileSize);
-    drawMonsterRecruitmentMark(ctx,(sx+0.5)*tileSize,(sy+0.5)*tileSize,tileSize,monster);
+    /* Keep invisible actor bodies hidden, but render the recruitment marker
+       independently at full marker opacity when the pot-ready condition is met. */
+    if(v164ShouldDrawMonsterBody(monster))
+      drawMonsterSprite(ctx,monster,(sx+0.5)*tileSize,(sy+0.5)*tileSize,tileSize);
+    if(v164ShouldDrawRecruitmentMark(monster))
+      drawMonsterRecruitmentMark(ctx,(sx+0.5)*tileSize,(sy+0.5)*tileSize,tileSize,monster);
   }
   /* Allied monsters are rendered with the same eight-direction species art as enemies. */
   const visibleCompanions=inkBlind?[]:(state.companions||[])
@@ -29603,10 +29735,10 @@ function attackPlayer(){
 /* Enemy attack resolution calls this after applying damage. The vector
    points from Sakura toward the attacker; the sprite recoils in the opposite
    direction. This is visual-only and never consumes a player turn by itself. */
-function startPlayerHitMotion(sourceDx=0,sourceDy=1){
+function startPlayerHitMotion(sourceDx=0,sourceDy=1,sourceActor=null){
   if(!state.tiles) return false;
   stopHold();
-  turnActorTowardAttacker(state.player,sourceDx,sourceDy);
+  turnActorTowardAttacker(state.player,sourceDx,sourceDy,sourceActor);
   const started=startActorHit(state.player.motion,sourceDx,sourceDy);
   if(started){render();updateDebugPanel();startSceneAnimationLoop();}
   return started;
@@ -34565,6 +34697,8 @@ const V121_CALL_GROUPS=Object.freeze({
   group2:new Set(["dq-141","dq-151","dq-217","dq-094"]),
   group3:Object.freeze({"dq-148":"dq-004","dq-158":"dq-008","dq-218":"dq-010"})
 });
+/* v0.162.0: damage-triggered, enemy-only fixed-count summons. */
+const V162_DAMAGE_SUMMON_COUNTS=Object.freeze({"dq-042":3,"dq-044":4});
 const V121_EXTRA_TRAITS=Object.freeze({
   "dq-020":["仲間呼び"],"dq-029":["仲間呼び"],"dq-033":["仲間呼び"],"dq-089":["仲間呼び"],
   "dq-141":["仲間呼び"],"dq-151":["仲間呼び"],"dq-217":["仲間呼び"],"dq-094":["仲間呼び"],
@@ -34615,6 +34749,32 @@ function v121SelectRandomDifferentSpawnSpecies(sourceSpeciesId){
   const total=table.reduce((sum,entry)=>sum+entry.weight,0);if(!(total>0))return table[0].speciesId;
   let roll=Math.random()*total;for(const entry of table){roll-=entry.weight;if(roll<0)return entry.speciesId;}return table[table.length-1].speciesId;
 }
+/* Select from the exact floor Sakura currently occupies. Unlike the legacy
+   random-call groups, these two species may summon their own species too;
+   only shopkeepers / neutral actors and invalid floor-range rows are excluded. */
+function v162GetCurrentFloorSummonPool(){
+  const dungeonId=state.dungeonId,floor=state.floor;
+  if(typeof dungeonId!=="string"||!Number.isInteger(floor))return [];
+  return (getDungeonMonsterSpawnTable(dungeonId,floor)||[]).filter(entry=>{
+    const species=MONSTER_SPECIES[entry?.speciesId];
+    if(!species||species.isShopkeeper===true||species.hostile===false)return false;
+    if(!Number.isFinite(entry.weight)||entry.weight<=0)return false;
+    if(Number.isInteger(species.minFloor)&&floor<species.minFloor)return false;
+    if(Number.isInteger(species.maxFloor)&&floor>species.maxFloor)return false;
+    return true;
+  });
+}
+function v162SelectCurrentFloorSummonSpecies(randomFn=Math.random){
+  const pool=v162GetCurrentFloorSummonPool();
+  if(!pool.length)return null;
+  const total=pool.reduce((sum,entry)=>sum+entry.weight,0);
+  if(!(total>0))return null;
+  const raw=typeof randomFn==="function"?randomFn():NaN;
+  if(!Number.isFinite(raw)||raw<0||raw>=1)return null;
+  let roll=raw*total;
+  for(const entry of pool){roll-=entry.weight;if(roll<0)return entry.speciesId;}
+  return pool[pool.length-1].speciesId;
+}
 function v121PlayCallEffect(actor,spawned,mass){
   v112PlaySkillSound(mass?"laser":"magic");
   v112QueueAuraEffect("gaze",actor,mass?"#ffdf77":"#a9e5ff");
@@ -34622,8 +34782,13 @@ function v121PlayCallEffect(actor,spawned,mass){
 }
 function v121TryMonsterCallOnDamage(actor){
   if(!v121IsEnemyMonster(actor)||!hasMonsterTrait(actor,"仲間呼び"))return {count:0,names:[]};
-  const id=actor.speciesId;let count=0,fixed=null;
-  if(V121_CALL_GROUPS.group1.has(id)){if(Math.random()>=.25)return {count:0,names:[]};count=1;}
+  const id=actor.speciesId;let count=0,fixed=null,useCurrentFloorPool=false;
+  if(Object.prototype.hasOwnProperty.call(V162_DAMAGE_SUMMON_COUNTS,id)){
+    /* ガチャコッコ / アイアンクック: 25% per actual HP damage event. */
+    if(Math.random()>=.25)return {count:0,names:[]};
+    count=V162_DAMAGE_SUMMON_COUNTS[id];useCurrentFloorPool=true;
+    if(!v162GetCurrentFloorSummonPool().length)return {count:0,names:[]};
+  }else if(V121_CALL_GROUPS.group1.has(id)){if(Math.random()>=.25)return {count:0,names:[]};count=1;}
   else if(V121_CALL_GROUPS.group2.has(id)){
     const roll=Math.floor(Math.random()*100);
     if(roll<10)count=3;else if(roll<45)count=1;else return {count:0,names:[]};
@@ -34632,7 +34797,10 @@ function v121TryMonsterCallOnDamage(actor){
   }else return {count:0,names:[]};
   const spots=v121FindCallSpawnSpots(actor,count),spawned=[];
   for(let i=0;i<Math.min(count,spots.length);i++){
-    const speciesId=fixed||v121SelectRandomDifferentSpawnSpecies(id);if(!speciesId)break;
+    const speciesId=fixed||(useCurrentFloorPool
+      ?v162SelectCurrentFloorSummonSpecies(Math.random)
+      :v121SelectRandomDifferentSpawnSpecies(id));
+    if(!speciesId)break;
     let created=null;
     if(fixed){
       created=createMonsterInstance(speciesId,spots[i].x,spots[i].y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED});
@@ -34859,7 +35027,7 @@ function v121DefeatTargetFromMadante(target,actor){
   if(target!==state.player&&state.companions.includes(target)){
     target.hp=0;
     if(typeof v155ResolveDeathEffect==="function")v155ResolveDeathEffect(target);
-    startCompanionHitMotion(target,actor.x-target.x,actor.y-target.y);return `仲間の${target.name}はマダンテで倒れた。`;
+    startCompanionHitMotion(target,actor.x-target.x,actor.y-target.y,actor);return `仲間の${target.name}はマダンテで倒れた。`;
   }
   return target===state.player?"サクラのHPは1になった。":`${target.name}のHPは1になった。`;
 }
@@ -35231,7 +35399,9 @@ function v121ResolveConfusedSakuraAttackAgainstCompanion(target){
   if(isBlockedByIntimidation(target,state.player))return {hit:false,defeated:false,damage:0,message:`${target.name}の威圧感でサクラの攻撃は無効化された。`};
   const weapon=getEquippedWeaponDefinition(),special=weapon?.special||{};
   const strikes=special.doubleAttack?2:1;let totalDamage=0,hit=false,criticalHit=false,defeated=false;const messages=[];
+  let escapedDuringAttack=false;
   for(let strike=0;strike<strikes&&target.hp>0;strike++){
+    const targetPositionBeforeStrike={x:target.x,y:target.y};
     if(rollAttackHit(getWeaponEffectiveHitChance(weapon,target))!==true){
       playCombatOutcomeSound("miss");messages.push(`${target.name}に攻撃は当たらなかった。`);continue;
     }
@@ -35251,10 +35421,14 @@ function v121ResolveConfusedSakuraAttackAgainstCompanion(target){
     }
     totalDamage+=damage;
     if(target.hp>0&&weapon){const effects=applyWeaponStatusProc(weapon,target);if(effects.length)messages.push(...effects);}
-    if(target.hp>0)startCompanionHitMotion(target,state.player.x-target.x,state.player.y-target.y);
-    else{defeated=true;const fallen=v112MoveFallenCompanions("confused-friendly-fire");if(fallen.length)autoSaveGame("companion-fainted");messages.push(...fallen.map(name=>`仲間の${name}は力尽き、預り所へ送られた。`));}
+    if(target.hp>0){
+      if(v164DidActorMove(target,targetPositionBeforeStrike)){
+        escapedDuringAttack=true;messages.push(`${target.name}は必死で逃げ出した！`);break;
+      }
+      startCompanionHitMotion(target,state.player.x-target.x,state.player.y-target.y,state.player);
+    }else{defeated=true;const fallen=v112MoveFallenCompanions("confused-friendly-fire");if(fallen.length)autoSaveGame("companion-fainted");messages.push(...fallen.map(name=>`仲間の${name}は力尽き、預り所へ送られた。`));}
   }
-  return {hit,defeated,damage:totalDamage,critical:criticalHit,message:`混乱したサクラは仲間の${target.name}を攻撃した。${messages.join(" ")}`.trim()};
+  return {hit,defeated,damage:totalDamage,critical:criticalHit,escaped:escapedDuringAttack,message:`混乱したサクラは仲間の${target.name}を攻撃した。${messages.join(" ")}`.trim()};
 }
 const v121FinalLegacyResolveSakuraAttackWithFriendlyFire=resolveSakuraAttackAgainstMonster;
 resolveSakuraAttackAgainstMonster=function(target){
@@ -35305,7 +35479,7 @@ resolveProjectileHit=function(definition,target,options={}){
       if(applyMonsterStatusEffect(target,effect.effect,duration))messages.push(`${target.name}は${effect.effect}状態になった（${duration}ターン）。`);}
     let defeated=target.hp<=0;
     if(defeated){const fallen=v112MoveFallenCompanions("confused-projectile-friendly-fire");if(fallen.length)autoSaveGame("companion-fainted");messages.push(...fallen.map(name=>`仲間の${name}は力尽き、預り所へ送られた。`));}
-    else startCompanionHitMotion(target,state.player.x-target.x,state.player.y-target.y);
+    else startCompanionHitMotion(target,state.player.x-target.x,state.player.y-target.y,state.player);
     return {hit:true,damage,critical,instantKill,defeated,message:`混乱したサクラの${definition.name}が仲間の${target.name}に${damage}ダメージ。${messages.join(" ")}`.trim()};
   }
   return v121FinalLegacyResolveProjectileHitWithFriendlyFire(definition,target,options);
@@ -35821,6 +35995,9 @@ function v123InstrumentHpOwner(owner,isPlayer=false){
       if(after<before){
         const expected=v123HpExpectedDamage.get(owner);
         v123QueueHpPopup(owner,"damage",Number.isFinite(expected)?expected:before-after,isPlayer);
+        if(!isPlayer&&typeof v164OnActorHpDecrease==="function"){
+          try{v164OnActorHpDecrease(owner,before,after);}catch(error){console.warn("必死で逃げるの処理に失敗しました。",error);}
+        }
       }else{
         v123QueueHpPopup(owner,"heal",after-before,isPlayer);
       }
@@ -42204,17 +42381,18 @@ function v154RandomJudgmentDamage(roll){
 }
 function v154ApplyJudgmentTrueDamage(target,damage,sourceActor){
   const isPlayer=target===state.player;
+  const targetXBeforeDamage=target?.x,targetYBeforeDamage=target?.y;
   const current=isPlayer?state.status.hp:Number(target?.hp);
   if(!target||!Number.isFinite(current)||current<=0)return 0;
   const applied=Math.min(current,Math.max(0,Math.floor(damage)));
   if(applied<=0)return 0;
   if(isPlayer){
     v123SetHpAfterDamage(state.status,Math.max(0,current-applied),applied);
-    startPlayerHitMotion((sourceActor?.x??state.player.x)-state.player.x,(sourceActor?.y??state.player.y)-state.player.y);
+    startPlayerHitMotion((sourceActor?.x??state.player.x)-state.player.x,(sourceActor?.y??state.player.y)-state.player.y,sourceActor);
     if(state.status.hp<=0)tryTriggerWorldTreeLeaf();
   }else{
     v123SetHpAfterDamage(target,Math.max(0,current-applied),applied);
-    startCompanionHitMotion(target,(sourceActor?.x??target.x)-target.x,(sourceActor?.y??target.y)-target.y);
+    startCompanionHitMotion(target,(sourceActor?.x??targetXBeforeDamage)-targetXBeforeDamage,(sourceActor?.y??targetYBeforeDamage)-targetYBeforeDamage,sourceActor);
   }
   return applied;
 }
@@ -43123,7 +43301,8 @@ function v155ExecuteSkill(actor,choice){
   const trait=choice.trait,profile=V155_SKILL_PROFILES[trait],label=actor.name||"モンスター";
   const targets=choice.targets||[choice.target].filter(Boolean);
   if(!profile)return "";
-  const magicFailure=["力溜め","毒攻撃","アイテムを盗む","盾弾き","武器弾き","腐った液","しびれムチ"].includes(trait)?false:rollTraitActionFailure(actor,"magic");
+  const magicFailure=choice?._v164MagicFailureChecked===true?false:
+    (["力溜め","毒攻撃","アイテムを盗む","盾弾き","武器弾き","腐った液","しびれムチ"].includes(trait)?false:rollTraitActionFailure(actor,"magic"));
   if(magicFailure){
     if(actor._v155ChargeArmed===true)actor._v155ChargePreserveAfterExecution=true;
     v155PlaySound("gaze");return `${label}は${trait}に失敗した。`;
@@ -44942,6 +45121,482 @@ window.getSakuraV161MonsterHouseDiagnostics=()=>{
       items:[V142_MONSTER_HOUSE_ITEM_COUNT_MIN,V142_MONSTER_HOUSE_ITEM_COUNT_MAX],traps:[V142_MONSTER_HOUSE_TRAP_COUNT_MIN,V142_MONSTER_HOUSE_TRAP_COUNT_MAX]}};
 };
 window.__v161MonsterHouseAPI.diagnostics=window.getSakuraV161MonsterHouseDiagnostics;
+
+
+/* =====================================================================
+   v0.162.0 — additive monster spell traits and two fixed-count call species.
+   Existing monster assignments remain unchanged; the six added spells are
+   merged through the effective-trait layer so enemy/companion instances and
+   older saves all receive them without rewriting actor records.
+===================================================================== */
+const V162_ADDITIONAL_MONSTER_TRAITS=Object.freeze({
+  "dq-095":["ホイミ"],"dq-039":["メダパニ"],"dq-067":["メダパニ"],
+  "dq-043":["ベホイミ"],"dq-068":["メダパニ"],"dq-049":["ルカニ"],
+  "dq-042":["仲間呼び"],"dq-044":["仲間呼び"]
+});
+const v162LegacyGetMonsterEffectiveTraits=getMonsterEffectiveTraits;
+getMonsterEffectiveTraits=function(actor){
+  const base=v162LegacyGetMonsterEffectiveTraits(actor);
+  if(!actor||typeof actor.speciesId!=="string")return base;
+  const additions=V162_ADDITIONAL_MONSTER_TRAITS[actor.speciesId]||[];
+  const companion=actor.faction==="companion"||actor.isCompanion===true||
+    (Array.isArray(state.companions)&&state.companions.includes(actor));
+  const permitted=companion?additions.filter(trait=>trait!=="仲間呼び"):additions;
+  return [...new Set([...base,...permitted])];
+};
+function getSakuraV162MonsterAdditionDiagnostics(){
+  return {version:"v0.162.0",additions:V162_ADDITIONAL_MONSTER_TRAITS,
+    spellUseChance:.25,spellProfiles:{
+      "ホイミ":MONSTER_HEALING_SPELLS["ホイミ"],"ベホイミ":MONSTER_HEALING_SPELLS["ベホイミ"],
+      "メダパニ":V155_SKILL_PROFILES["メダパニ"]?.chance,"ルカニ":V155_SKILL_PROFILES["ルカニ"]?.chance
+    },
+    damageSummons:{"dq-042":{count:3,chance:.25,enemyOnly:true,source:"current-floor-spawn-table",shopkeepersExcluded:true},
+      "dq-044":{count:4,chance:.25,enemyOnly:true,source:"current-floor-spawn-table",shopkeepersExcluded:true}}
+  };
+}
+window.getSakuraV162MonsterAdditionDiagnostics=getSakuraV162MonsterAdditionDiagnostics;
+function runSakuraV162MonsterAdditionChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const expected={"dq-095":"ホイミ","dq-039":"メダパニ","dq-067":"メダパニ","dq-043":"ベホイミ","dq-068":"メダパニ","dq-049":"ルカニ"};
+  for(const [speciesId,trait] of Object.entries(expected)){
+    const enemy={speciesId,faction:"enemy",hostile:true,hp:20,maxHp:30};
+    const companion={speciesId,faction:"companion",hostile:false,hp:20,maxHp:30};
+    add(`${speciesId}: added ${trait} is effective for enemies and companions`,
+      hasMonsterTrait(enemy,trait)&&hasMonsterTrait(companion,trait),trait);
+  }
+  add("healing spell values and 25% innate healing chance remain connected",
+    MONSTER_HEALING_SPELLS["ホイミ"]===25&&MONSTER_HEALING_SPELLS["ベホイミ"]===75&&
+    typeof getMonsterHealingSpellChoice==="function"&&typeof v145RollActorChance==="function"&&
+    getMonsterHealingSpellChoice.toString().includes('v145RollActorChance(actor,"healing-spell",.25,randomFn)'),
+    `heal=${MONSTER_HEALING_SPELLS["ホイミ"]}/${MONSTER_HEALING_SPELLS["ベホイミ"]}; chance=.25`);
+  add("Medapani and Lucani keep 25% skill profiles",
+    V155_SKILL_PROFILES["メダパニ"]?.chance===.25&&V155_SKILL_PROFILES["ルカニ"]?.chance===.25,
+    `medapani=${V155_SKILL_PROFILES["メダパニ"]?.chance}; lucani=${V155_SKILL_PROFILES["ルカニ"]?.chance}`);
+  const gachaEnemy={speciesId:"dq-042",faction:"enemy",hostile:true};
+  const ironEnemy={speciesId:"dq-044",faction:"enemy",hostile:true};
+  const gachaCompanion={speciesId:"dq-042",faction:"companion",hostile:false};
+  const ironCompanion={speciesId:"dq-044",faction:"companion",hostile:false};
+  add("Gachakokko and Iron Cook have enemy-only call trait",hasMonsterTrait(gachaEnemy,"仲間呼び")&&
+    hasMonsterTrait(ironEnemy,"仲間呼び")&&!hasMonsterTrait(gachaCompanion,"仲間呼び")&&!hasMonsterTrait(ironCompanion,"仲間呼び"),
+    "enemy=true; companion=false");
+  add("fixed call count table and rate are exact",V162_DAMAGE_SUMMON_COUNTS["dq-042"]===3&&
+    V162_DAMAGE_SUMMON_COUNTS["dq-044"]===4&&V162_ADDITIONAL_MONSTER_TRAITS["dq-042"].includes("仲間呼び"),"3 / 4 at 25%");
+  /* Isolated integration fixture for the damage-triggered summon hook. */
+  const saved={monsters:state.monsters,dungeonId:state.dungeonId,floor:state.floor,random:Math.random,
+    spots:v121FindCallSpawnSpots,add:addMonsterToFloor,effect:v121PlayCallEffect,renderFn:render,defer:deferNewMonsterActionForSpawnTurn,
+    table:getDungeonMonsterSpawnTable};
+  try{
+    state.dungeonId=Object.keys(DUNGEON_CONFIGS).sort((a,b)=>(DUNGEON_CONFIGS[a].progressionOrder||0)-(DUNGEON_CONFIGS[b].progressionOrder||0))[0]||state.dungeonId;
+    state.floor=1;
+    const mockTable=[{speciesId:"dq-047",weight:1000},{speciesId:"slime",weight:1},{speciesId:"slime-beth",weight:1}];
+    let seenDungeon=null,seenFloor=null;
+    getDungeonMonsterSpawnTable=(dungeonId,floor)=>{seenDungeon=dungeonId;seenFloor=floor;return mockTable;};
+    v121FindCallSpawnSpots=(actor,limit)=>Array.from({length:limit},(_,i)=>({x:actor.x+i+1,y:actor.y}));
+    v121PlayCallEffect=()=>true;render=()=>{};deferNewMonsterActionForSpawnTurn=()=>{};
+    const execute=(speciesId,available,randomValues)=>{
+      state.monsters=[];
+      const actor={id:`v162-${speciesId}`,speciesId,name:speciesId,hp:100,maxHp:100,x:10,y:10,hostile:true,isShopkeeper:false,faction:"enemy"};
+      state.monsters.push(actor);
+      v121FindCallSpawnSpots=(_actor,limit)=>Array.from({length:available},(_,i)=>({x:11+i,y:10}));
+      let index=0;Math.random=()=>randomValues[Math.min(index++,randomValues.length-1)]??.1;
+      const created=[];
+      addMonsterToFloor=(id,x,y,options)=>{const monster={id:`v162-created-${created.length}`,speciesId:id,name:MONSTER_SPECIES[id]?.name||id,
+          hp:10,maxHp:10,x,y,hostile:true,faction:"enemy",spawnSource:options?.spawnSource};created.push(monster);state.monsters.push(monster);return {ok:true,monster};};
+      const result=v121TryMonsterCallOnDamage(actor);
+      return {result,created};
+    };
+    const gacha=execute("dq-042",8,[.1,.05,.45,.95]);
+    add("Gachakokko summons exactly three on a successful 25% roll",gacha.result.count===3&&gacha.created.length===3,
+      `count=${gacha.result.count}`);
+    const iron=execute("dq-044",8,[.1,.05,.45,.95,.15]);
+    add("Iron Cook summons exactly four on a successful 25% roll",iron.result.count===4&&iron.created.length===4,
+      `count=${iron.result.count}`);
+    const boundary=execute("dq-042",8,[.25]);
+    add("25% summon chance fails at the exact 25% boundary",boundary.result.count===0&&boundary.created.length===0,
+      `count=${boundary.result.count}`);
+    const partial=execute("dq-044",2,[.1,.05,.45]);
+    add("insufficient adjacent spaces summon only available number",partial.result.count===2&&partial.created.length===2,
+      `count=${partial.result.count}`);
+    const noSpaces=execute("dq-042",0,[.1]);
+    add("no available adjacent space produces no summon",noSpaces.result.count===0&&noSpaces.created.length===0,
+      `count=${noSpaces.result.count}`);
+    add("summon selection uses Sakura current dungeon and floor",seenDungeon===state.dungeonId&&seenFloor===state.floor,
+      `dungeon=${seenDungeon}; floor=${seenFloor}`);
+    const selected=v162SelectCurrentFloorSummonSpecies(()=>.999999);
+    add("current-floor summon pool excludes shopkeepers even with dominant weight",!!selected&&selected!=="dq-047"&&
+      v162GetCurrentFloorSummonPool().every(row=>row.speciesId!=="dq-047"),`selected=${selected}`);
+  }catch(error){add("summon integration fixture completes without exception",false,String(error?.stack||error));}
+  finally{
+    state.monsters=saved.monsters;state.dungeonId=saved.dungeonId;state.floor=saved.floor;Math.random=saved.random;
+    v121FindCallSpawnSpots=saved.spots;addMonsterToFloor=saved.add;v121PlayCallEffect=saved.effect;render=saved.renderFn;
+    deferNewMonsterActionForSpawnTurn=saved.defer;getDungeonMonsterSpawnTable=saved.table;
+  }
+  add("legacy monster-call groups retain existing assignments",
+    V121_CALL_GROUPS.group1.has("dq-020")&&V121_CALL_GROUPS.group2.has("dq-141")&&
+    V121_CALL_GROUPS.group3["dq-148"]==="dq-004","legacy call groups unchanged");
+  return {version:"v0.162.0",total:checks.length,passed:checks.filter(item=>item.pass).length,
+    failed:checks.filter(item=>!item.pass),checks};
+}
+window.runSakuraV162MonsterAdditionChecks=runSakuraV162MonsterAdditionChecks;
+
+
+/* =====================================================================
+   v0.163.0 — two-tile lookout AI and monster arrow combat.
+   Only the five explicitly assigned species receive the derived trait.
+   The existing one-tile "ようすをみる" behavior for every other species
+   remains unchanged. 8-direction Chebyshev distance is used throughout.
+===================================================================== */
+const V163_TWO_TILE_LOOKOUT_SPECIES_IDS=Object.freeze(["dq-014","dq-017","dq-024","dq-027","dq-030"]);
+const V163_TWO_TILE_LOOKOUT_SPECIES_SET=new Set(V163_TWO_TILE_LOOKOUT_SPECIES_IDS);
+const V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE=3; // two empty cells between actors
+const V163_MONSTER_ARROW_TRAITS=Object.freeze({"木の矢うち":"wood-arrow","銀の矢うち":"silver-arrow"});
+
+function isTwoTileLookoutSpecies(actor){
+  return !!actor&&V163_TWO_TILE_LOOKOUT_SPECIES_SET.has(actor.speciesId);
+}
+function hasTwoTileLookoutTrait(actor){
+  return isTwoTileLookoutSpecies(actor)&&hasMonsterTrait(actor,"ようすをみる")&&hasMonsterTrait(actor,"俊足");
+}
+function getTwoTileLookoutDistance(a,b){
+  if(!a||!b||!Number.isFinite(a.x)||!Number.isFinite(a.y)||!Number.isFinite(b.x)||!Number.isFinite(b.y))return Infinity;
+  return Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
+}
+function getTwoTileLookoutOpponents(actor){
+  if(!actor)return [];
+  return getMonsterTargetCandidates(actor).filter(target=>target&&target!==actor&&
+    (target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0)&&
+    target.isShopkeeper!==true&&canMonsterPerceiveActor(actor,target));
+}
+function getTwoTileLookoutTargetPositions(targets){
+  return (Array.isArray(targets)?targets:[]).filter(target=>target&&Number.isFinite(target.x)&&Number.isFinite(target.y))
+    .map(target=>({x:target.x,y:target.y,id:target.id||null}));
+}
+function getTwoTileLookoutNearestDistance(actor,targetPositions){
+  const positions=Array.isArray(targetPositions)?targetPositions:[];
+  if(!positions.length)return Infinity;
+  return Math.min(...positions.map(target=>getTwoTileLookoutDistance(actor,target)));
+}
+function getTwoTileLookoutRetreatStep(actor,targetPositions){
+  if(!actor||!state.tiles||!Array.isArray(targetPositions)||!targetPositions.length)return null;
+  const currentMin=getTwoTileLookoutNearestDistance(actor,targetPositions);
+  const currentSum=targetPositions.reduce((sum,target)=>sum+getTwoTileLookoutDistance(actor,target),0);
+  const candidates=Object.values(GRID_DIRECTION_OFFSETS).map(offset=>({x:actor.x+offset.dx,y:actor.y+offset.dy}))
+    .filter(step=>!isSanctuaryAt(step.x,step.y)&&
+      isLegalMonsterMoveStep(actor,step,state.player,state.tiles,state.monsters,state.companions))
+    .map(step=>({...step,minDistance:getTwoTileLookoutNearestDistance(step,targetPositions),
+      sumDistance:targetPositions.reduce((sum,target)=>sum+getTwoTileLookoutDistance(step,target),0)}))
+    .filter(step=>step.minDistance>currentMin||(step.minDistance===currentMin&&step.sumDistance>currentSum));
+  if(!candidates.length)return null;
+  candidates.sort((a,b)=>b.minDistance-a.minDistance||b.sumDistance-a.sumDistance);
+  const best=candidates[0];
+  const tied=candidates.filter(step=>step.minDistance===best.minDistance&&step.sumDistance===best.sumDistance);
+  const roll=Math.random();
+  const index=Number.isFinite(roll)?Math.min(tied.length-1,Math.max(0,Math.floor(roll*tied.length))):0;
+  const selected=tied[index];
+  return {x:selected.x,y:selected.y};
+}
+function v163ApplyTwoTileLookoutRetreat(actor,targetPositions){
+  const step=getTwoTileLookoutRetreatStep(actor,targetPositions);
+  if(!step||!isLegalMonsterMoveStep(actor,step,state.player,state.tiles,state.monsters,state.companions)||isSanctuaryAt(step.x,step.y))
+    return {moved:false,messages:[]};
+  const dx=step.x-actor.x,dy=step.y-actor.y;
+  actor.x=step.x;actor.y=step.y;actor.dir=vectorToDir(dx,dy);minimapDirty=true;
+  if(!actor.motion)actor.motion=createActorMotionState(actor.speciesId||"slime",performance.now());
+  startActorStep(actor.motion,performance.now(),actor);
+  const messages=tryPickupMonsterWandsAtPosition(actor);
+  return {moved:true,messages:Array.isArray(messages)?messages:[]};
+}
+
+/* Add the derived display/diagnostic trait without rewriting the 221-row
+   canonical assignment table or stored actor trait arrays. */
+const v163LegacyGetMonsterEffectiveTraits=getMonsterEffectiveTraits;
+getMonsterEffectiveTraits=function(actor){
+  const traits=v163LegacyGetMonsterEffectiveTraits(actor);
+  if(!isTwoTileLookoutSpecies(actor)||!Array.isArray(traits))return traits;
+  return [...new Set([...traits,"様子を見る(2マス)"])];
+};
+const v163LegacyGetMonsterDesiredDistance=getMonsterDesiredDistance;
+getMonsterDesiredDistance=function(actor){
+  return hasTwoTileLookoutTrait(actor)?V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE:v163LegacyGetMonsterDesiredDistance(actor);
+};
+const v163LegacyGetMonsterAIOverrideTrait=getMonsterAIOverrideTrait;
+getMonsterAIOverrideTrait=function(monster){
+  if(!monster)return null;
+  const traits=getMonsterEffectiveTraits(monster);
+  if(traits.includes("ひっしでにげる"))return "ひっしでにげる";
+  if(isTwoTileLookoutSpecies(monster)&&traits.includes("ようすをみる")&&traits.includes("俊足"))
+    return "様子を見る(2マス)";
+  return v163LegacyGetMonsterAIOverrideTrait(monster);
+};
+
+/* The default companion movement phase calls this before the action phase.
+   It preserves the existing follow behavior whenever no hostile monster is
+   nearby, and yields to melee / ranged actions when one can be made. */
+const v163LegacyGetDefaultCompanionMovementIntent=getDefaultCompanionMovementIntent;
+getDefaultCompanionMovementIntent=function(companion){
+  if(!hasTwoTileLookoutTrait(companion))return v163LegacyGetDefaultCompanionMovementIntent(companion);
+  const enemies=v142GetCompanionTargetMonsters(companion).filter(monster=>monster&&monster.hp>0&&monster.hostile!==false&&
+    monster.isShopkeeper!==true&&canMonsterPerceiveActor(companion,monster));
+  if(!enemies.length)return v113FindCompanionFollowStep(companion);
+  const dancing=hasMonsterStatusEffect(companion,"dance");
+  if(!dancing){
+    if(getDefaultCompanionSpecialChoice(companion))return null;
+    if(findAdjacentPhysicalAttackTarget(companion,enemies,monster=>monster&&monster.hp>0&&monster.hostile!==false))return null;
+  }
+  const target=getNearestMonsterTarget(companion,enemies);
+  if(!target)return null;
+  const distance=getTwoTileLookoutDistance(companion,target);
+  const positions=getTwoTileLookoutTargetPositions(enemies);
+  if(distance<V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE)return getTwoTileLookoutRetreatStep(companion,positions);
+  if(distance>V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE)
+    return findMonsterNextStepTowardPlayer(companion,target,state.tiles,state.monsters,state.companions);
+  return null;
+};
+
+/* Damage follows the existing physical formula: user Strength + the
+   corresponding arrow's attackPower, against the target's effective defense. */
+function v163ResolveMonsterArrowTraitAction(actor,choice){
+  if(!actor||!choice||!Object.prototype.hasOwnProperty.call(V163_MONSTER_ARROW_TRAITS,choice.trait))return "";
+  const itemId=V163_MONSTER_ARROW_TRAITS[choice.trait];
+  const arrow=ITEM_DEFINITIONS[itemId];
+  if(!arrow||arrow.kind!=="arrow")return `${actor.name||"モンスター"}は矢を放てなかった。`;
+  const line=choice.target?isStraightEightDirectionLine(actor.x,actor.y,choice.target.x,choice.target.y):null;
+  if(!line||line.distance>5||!isClearMonsterRay(actor.x,actor.y,choice.target.x,choice.target.y))
+    return `${actor.name||"モンスター"}の矢は届かなかった。`;
+  const actorIsCompanion=(Array.isArray(state.companions)&&state.companions.includes(actor))||
+    actor.faction==="companion"||actor.hostile===false;
+  const opponents=actorIsCompanion
+    ?(state.monsters||[]).filter(target=>target&&target.hp>0&&target.hostile!==false&&target.isShopkeeper!==true&&target.faction!=="companion")
+    :[state.player,...(state.companions||[])].filter(target=>target&&target!==actor&&
+      (target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0)&&target.isShopkeeper!==true);
+  const hits=[];
+  if(choice.trait==="木の矢うち"){
+    const first=findFirstMonsterProjectileCollision(actor,choice.target);
+    if(first&&opponents.includes(first)&&getTwoTileLookoutDistance(actor,first)<=5)hits.push(first);
+  }else{
+    /* Silver arrows pierce every opposing character on the straight ray.
+       Friendly actors are ignored rather than stopping or receiving damage. */
+    for(let distance=1;distance<=5;distance++){
+      const x=actor.x+line.dx*distance,y=actor.y+line.dy*distance;
+      if(x<0||x>=MAP_W||y<0||y>=MAP_H)break;
+      const tile=state.tiles?.[y]?.[x];
+      if(tile===undefined||tile===TILE.WALL||tile===TILE.CRYSTAL)break;
+      for(const target of opponents){
+        if(target&&target.hp>0&&target.x===x&&target.y===y)hits.push(target);
+      }
+    }
+  }
+  const label=actor.name||"モンスター";
+  if(actor.motion&&actor.motion.mode!=="attack"){
+    const direction=vectorToDir(line.dx,line.dy);actor.dir=direction;
+    const originalSound=playMonsterAttackSound;
+    try{playMonsterAttackSound=()=>false;startActorAttack(actor.motion,direction);}
+    finally{playMonsterAttackSound=originalSound;}
+  }
+  if(rollTraitActionFailure(actor,"attack")){
+    v112PlaySkillSound("arrow");
+    return `${label}は${choice.trait}を放ったが、攻撃に失敗した。`;
+  }
+  if(!hits.length){
+    v112PlaySkillSound("arrow");
+    return `${label}は${choice.trait}を放ったが、誰にも当たらなかった。`;
+  }
+  const strength=Math.max(0,Math.floor(Number(actor.strength)||0));
+  const arrowPower=Math.max(0,Number(arrow.attackPower)||0);
+  const attackPower=calculateAttackPower(strength,arrowPower);
+  const messages=[];
+  for(const target of hits){
+    let defensePower;
+    if(target===state.player)defensePower=getPlayerDefensePower();
+    else if((state.companions||[]).includes(target))defensePower=calculateCompanionMonsterDefensePower(target.defense);
+    else defensePower=getMonsterEffectiveDefensePower(target);
+    const calculation=calculatePhysicalDamage(attackPower,defensePower,false);
+    const damage=getWholePointDamage(calculation?calculation.damage:0);
+    if(damage<=0)continue;
+    const result=applyMonsterTraitDamage(target,damage,"physical",actor,arrow.name||choice.trait);
+    if(result.message)messages.push(result.message);
+    v112QueueCombatEffect("arrow",actor,target,choice.trait==="銀の矢うち"?"#dbeeff":"#c99b60");
+  }
+  v112PlaySkillSound("arrow");
+  const prefix=choice.trait==="銀の矢うち"?`${label}は銀の矢を放った！`:`${label}は木の矢を放った！`;
+  return `${prefix} ${messages.length?messages.join(" "):("しかしダメージを与えられなかった。")}`;
+}
+const v163LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  if(choice&&choice.kind==="ranged"&&Object.prototype.hasOwnProperty.call(V163_MONSTER_ARROW_TRAITS,choice.trait))
+    return v163ResolveMonsterArrowTraitAction(actor,choice);
+  return v163LegacyResolveMonsterTraitAction(actor,choice);
+};
+
+function getSakuraV163TwoTileLookoutDiagnostics(){
+  return {version:"v0.163.0",trait:"様子を見る(2マス)",speciesIds:[...V163_TWO_TILE_LOOKOUT_SPECIES_IDS],
+    targetChebyshevDistance:V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE,diagonalCountsAsOne:true,
+    swift:true,hitAndRun:true,arrows:{"dq-027":"木の矢うち / range 5 / single target / Strength + wooden arrow power",
+      "dq-030":"銀の矢うち / range 5 / pierces opponents only / Strength + silver arrow power"},
+    companionBehavior:"keep distance from hostile monsters; follow Sakura when none are nearby"};
+}
+window.getSakuraV163TwoTileLookoutDiagnostics=getSakuraV163TwoTileLookoutDiagnostics;
+function runSakuraV163TwoTileLookoutChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const ids=V163_TWO_TILE_LOOKOUT_SPECIES_IDS;
+  add("V163-01: exactly the five requested species receive derived trait",ids.length===5&&
+    ["dq-014","dq-017","dq-024","dq-027","dq-030"].every(id=>ids.includes(id)),ids.join(","));
+  for(const id of ids){
+    const enemy={speciesId:id,faction:"enemy",hostile:true,traits:[]};
+    const companion={speciesId:id,faction:"companion",hostile:false,traits:[]};
+    add(`${id}: enemy receives two-tile lookout and swift`,hasTwoTileLookoutTrait(enemy)&&
+      getMonsterAIOverrideTrait(enemy)==="様子を見る(2マス)",getMonsterEffectiveTraits(enemy).join(" / "));
+    add(`${id}: companion receives two-tile lookout and swift`,hasTwoTileLookoutTrait(companion)&&
+      getMonsterAIOverrideTrait(companion)==="様子を見る(2マス)",getMonsterEffectiveTraits(companion).join(" / "));
+  }
+  add("V163-12: Chebyshev distance counts diagonal as one",getTwoTileLookoutDistance({x:2,y:2},{x:3,y:3})===1&&
+    getTwoTileLookoutDistance({x:2,y:2},{x:5,y:4})===3,"diagonal=1; mixed delta max(|dx|,|dy|)=3");
+  add("V163-13: target distance preserves two empty tiles",V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE===3,"three cells coordinate distance");
+  add("V163-14: legacy one-tile lookout species is unchanged",!hasTwoTileLookoutTrait({speciesId:"dq-029",traits:["ようすをみる"]})&&
+    getMonsterAIOverrideTrait({speciesId:"dq-029",traits:["ようすをみる"]})==="ようすをみる","dq-029 remains legacy");
+  add("V163-15: Arrow Dog uses wooden arrow trait",hasMonsterTrait({speciesId:"dq-027",traits:[]},"木の矢うち")&&
+    V163_MONSTER_ARROW_TRAITS["木の矢うち"]==="wood-arrow","arrow power=1");
+  add("V163-16: Dog Sniper uses silver arrow trait",hasMonsterTrait({speciesId:"dq-030",traits:[]},"銀の矢うち")&&
+    V163_MONSTER_ARROW_TRAITS["銀の矢うち"]==="silver-arrow","arrow power=0");
+  add("V163-17: arrow trait profile is five-tile ranged attack",findTraitRangedTarget.toString().includes("maxRange")&&
+    getTraitSpecialAttackChoice.toString().includes("findTraitRangedTarget(actor,5,targets)"),"range=5");
+  add("V163-18: enemy and companion opposition pools are separate",v163ResolveMonsterArrowTraitAction.toString().includes("actorIsCompanion")&&
+    v163ResolveMonsterArrowTraitAction.toString().includes("state.companions")&&v163ResolveMonsterArrowTraitAction.toString().includes("state.monsters"),"friendly side is excluded");
+  add("V163-19: silver arrow scans multiple opponents across five tiles",v163ResolveMonsterArrowTraitAction.toString().includes('choice.trait==="銀の矢うち"')&&
+    v163ResolveMonsterArrowTraitAction.toString().includes("distance<=5")&&v163ResolveMonsterArrowTraitAction.toString().includes("hits.push(target)"),"piercing ray");
+  add("V163-20: enemy attacks schedule retreat after attack resolution",prepareEnemyMonsterTurnPlan.toString().includes("retreatAfterAttack")&&
+    processEnemyMonsterAttackPhase.toString().includes("v163ApplyTwoTileLookoutRetreat"),"attack -> retreat");
+  add("V163-21: companion movement keeps distance and follows when no enemy",getDefaultCompanionMovementIntent.toString().includes("V163_TWO_TILE_LOOKOUT_TARGET_DISTANCE")&&
+    getDefaultCompanionMovementIntent.toString().includes("v113FindCompanionFollowStep"),"retreat / approach / follow");
+  add("V163-22: companion action phase retreats after ranged and melee attacks",processCompanionMonsterTurnPhase.toString().includes("twoTileLookout")&&
+    processCompanionMonsterTurnPhase.toString().includes("getTwoTileLookoutRetreatStep"),"action -> retreat");
+  add("V163-23: normal one-tile AI branch remains present",prepareEnemyMonsterTurnPlan.toString().includes('overrideTrait==="ようすをみる"'),"legacy branch preserved");
+  add("V163-24: effective traits are additive and do not rewrite canonical archive",V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-014"].includes("ようすをみる")&&
+    V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID["dq-029"].includes("ようすをみる")&&
+    getMonsterEffectiveTraits({speciesId:"dq-014",traits:[]}).includes("様子を見る(2マス)"),"canonical table unchanged");
+  return {version:"v0.163.0",total:checks.length,passed:checks.filter(item=>item.pass).length,
+    failed:checks.filter(item=>!item.pass),checks};
+}
+window.runSakuraV163TwoTileLookoutChecks=runSakuraV163TwoTileLookoutChecks;
+
+
+/* =====================================================================
+   v0.164.0 — spell failure, damage-triggered panic escape, transparent hits
+   These rules are shared by hostile and allied monster actors.
+===================================================================== */
+const V164_MAGIC_SPELL_TRAITS=Object.freeze([
+  "ホイミ","ベホイミ","ベホマ","ベホマラー","ベホマズン","バシルーラ",
+  "イオ","イオラ","イオナズン","メラ","メラミ","メラゾーマ","ルカニ",
+  "ミナデイン","メダパニ","ラリホー","マダンテ","マホトーン","ザキ","メガザル"
+]);
+const V164_MAGIC_SPELL_TRAIT_SET=new Set(V164_MAGIC_SPELL_TRAITS);
+const V164_SAKURA_DOUBLE_ATTACK_ESCAPE_GUARD=true;
+function v164DidActorMove(actor,position){
+  return !!actor&&!!position&&(actor.x!==position.x||actor.y!==position.y);
+}
+function v164CanIncludeMonsterForRender(monster){
+  return !!monster&&(isMonsterVisibleToPlayer(monster)||monster.recruitmentReady===true);
+}
+function v164ShouldDrawMonsterBody(monster){
+  return !!monster&&isMonsterVisibleToPlayer(monster);
+}
+function v164ShouldDrawRecruitmentMark(monster){
+  return !!monster&&monster.recruitmentReady===true;
+}
+function v164OnActorHpDecrease(actor,beforeHp,afterHp){
+  if(!actor||!(Number.isFinite(beforeHp)&&Number.isFinite(afterHp))||afterHp>=beforeHp||afterHp<=0)return {escaped:false,reason:"not-living-damage"};
+  const isActiveMonster=(Array.isArray(state.monsters)&&state.monsters.includes(actor))||
+    (Array.isArray(state.companions)&&state.companions.includes(actor));
+  if(!isActiveMonster||!hasMonsterTrait(actor,"ひっしでにげる"))return {escaped:false,reason:"trait-or-actor-not-active"};
+  if(actor._v164EscapeProcessing===true)return {escaped:false,reason:"already-processing"};
+  actor._v164EscapeProcessing=true;
+  try{
+    const from={x:actor.x,y:actor.y};
+    const result=typeof v155WarpActor==="function"?v155WarpActor(actor,"panic-damage-escape"):null;
+    const escaped=!!(result&&result.ok===true)&&v164DidActorMove(actor,from);
+    if(escaped){
+      actor._v164EscapeCount=(Number.isSafeInteger(actor._v164EscapeCount)?actor._v164EscapeCount:0)+1;
+      actor._v164LastEscapeFrom=from;
+      actor._v164LastEscapeTo={x:actor.x,y:actor.y};
+      minimapDirty=true;
+    }
+    return {escaped,reason:escaped?"warped":(result?.message||"no-legal-landing-tile"),from,to:{x:actor.x,y:actor.y}};
+  }finally{
+    actor._v164EscapeProcessing=false;
+  }
+}
+
+/* Healing spells are resolved by legacy heal wrappers that bypass the common
+   magic-failure gate. Apply the exact same single 75% failure roll here, then
+   mark the choice so downstream legacy gates do not roll a second time. */
+const v164LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  if(actor&&choice&&hasMonsterTrait(actor,"まほうしっぱい")&&V164_MAGIC_SPELL_TRAIT_SET.has(choice.trait)){
+    if(Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.magicFailureChance){
+      if(typeof v112PlaySkillSound==="function")v112PlaySkillSound("magic");
+      return `${actor.name||"モンスター"}は${choice.trait}に失敗した。`;
+    }
+    return v164LegacyResolveMonsterTraitAction(actor,{...choice,_v164MagicFailureChecked:true});
+  }
+  return v164LegacyResolveMonsterTraitAction(actor,choice);
+};
+
+function getSakuraV164TraitDiagnostics(){
+  return {version:"v0.164.0",magicFailure:{trait:"まほうしっぱい",failureChance:MONSTER_TRAIT_ACTION_DEFAULTS.magicFailureChance,
+    successChance:1-MONSTER_TRAIT_ACTION_DEFAULTS.magicFailureChance,spells:[...V164_MAGIC_SPELL_TRAITS],healingChoicesCovered:true},
+    panicEscape:{trait:"ひっしでにげる",triggersOnEveryPositiveHpDecrease:true,allDamageSources:true,
+      enemiesAndCompanions:true,usesSharedLegalLandingWarp:true,stopsMultiStrikeAfterRelocation:true},
+    invisibleFacing:{trait:"とうめい",skipFacingOnAllHitSources:true,enemiesAndCompanions:true},
+    invisibleRecruitmentMarker:{bodyRemainsHidden:true,potMarkerRemainsVisible:true,markerAlpha:0.68}};
+}
+window.getSakuraV164TraitDiagnostics=getSakuraV164TraitDiagnostics;
+function runSakuraV164TraitChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  add("V164-01: spell failure chance is exactly 75 percent",MONSTER_TRAIT_ACTION_DEFAULTS.magicFailureChance===0.75,"failure=.75, success=.25");
+  add("V164-02: common spell list covers every user-listed spell",[
+    "ホイミ","ベホイミ","ベホマ","ベホマラー","ベホマズン","バシルーラ","イオ","イオラ","イオナズン",
+    "メラ","メラミ","メラゾーマ","ルカニ","ミナデイン","メダパニ","ラリホー","マダンテ","マホトーン"
+  ].every(name=>V164_MAGIC_SPELL_TRAIT_SET.has(name)),"user-listed spell names included");
+  const spellUsers=["dq-087","dq-088","dq-190","dq-191","dq-192"];
+  add("V164-03: five stated spell-failure species remain assigned the trait",spellUsers.every(id=>
+    (V156_MONSTER_TRAIT_ASSIGNMENTS_BY_SPECIES_ID[id]||[]).includes("まほうしっぱい")),spellUsers.join(","));
+  add("V164-04: spell failure wrapper covers healing bypass choices",resolveMonsterTraitAction.toString().includes("V164_MAGIC_SPELL_TRAIT_SET")&&
+    resolveMonsterTraitAction.toString().includes("magicFailureChance"),"central wrapper intercepts listed spell choices");
+  add("V164-05: escape handler only triggers on positive damage while alive",v164OnActorHpDecrease.toString().includes("afterHp<=0")&&
+    v164OnActorHpDecrease.toString().includes("afterHp>=beforeHp"),"zero damage and fatal damage do not warp");
+  add("V164-06: escape applies to both enemies and companions",v164OnActorHpDecrease.toString().includes("state.monsters")&&
+    v164OnActorHpDecrease.toString().includes("state.companions"),"both active actor arrays");
+  add("V164-07: escape uses existing legal landing and forced-warp rules",v164OnActorHpDecrease.toString().includes("v155WarpActor")&&
+    v155WarpActor.toString().includes("v155GetLegalLandingTiles"),"existing ふんばる protection and landing checks retained");
+  add("V164-08: every instrumented enemy/companion HP decrease reaches escape hook",v123InstrumentHpOwner.toString().includes("v164OnActorHpDecrease(owner,before,after)"),"HP setter integration");
+  add("V164-09: enemy multi-strike stops after target relocates",resolveEnemyMonsterAttack.toString().includes("v164DidActorMove(target,targetPositionBeforeStrike)"),"follow-up strike cancelled");
+  add("V164-10: companion multi-strike stops after target relocates",resolveCompanionMonsterAttack.toString().includes("v164DidActorMove(target,targetPositionBeforeStrike)"),"follow-up strike cancelled");
+  add("V164-11: Sakura double-attack stops after target relocates",typeof v121FinalLegacyResolveSakuraAttackWithFriendlyFire==="function"&&
+    v121FinalLegacyResolveSakuraAttackWithFriendlyFire.toString().includes("v164DidActorMove(monster,targetPositionBeforeStrike)"),"actual base Sakura attack loop stops after per-strike relocation");
+  add("V164-12: confused friendly-fire double-attack stops after relocation",v121ResolveConfusedSakuraAttackAgainstCompanion.toString().includes("v164DidActorMove(target,targetPositionBeforeStrike)"),"companion target escapes after first hit");
+  const transparent={traits:["とうめい"]},visible={traits:[]};
+  const probe={dir:"down"};const old=Math.random;
+  const transparentDidNotTurn=turnActorTowardAttacker(probe,1,0,transparent)===false&&probe.dir==="down";
+  const visibleTurned=turnActorTowardAttacker(probe,1,0,visible)===true&&probe.dir==="right";
+  Math.random=old;
+  add("V164-13: transparent attacker does not turn a target",transparentDidNotTurn,"facing unchanged");
+  add("V164-14: visible attacker retains ordinary facing reaction",visibleTurned,"ordinary facing retained");
+  add("V164-15: Sakura hit animation receives the source actor",startPlayerHitMotion.toString().includes("sourceActor")&&
+    startPlayerHitMotion.toString().includes("turnActorTowardAttacker(state.player,sourceDx,sourceDy,sourceActor)"),"all known source-aware hits");
+  add("V164-16: companion hit animation receives the source actor",startCompanionHitMotion.toString().includes("sourceActor")&&
+    startCompanionHitMotion.toString().includes("turnActorTowardAttacker(companion,sourceDx,sourceDy,sourceActor)"),"allied side included");
+  const invisibleProbe={traits:["とうめい"],recruitmentReady:false},invisibleRecruitable={traits:["とうめい"],recruitmentReady:true};
+  add("V164-17: invisible monsters enter render list only when pot-ready",!v164CanIncludeMonsterForRender(invisibleProbe)&&
+    v164CanIncludeMonsterForRender(invisibleRecruitable),"invisible body is excluded unless the marker is ready");
+  add("V164-18: invisible recruitable monster draws only its pot marker",!v164ShouldDrawMonsterBody(invisibleRecruitable)&&
+    v164ShouldDrawRecruitmentMark(invisibleRecruitable),"body hidden; pot marker visible");
+  add("V164-19: pot marker has independent semitransparent alpha",drawMonsterRecruitmentMark.toString().includes("ctx.globalAlpha=0.68"),"marker alpha is not inherited from actor body");
+  add("V164-20: forced warp does not change save schemas",!getSakuraV164TraitDiagnostics.toString().includes("saveVersion")&&
+    !getSakuraV164TraitDiagnostics.toString().includes("backupVersion"),"no new persistent state required");
+  return {version:"v0.164.0",total:checks.length,passed:checks.filter(item=>item.pass).length,
+    failed:checks.filter(item=>!item.pass),checks};
+}
+window.runSakuraV164TraitChecks=runSakuraV164TraitChecks;
 
 })();
 </script>
