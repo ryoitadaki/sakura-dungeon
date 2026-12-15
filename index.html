@@ -869,6 +869,34 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 .v170-cave-tutorial-hint{margin:14px 0 0;color:#c9c0b4;font-size:11px;}
 @media(max-height:620px){.v170-cave-tutorial-panel{padding:14px 16px}.v170-cave-tutorial-emblem{font-size:36px}.v170-cave-tutorial-message{min-height:3.5em;margin-bottom:10px;line-height:1.55}.v170-cave-tutorial-panel h2{margin-bottom:8px}}
 
+
+/* v0.172.0: clear, centered modal for the four-companion sewer entry requirement. */
+.v172-sewer-gate-overlay{
+  position:fixed;inset:0;z-index:2000000;display:flex;align-items:center;justify-content:center;
+  box-sizing:border-box;padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(18px + env(safe-area-inset-bottom,0px));
+  background:rgba(3,7,13,.82);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer;
+}
+.v172-sewer-gate-overlay[hidden]{display:none!important;}
+.v172-sewer-gate-panel{
+  box-sizing:border-box;width:min(100%,460px);padding:clamp(22px,6vw,32px) clamp(18px,5vw,30px);
+  border:3px solid #d6b66f;outline:2px solid rgba(18,12,7,.95);border-radius:13px;
+  background:linear-gradient(155deg,#293b31 0%,#17251f 58%,#101a20 100%);
+  box-shadow:0 18px 55px rgba(0,0,0,.7),inset 0 0 0 3px rgba(255,231,173,.08);
+  color:#fff4db;text-align:center;cursor:pointer;
+}
+.v172-sewer-gate-emblem{margin:0 0 9px;font-size:clamp(34px,10vw,52px);line-height:1.1;filter:drop-shadow(0 3px 5px #0009);}
+.v172-sewer-gate-kicker{margin:0 0 10px;color:#e7c987;font-size:11px;font-weight:800;letter-spacing:.2em;}
+.v172-sewer-gate-title{margin:0 0 14px;color:#ffe4a4;font-size:clamp(20px,5.5vw,25px);line-height:1.4;text-shadow:0 2px 3px #000;}
+.v172-sewer-gate-message{margin:0 auto 14px;max-width:29em;color:#fff7e8;font-size:clamp(17px,4.5vw,21px);font-weight:700;line-height:1.8;overflow-wrap:anywhere;}
+.v172-sewer-gate-detail{margin:0 auto 20px;max-width:30em;color:#d4decf;font-size:13px;line-height:1.8;}
+.v172-sewer-gate-dismiss{
+  display:block;width:100%;min-height:48px;padding:11px 14px;border:2px solid #e0c47d;border-radius:7px;
+  background:linear-gradient(#876b3d,#554126);color:#fff6df;font:inherit;font-size:14px;font-weight:800;
+  box-shadow:0 3px 0 #261d12;touch-action:manipulation;pointer-events:none;
+}
+@media(max-width:360px){.v172-sewer-gate-panel{padding:20px 16px}.v172-sewer-gate-detail{font-size:12px}}
+
 </style>
 
 <style id="title-screen-v159-styles">
@@ -48307,5 +48335,91 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
 })();
 
 </script>
+
+<script>
+/* v0.172.0 — centered, tap-to-dismiss entry requirement for ウルオッター地下水道.
+   The original entry guard and four-companion rule remain unchanged. Only its
+   presentation is upgraded from the small village notice line to a modal. */
+(function installSakuraSewerEntryModalV172(){
+  if(window.__SAKURA_SEWER_ENTRY_MODAL_V172__) return;
+  window.__SAKURA_SEWER_ENTRY_MODAL_V172__=true;
+  const OVERLAY_ID="v172-sewer-gate-overlay";
+  let lastTrigger=null;
+
+  function ensureOverlay(){
+    let overlay=document.getElementById(OVERLAY_ID);
+    if(overlay) return overlay;
+    overlay=document.createElement("div");
+    overlay.id=OVERLAY_ID;
+    overlay.className="v172-sewer-gate-overlay";
+    overlay.hidden=true;
+    overlay.tabIndex=-1;
+    overlay.setAttribute("role","dialog");
+    overlay.setAttribute("aria-modal","true");
+    overlay.setAttribute("aria-labelledby","v172-sewer-gate-title");
+    overlay.setAttribute("aria-describedby","v172-sewer-gate-message v172-sewer-gate-detail");
+    overlay.innerHTML=`
+      <section class="v172-sewer-gate-panel">
+        <p class="v172-sewer-gate-emblem" aria-hidden="true">🛡️</p>
+        <p class="v172-sewer-gate-kicker">DUNGEON ENTRY REQUIREMENT</p>
+        <h2 class="v172-sewer-gate-title" id="v172-sewer-gate-title">挑戦できません</h2>
+        <p class="v172-sewer-gate-message" id="v172-sewer-gate-message">このダンジョンに入るためには4匹の仲間モンスターが必要です。</p>
+        <p class="v172-sewer-gate-detail" id="v172-sewer-gate-detail">仲間モンスターを4匹連れていることを確認してから、もう一度挑戦してください。</p>
+        <button type="button" class="v172-sewer-gate-dismiss" tabindex="-1" aria-hidden="true">画面をタップして閉じる</button>
+      </section>`;
+    overlay.addEventListener("click",dismiss);
+    overlay.addEventListener("keydown",event=>{
+      if(event.key==="Escape"||event.key==="Enter"||event.key===" "){
+        event.preventDefault();dismiss();
+      }
+    });
+    document.body.appendChild(overlay);
+    return overlay;
+  }
+
+  function show(){
+    const overlay=ensureOverlay();
+    lastTrigger=document.getElementById("village-start-underwater-sewer-btn")||document.activeElement;
+    overlay.hidden=false;
+    try{overlay.focus({preventScroll:true});}catch(_){overlay.focus();}
+  }
+  function dismiss(){
+    const overlay=document.getElementById(OVERLAY_ID);
+    if(!overlay||overlay.hidden)return;
+    overlay.hidden=true;
+    const trigger=lastTrigger;
+    lastTrigger=null;
+    if(trigger&&typeof trigger.focus==="function"){
+      try{trigger.focus({preventScroll:true});}catch(_){trigger.focus();}
+    }
+  }
+
+  const v172BaseStartDungeonFromVillage=startDungeonFromVillage;
+  startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID,...args){
+    if(state.scene==="village"&&dungeonId===UNDERWATER_SEWER_DUNGEON_ID&&isDungeonUnlocked(dungeonId)){
+      const active=(Array.isArray(state.companions)?state.companions:[])
+        .filter(actor=>actor&&actor.hp>0).length;
+      if(active<MAX_ACTIVE_COMPANIONS){
+        show();
+        return false;
+      }
+    }
+    return v172BaseStartDungeonFromVillage(dungeonId,...args);
+  };
+
+  window.getSakuraV172SewerGateDiagnostics=()=>({
+    version:"v0.172.0",
+    overlayExists:!!document.getElementById(OVERLAY_ID),
+    centeredModal:true,
+    tapToDismiss:true,
+    requiredLivingCompanions:MAX_ACTIVE_COMPANIONS,
+    restrictedDungeonOnly:UNDERWATER_SEWER_DUNGEON_ID,
+    visible:!!document.getElementById(OVERLAY_ID)&&!document.getElementById(OVERLAY_ID).hidden
+  });
+  window.showSakuraV172SewerGateForTest=show;
+  window.dismissSakuraV172SewerGateForTest=dismiss;
+})();
+</script>
+
 </body>
 </html>
