@@ -1379,7 +1379,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.170.0";
+const VERSION = "v0.171.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -47734,6 +47734,578 @@ window.getSakuraV170Diagnostics=getSakuraV170Diagnostics;
 window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
 
 })();
+</script>
+<script>
+/* v0.171.0 — Item presentation, equipment visuals and reliable projectile control.
+   Presentation-only hooks: gameplay effects and turn rules remain in the v0.170.0
+   pipelines. The transient event queue is intentionally excluded from saves. */
+(function installSakuraItemPresentationV171(){
+  if(window.__SAKURA_ITEM_PRESENTATION_V171__) return;
+  window.__SAKURA_ITEM_PRESENTATION_V171__=true;
+
+  const V171_VERSION="v0.171.0";
+  const v171Events=[];
+  const V171_MAX_EVENTS=12;
+  const V171_DEFAULT_DURATION=760;
+  let v171RenderBusy=false;
+  let v171LastPointerAt=0;
+
+  function v171Hash(text){
+    let h=2166136261;
+    for(let i=0;i<String(text||"").length;i++){h^=String(text).charCodeAt(i);h=Math.imul(h,16777619);}
+    return h>>>0;
+  }
+  function v171ShiftColor(color,shift){
+    const match=String(color).match(/^#([0-9a-f]{6})$/i);
+    if(!match)return color;
+    const n=parseInt(match[1],16),r=((n>>16)&255)/255,g=((n>>8)&255)/255,b=(n&255)/255;
+    const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;let h=0,s=0,l=(max+min)/2;
+    if(d){s=d/(1-Math.abs(2*l-1));if(max===r)h=((g-b)/d)%6;else if(max===g)h=(b-r)/d+2;else h=(r-g)/d+4;h=(h*60+360)%360;}
+    h=(h+shift+360)%360;
+    return `hsl(${Math.round(h)} ${Math.round(s*100)}% ${Math.round(l*100)}%)`;
+  }
+  function v171Palette(itemId,def=ITEM_DEFINITIONS[itemId]){
+    const id=String(itemId||"");const name=String(def?.name||"");const key=(id+" "+name).toLowerCase();
+    const hash=v171Hash(id);let base=null;
+    const map=[
+      [/fire|flame|火炎|メラ|イオ|爆発|じばく|地雷/ ,["#ff9a3d","#ffe58b","#b93624"]],
+      [/heal|recovery|medicine|herb|薬草|いやし|回復|ホイミ|ベホマ|命の|世界樹|黄金の草/,["#72df9a","#e8ffb5","#248a65"]],
+      [/sleep|ラリホー|眠り|睡眠|夢|druid/,["#8ba8ff","#e3eaff","#4b5fc0"]],
+      [/poison|毒|腐|しびれ|麻痺|paralysis/,["#8fd64a","#e2ff91","#34752c"]],
+      [/confusion|メダパニ|混乱|illusi|げんじゅつ/,["#c18bff","#ffe1ff","#7134b0"]],
+      [/warp|バシルーラ|ルーラ|場所替え|転移/,["#aa83ff","#e9d7ff","#5531a6"]],
+      [/seal|封印|沈黙|ちんもく/,["#65d9e7","#ddffff","#287d96"]],
+      [/tunnel|トンネル|掘|壁/,["#b49a78","#efe0b5","#68503b"]],
+      [/bless|祝福|聖域|holy|sanctuary/,["#ffe083","#fff9d5","#b47b2a"]],
+      [/curse|呪い|不吉/,["#a46bc2","#ebc2ff","#4c285f"]],
+      [/arrow|矢|silver|鉄/,["#b9d2df","#f4ffff","#536b7a"]],
+      [/boomerang|ブーメラン/,["#d8a55f","#ffedbd","#805126"]]
+    ];
+    for(const [re,p] of map){if(re.test(key)){base=p;break;}}
+    if(!base){const hue=hash%360;base=[`hsl(${hue} 62% 62%)`,`hsl(${(hue+35)%360} 90% 86%)`,`hsl(${hue} 48% 32%)`];}
+    // Keep the effect family recognizable while giving every item ID its own tint.
+    const itemShift=((hash>>>7)%31)-15;
+    base=base.map((color,index)=>v171ShiftColor(color,itemShift+[0,5,-4][index]));
+    return {main:base[0],light:base[1],dark:base[2],seed:hash};
+  }
+  function v171GetItemProfile(itemId){
+    const def=ITEM_DEFINITIONS[itemId]||{};const sp=def.special||{};const palette=v171Palette(itemId,def);
+    const effect=String(sp.effect||sp.statusOnUse||sp.statusOnThrow||sp.mode||"");
+    const key=String(itemId||"")+" "+String(def.name||"");
+    let family=def.kind||"item";
+    if(def.kind==="wand"){
+      if(/heal/i.test(effect))family="heal";
+      else if(/tunnel/i.test(effect))family="earth";
+      else if(/warp|swapPosition/i.test(effect))family="warp";
+      else if(/status|fear|confusion|sleep|paralysis|seal/i.test(effect))family="status";
+      else if(/damage|delayedExplosion|instantKill|nonLethalDamage|quarterHp|goldenUltimate/i.test(effect))family="blast";
+      else family="arcane";
+    }else if(def.kind==="grass"){
+      if(sp.throwDamage||/flame/i.test(key))family="flame";
+      else if(/heal|medicinal|薬草|いやし|命の木|世界樹|golden-grass/i.test(key))family="heal";
+      else if(/poison|毒|paralysis|しびれ/i.test(key))family="poison";
+      else if(/sleep|ラリホー/i.test(key))family="sleep";
+      else if(/confusion|メダパニ/i.test(key))family="confusion";
+      else if(/astron|アストロン/i.test(key))family="iron";
+      else if(/rage|ゲキド/i.test(key))family="rage";
+      else family="nature";
+    }else if(def.kind==="scroll"){
+      family=itemId==="sanctuary-scroll"?"sanctuary":/io-scroll|イオ/i.test(key)?"blast":"scroll";
+    }else if(def.kind==="pot"){
+      family=sp.mode==="heal"?"pot-heal":sp.mode==="spawnMonsters"?"pot-summon":sp.mode==="capture"?"pot-capture":sp.mode==="synthesis"?"pot-synthesis":sp.mode==="strengthen"?"pot-strengthen":sp.mode==="weaken"?"pot-weaken":"pot";
+    }else if(def.kind==="food")family="food";
+    else if(def.kind==="medicine")family="drink";
+    else if(def.kind==="arrow")family="arrow";
+    else if(def.kind==="boomerang")family="boomerang";
+    else if(def.kind==="weapon")family="weapon";
+    else if(def.kind==="shield")family="shield";
+    else if(def.kind==="ring")family="ring";
+    else if(def.kind==="amulet")family="amulet";
+    return {itemId,kind:def.kind||"item",family,effect,palette,durationMs:family.startsWith("pot")?920:(family==="sanctuary"?1280:family==="boomerang"?920:family==="arrow"?570:family==="scroll"?1050:family==="food"?850:family==="drink"?670:family==="weapon"||family==="shield"||family==="ring"||family==="amulet"?680:780)};
+  }
+  const V171_ITEM_PRESENTATION_PROFILES=Object.freeze(Object.fromEntries(Object.keys(ITEM_DEFINITIONS).map(id=>[id,v171GetItemProfile(id)])));
+
+  function v171SoundSpec(itemId,action){
+    const p=V171_ITEM_PRESENTATION_PROFILES[itemId]||v171GetItemProfile(itemId);const def=ITEM_DEFINITIONS[itemId]||{};const seed=p.palette.seed%90;
+    const sound={notes:[440+seed,554+seed,740+seed],wave:"sine",gap:.075,duration:.15,gain:.052,noise:0};
+    if(action==="throw"||action==="projectile"){
+      sound.notes=p.kind==="boomerang"?[420+seed,680+seed,520+seed]:[310+seed,720+seed,460+seed];sound.wave="triangle";sound.noise=.055;
+    }else if(action==="pot-shatter"){
+      sound.notes=[170+seed,680+seed,1040+seed];sound.wave="triangle";sound.gap=.045;sound.noise=.16;sound.gain=.04;
+    }else if(action==="eat"||action==="drink"){
+      sound.notes=action==="eat"?[250+seed,185+seed,360+seed]:[490+seed,620+seed];sound.wave="sine";sound.noise=action==="eat"?.045:.01;sound.gain=.043;
+    }else if(action==="read-scroll"||action==="sanctuary"){
+      sound.notes=action==="sanctuary"?[523,659,784,1046]:[370+seed,494+seed,659+seed];sound.wave="sine";sound.gap=.09;sound.duration=.23;sound.noise=.035;sound.gain=.05;
+    }else if(action==="equip"||action==="unequip"){
+      sound.notes=p.kind==="weapon"||p.kind==="shield"?[720+seed,980+seed,620+seed]:[640+seed,880+seed];sound.wave="triangle";sound.noise=.035;sound.gain=.045;
+    }else if(action==="pot-rub"||action==="pot-store"||action==="pot-retrieve"){
+      sound.notes=p.family==="pot-heal"?[392,523,784]:p.family==="pot-summon"?[196,294,440,660]:[330+seed,494+seed,659+seed];sound.wave="sine";sound.gap=.095;sound.duration=.22;sound.noise=.065;sound.gain=.05;
+    }else if(action==="wand"){
+      const e=p.effect;
+      if(e==="tunnel"){sound.notes=[125,180,245,130];sound.wave="sawtooth";sound.noise=.08;}
+      else if(e==="heal"){sound.notes=[523,659,784];sound.wave="sine";}
+      else if(e.includes("warp")||e==="swapPosition"){sound.notes=[220,330,660,880];sound.wave="sine";}
+      else if(e.includes("status")){sound.notes=[330+seed,494+seed,392+seed];sound.wave="triangle";}
+      else {sound.notes=[196+seed,392+seed,784+seed];sound.wave="sawtooth";sound.noise=.045;}
+      sound.gain=.05;sound.duration=.19;
+    }else if(action==="shard-spill"){
+      sound.notes=[800+seed,1060+seed,1320+seed];sound.wave="triangle";sound.gap=.04;sound.duration=.08;sound.gain=.028;sound.noise=.04;
+    }
+    return sound;
+  }
+  function v171PlayItemSound(itemId,action){
+    try{
+      const audio=getOrCreateGameAudioContext();if(!audio)return false;
+      resumeGameAudioContextFromGesture(audio);
+      const spec=v171SoundSpec(itemId,action),base=Number.isFinite(audio.currentTime)?audio.currentTime:0;
+      for(let i=0;i<spec.notes.length;i++){
+        const osc=audio.createOscillator(),gain=audio.createGain(),t=base+i*spec.gap;
+        osc.type=spec.wave;osc.frequency.setValueAtTime(Math.max(55,spec.notes[i]),t);
+        gain.gain.setValueAtTime(.0001,t);gain.gain.linearRampToValueAtTime(spec.gain,t+.018);
+        gain.gain.exponentialRampToValueAtTime(.0001,t+spec.duration);
+        osc.connect(gain);gain.connect(audio.destination);osc.onended=()=>{try{osc.disconnect();gain.disconnect();}catch(_){}};
+        osc.start(t);osc.stop(t+spec.duration+.025);
+      }
+      if(spec.noise>0&&typeof audio.createBuffer==="function"){
+        const len=Math.max(1,Math.floor(audio.sampleRate*.12)),buf=audio.createBuffer(1,len,audio.sampleRate),data=buf.getChannelData(0);
+        for(let i=0;i<len;i++)data[i]=(Math.random()*2-1)*(1-i/len);
+        const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();
+        src.buffer=buf;filter.type="lowpass";filter.frequency.setValueAtTime(action==="pot-shatter"?3400:1600,base);
+        gain.gain.setValueAtTime(spec.noise,base);gain.gain.exponentialRampToValueAtTime(.0001,base+.12);
+        src.connect(filter);filter.connect(gain);gain.connect(audio.destination);src.onended=()=>{try{src.disconnect();filter.disconnect();gain.disconnect();}catch(_){}};src.start(base);
+      }
+      return true;
+    }catch(_error){return false;}
+  }
+
+  function v171HasActivePresentation(){
+    const now=performance.now();
+    return v171Events.some(event=>event&&now-event.startedAt<event.durationMs);
+  }
+  function v171StartEvent(itemId,action,options={}){
+    if(!gameStarted||state.scene!=="dungeon"||!state.tiles)return false;
+    const profile=V171_ITEM_PRESENTATION_PROFILES[itemId]||v171GetItemProfile(itemId);
+    const duration=Number.isFinite(options.durationMs)?options.durationMs:profile.durationMs;
+    const event={itemId,action,profile,startedAt:performance.now(),durationMs:duration,
+      originX:Number.isInteger(options.originX)?options.originX:state.player.x,
+      originY:Number.isInteger(options.originY)?options.originY:state.player.y,
+      targetX:Number.isInteger(options.targetX)?options.targetX:null,
+      targetY:Number.isInteger(options.targetY)?options.targetY:null,
+      direction:options.direction||state.player.dir||"down",
+      contents:Array.isArray(options.contents)?options.contents.slice(0,8):[],
+      secondaryId:options.secondaryId||null,
+      mode:options.mode||null};
+    v171Events.push(event);if(v171Events.length>V171_MAX_EVENTS)v171Events.splice(0,v171Events.length-V171_MAX_EVENTS);
+    v171PlayItemSound(itemId,action);
+    if(typeof startSceneAnimationLoop==="function")startSceneAnimationLoop();
+    if(typeof render==="function")render();
+    if(typeof updateProjectileUseButton==="function")updateProjectileUseButton();
+    return true;
+  }
+  function v171DirectionVector(dir){return GRID_DIRECTION_OFFSETS?.[dir]||{dx:0,dy:1};}
+  function v171RayEnd(maxRange=10){
+    const o=v171DirectionVector(state.player.dir),sx=state.player.x,sy=state.player.y;let last={x:sx,y:sy};
+    for(let n=1;n<=maxRange;n++){
+      const x=sx+o.dx*n,y=sy+o.dy*n;if(x<0||x>=MAP_W||y<0||y>=MAP_H)break;
+      const tile=state.tiles?.[y]?.[x];
+      if(tile===TILE.WALL||tile===TILE.CRYSTAL||!isWalkable(tile))break;
+      last={x,y};
+    }
+    return last;
+  }
+  function v171GetThrowEnd(maxRange=5){
+    const o=v171DirectionVector(state.player.dir),sx=state.player.x,sy=state.player.y;let last={x:sx,y:sy};
+    for(let n=1;n<=maxRange;n++){
+      const x=sx+o.dx*n,y=sy+o.dy*n;if(x<0||x>=MAP_W||y<0||y>=MAP_H)break;
+      const tile=state.tiles?.[y]?.[x];if(tile===TILE.WALL||tile===TILE.CRYSTAL||!isWalkable(tile))return {x,y};
+      last={x,y};
+      if((state.monsters||[]).some(a=>a&&a.hp>0&&a.x===x&&a.y===y)||(state.companions||[]).some(a=>a&&a.hp>0&&a.x===x&&a.y===y))return {x,y};
+    }
+    return last;
+  }
+  function v171DrawGlyph(context,itemId,cx,cy,size,rotation=0,alpha=1){
+    const def=ITEM_DEFINITIONS[itemId]||{};const kind=def.kind||"item";const p=v171Palette(itemId,def);
+    context.save();context.translate(cx,cy);context.rotate(rotation);context.globalAlpha*=alpha;context.lineJoin="round";context.lineCap="round";
+    context.fillStyle="rgba(0,0,0,.28)";context.beginPath();context.ellipse(0,size*.26,size*.28,size*.09,0,0,Math.PI*2);context.fill();
+    const stroke=Math.max(1,size*.045);context.lineWidth=stroke;
+    if(kind==="weapon"||kind==="wand"){
+      const isWand=kind==="wand";const id=String(itemId||"");
+      context.strokeStyle=p.dark;context.fillStyle=isWand?p.main:p.light;
+      if(!isWand&&/(axe|オノ|斧)/i.test(id+String(def.name||""))){
+        context.strokeStyle="#6f4a2c";context.lineWidth=size*.075;context.beginPath();context.moveTo(0,size*.27);context.lineTo(0,-size*.20);context.stroke();
+        context.fillStyle=p.main;context.strokeStyle=p.dark;context.lineWidth=stroke;context.beginPath();context.moveTo(0,-size*.20);context.lineTo(size*.02,-size*.31);context.lineTo(size*.23,-size*.25);context.quadraticCurveTo(size*.16,-size*.04,0,-size*.10);context.closePath();context.fill();context.stroke();
+      }else if(!isWand&&/(hammer|かなづち|槌)/i.test(id+String(def.name||""))){
+        context.strokeStyle="#744b2d";context.lineWidth=size*.08;context.beginPath();context.moveTo(0,size*.28);context.lineTo(0,-size*.10);context.stroke();
+        context.fillStyle=p.main;context.strokeStyle=p.dark;context.lineWidth=stroke;context.beginPath();context.roundRect(-size*.22,-size*.27,size*.44,size*.17,size*.035);context.fill();context.stroke();
+        context.strokeStyle=p.light;context.lineWidth=size*.025;context.beginPath();context.moveTo(-size*.13,-size*.22);context.lineTo(size*.12,-size*.22);context.stroke();
+      }else if(!isWand&&/(pick|つるはし)/i.test(id+String(def.name||""))){
+        context.strokeStyle="#744b2d";context.lineWidth=size*.075;context.beginPath();context.moveTo(0,size*.28);context.lineTo(0,-size*.12);context.stroke();
+        context.fillStyle=p.main;context.strokeStyle=p.dark;context.lineWidth=stroke;context.beginPath();context.moveTo(-size*.25,-size*.25);context.quadraticCurveTo(0,-size*.08,size*.25,-size*.25);context.lineTo(size*.19,-size*.12);context.quadraticCurveTo(0,-size*.01,-size*.19,-size*.12);context.closePath();context.fill();context.stroke();
+      }else if(!isWand&&/(spear|lance|槍|やり)/i.test(id+String(def.name||""))){
+        context.strokeStyle="#805733";context.lineWidth=size*.055;context.beginPath();context.moveTo(0,size*.30);context.lineTo(0,-size*.28);context.stroke();
+        context.fillStyle=p.light;context.strokeStyle=p.dark;context.lineWidth=stroke;context.beginPath();context.moveTo(0,-size*.38);context.lineTo(size*.13,-size*.16);context.lineTo(0,-size*.20);context.lineTo(-size*.13,-size*.16);context.closePath();context.fill();context.stroke();
+      }else{
+        context.beginPath();context.moveTo(-size*.06,size*.27);context.lineTo(size*.04,-size*.25);context.lineTo(size*.12,-size*.29);context.lineTo(size*.095,-size*.10);context.lineTo(size*.02,size*.28);context.closePath();context.fill();context.stroke();
+        context.strokeStyle=p.light;context.lineWidth=Math.max(1,size*.025);context.beginPath();context.moveTo(0,size*.18);context.lineTo(size*.06,-size*.18);context.stroke();
+      }
+      if(isWand){
+        context.fillStyle=p.light;context.strokeStyle=p.dark;context.lineWidth=stroke;
+        const gemStyle=p.seed%4;
+        if(gemStyle===0){context.beginPath();context.arc(size*.08,-size*.28,size*.105,0,Math.PI*2);context.fill();context.stroke();}
+        else if(gemStyle===1){context.beginPath();context.moveTo(size*.08,-size*.42);context.lineTo(size*.19,-size*.28);context.lineTo(size*.08,-size*.14);context.lineTo(-size*.03,-size*.28);context.closePath();context.fill();context.stroke();}
+        else if(gemStyle===2){context.beginPath();for(let i=0;i<8;i++){const a=-Math.PI/2+i*Math.PI/4,r=i%2?size*.06:size*.13;const x=size*.08+Math.cos(a)*r,y=-size*.28+Math.sin(a)*r;if(i===0)context.moveTo(x,y);else context.lineTo(x,y);}context.closePath();context.fill();context.stroke();}
+        else{context.beginPath();context.arc(size*.08,-size*.28,size*.10,0,Math.PI*2);context.fill();context.stroke();context.beginPath();context.arc(size*.08,-size*.28,size*.16,0,Math.PI*2);context.stroke();}
+        context.fillStyle="#fff";context.beginPath();context.arc(size*.05,-size*.31,size*.028,0,Math.PI*2);context.fill();
+      }
+      else if(!/(axe|オノ|斧|hammer|かなづち|槌|pick|つるはし|spear|lance|槍|やり)/i.test(id+String(def.name||""))){context.fillStyle=p.main;context.fillRect(-size*.13,size*.07,size*.28,size*.06);}
+    }else if(kind==="shield"){
+      context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.moveTo(-size*.25,-size*.23);context.lineTo(size*.25,-size*.23);context.lineTo(size*.21,size*.07);context.quadraticCurveTo(0,size*.34,-size*.21,size*.07);context.closePath();context.fill();context.stroke();
+      context.strokeStyle=p.light;context.lineWidth=Math.max(1,size*.035);context.beginPath();context.moveTo(0,-size*.17);context.lineTo(0,size*.19);context.moveTo(-size*.15,-size*.04);context.lineTo(size*.15,-size*.04);context.stroke();
+      context.fillStyle=p.light;context.beginPath();context.arc(0,-size*.02,size*.055,0,Math.PI*2);context.fill();
+    }else if(kind==="ring"){
+      context.strokeStyle=p.dark;context.lineWidth=size*.105;context.beginPath();context.ellipse(0,size*.07,size*.19,size*.13,-.15,0,Math.PI*2);context.stroke();
+      context.fillStyle=p.light;context.strokeStyle=p.dark;context.lineWidth=stroke;context.beginPath();context.moveTo(0,-size*.23);context.lineTo(size*.12,-size*.09);context.lineTo(0,size*.02);context.lineTo(-size*.12,-size*.09);context.closePath();context.fill();context.stroke();
+    }else if(kind==="amulet"){
+      context.strokeStyle=p.dark;context.lineWidth=size*.045;context.beginPath();context.arc(0,-size*.10,size*.17,Math.PI*.08,Math.PI*.92);context.stroke();
+      context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.moveTo(0,-size*.02);context.lineTo(size*.18,size*.13);context.lineTo(size*.12,size*.30);context.lineTo(-size*.12,size*.30);context.lineTo(-size*.18,size*.13);context.closePath();context.fill();context.stroke();
+      context.fillStyle=p.light;context.beginPath();context.arc(0,size*.15,size*.055,0,Math.PI*2);context.fill();
+    }else if(kind==="arrow"){
+      context.strokeStyle=p.dark;context.lineWidth=Math.max(1.5,size*.055);context.beginPath();context.moveTo(-size*.25,size*.22);context.lineTo(size*.25,-size*.22);context.stroke();
+      context.fillStyle=p.light;context.beginPath();context.moveTo(size*.28,-size*.27);context.lineTo(size*.08,-size*.22);context.lineTo(size*.22,-size*.08);context.closePath();context.fill();
+      context.fillStyle=p.main;context.beginPath();context.moveTo(-size*.25,size*.22);context.lineTo(-size*.34,size*.12);context.lineTo(-size*.18,size*.09);context.closePath();context.fill();
+    }else if(kind==="boomerang"){
+      context.strokeStyle=p.dark;context.lineWidth=size*.15;context.beginPath();context.moveTo(-size*.25,size*.18);context.quadraticCurveTo(-size*.03,size*.03,size*.03,-size*.22);context.quadraticCurveTo(size*.12,-size*.31,size*.25,-size*.13);context.stroke();
+      context.strokeStyle=p.light;context.lineWidth=size*.045;context.beginPath();context.moveTo(-size*.21,size*.14);context.quadraticCurveTo(-size*.01,size*.015,size*.065,-size*.18);context.stroke();
+    }else if(kind==="pot"){
+      context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.moveTo(-size*.20,-size*.14);context.quadraticCurveTo(-size*.26,0,-size*.16,size*.22);context.quadraticCurveTo(0,size*.32,size*.16,size*.22);context.quadraticCurveTo(size*.26,0,size*.20,-size*.14);context.closePath();context.fill();context.stroke();
+      context.fillStyle=p.light;context.fillRect(-size*.22,-size*.20,size*.44,size*.07);context.strokeRect(-size*.22,-size*.20,size*.44,size*.07);
+      context.strokeStyle=p.light;context.lineWidth=size*.035;context.beginPath();context.moveTo(-size*.12,-size*.03);context.quadraticCurveTo(0,size*.10,size*.12,-size*.03);context.stroke();
+    }else if(kind==="scroll"){
+      context.fillStyle="#f3e3b8";context.strokeStyle=p.dark;context.beginPath();context.roundRect(-size*.22,-size*.25,size*.44,size*.50,size*.05);context.fill();context.stroke();
+      context.strokeStyle=p.main;context.lineWidth=size*.035;for(let i=0;i<3;i++){context.beginPath();context.moveTo(-size*.13,-size*.12+i*size*.10);context.lineTo(size*(.10-i*.025),-size*.12+i*size*.10);context.stroke();}
+    }else if(kind==="grass"){
+      context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.moveTo(0,size*.25);context.bezierCurveTo(-size*.42,size*.02,-size*.20,-size*.37,size*.04,-size*.24);context.bezierCurveTo(size*.34,-size*.36,size*.40,size*.07,0,size*.25);context.fill();context.stroke();
+      context.strokeStyle=p.light;context.lineWidth=size*.035;context.beginPath();context.moveTo(0,size*.20);context.quadraticCurveTo(-size*.02,-size*.03,size*.12,-size*.22);context.stroke();
+    }else if(kind==="food"||kind==="medicine"){
+      if(kind==="food"){
+        context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.ellipse(0,0,size*.28,size*.18,-.12,0,Math.PI*2);context.fill();context.stroke();
+        context.strokeStyle=p.light;context.lineWidth=size*.04;context.beginPath();context.moveTo(-size*.12,-size*.04);context.quadraticCurveTo(0,-size*.19,size*.14,-size*.03);context.stroke();
+      }else{
+        context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.moveTo(-size*.12,-size*.22);context.lineTo(size*.12,-size*.22);context.lineTo(size*.10,-size*.08);context.quadraticCurveTo(size*.28,size*.12,size*.15,size*.25);context.quadraticCurveTo(0,size*.34,-size*.15,size*.25);context.quadraticCurveTo(-size*.28,size*.12,-size*.10,-size*.08);context.closePath();context.fill();context.stroke();
+        context.fillStyle=p.light;context.fillRect(-size*.10,-size*.30,size*.20,size*.08);
+      }
+    }else{
+      context.fillStyle=p.main;context.strokeStyle=p.dark;context.beginPath();context.arc(0,0,size*.22,0,Math.PI*2);context.fill();context.stroke();context.fillStyle=p.light;context.beginPath();context.arc(-size*.07,-size*.07,size*.06,0,Math.PI*2);context.fill();
+    }
+    context.restore();
+  }
+  function v171DrawGlow(context,x,y,r,color,alpha=1){
+    const g=context.createRadialGradient(x,y,0,x,y,Math.max(1,r));g.addColorStop(0,color);g.addColorStop(.42,color);g.addColorStop(1,"rgba(0,0,0,0)");
+    context.save();context.globalAlpha*=alpha;context.fillStyle=g;context.beginPath();context.arc(x,y,r,0,Math.PI*2);context.fill();context.restore();
+  }
+  function v171DrawSpark(context,x,y,size,color,progress,seed=0,count=8){
+    for(let i=0;i<count;i++){
+      const a=i*Math.PI*2/count+seed*.001;const reach=size*(.15+progress*.85);const r=reach*(.65+.35*Math.sin(i*7+seed));
+      const px=x+Math.cos(a)*r,py=y+Math.sin(a)*r;
+      context.globalAlpha=Math.max(0,1-progress)*.9;context.strokeStyle=color;context.lineWidth=Math.max(1,tileSize*.035);
+      context.beginPath();context.moveTo(px-tileSize*.035,py);context.lineTo(px+tileSize*.035,py);context.moveTo(px,py-tileSize*.035);context.lineTo(px,py+tileSize*.035);context.stroke();
+    }
+    context.globalAlpha=1;
+  }
+  function v171Point(event,mapX,mapY){
+    const cx=(VIEW_RADIUS+.5)*tileSize,cy=(VIEW_RADIUS+.5)*tileSize;
+    return {x:cx+(mapX-event.originX)*tileSize,y:cy+(mapY-event.originY)*tileSize};
+  }
+  function v171DrawEquipment(context){
+    if(!gameStarted||state.scene!=="dungeon"||!state.equipment)return;
+    const cx=(VIEW_RADIUS+.5)*tileSize,cy=(VIEW_RADIUS+.5)*tileSize,s=tileSize*.50;
+    const e=state.equipment;
+    const gear=[
+      [e.weaponId,cx+tileSize*.25,cy+tileSize*.02,.42,.52],
+      [e.shieldId,cx-tileSize*.27,cy+tileSize*.05,.42,-.18],
+      [e.ringId,cx+tileSize*.22,cy+tileSize*.24,.22,0],
+      [e.amuletId,cx,cy+tileSize*.10,.23,0],
+      [e.rangedItemId,cx-tileSize*.23,cy-tileSize*.22,.36,-.55]
+    ];
+    for(const [id,x,y,k,rot] of gear){if(!id||!ITEM_DEFINITIONS[id])continue;const p=v171Palette(id);v171DrawGlow(context,x,y,s*.65,p.main,.22);v171DrawGlyph(context,id,x,y,s*k,rot,.98);}
+  }
+  function v171DrawEvent(context,event,now){
+    const raw=(now-event.startedAt)/event.durationMs;const p=Math.max(0,Math.min(1,raw));if(p>=1)return false;
+    const profile=event.profile,pal=profile.palette,u=tileSize,cx=(VIEW_RADIUS+.5)*u,cy=(VIEW_RADIUS+.5)*u;
+    const ease=p*p*(3-2*p),fade=Math.max(0,1-p);
+    const direction=v171DirectionVector(event.direction);const angle=Math.atan2(direction.dy,direction.dx);
+    context.save();context.lineCap="round";context.lineJoin="round";
+    const target=event.targetX!==null?v171Point(event,event.targetX,event.targetY):{x:cx+direction.dx*u*5,y:cy+direction.dy*u*5};
+    const travel=(x1,y1,x2,y2,t)=>({x:x1+(x2-x1)*t,y:y1+(y2-y1)*t});
+    if(event.action==="eat"||event.action==="drink"){
+      const start={x:cx+u*.43,y:cy+u*.20},end={x:cx+u*.13,y:cy-u*.12};
+      const pos=travel(start.x,start.y,end.x,end.y,ease);
+      v171DrawGlow(context,end.x,end.y,u*.72,pal.main,fade*.34);
+      v171DrawGlyph(context,event.itemId,pos.x,pos.y,u*.54,-.45+ease*.35,fade);
+      for(let i=0;i<4;i++){const q=(p+i*.19)%1;const x=end.x+Math.sin(q*6.28+i)*u*.23,y=end.y-u*(.14+q*.52);context.globalAlpha=fade*.75;context.fillStyle=i%2?pal.light:pal.main;context.beginPath();context.arc(x,y,u*.025*(1-q),0,Math.PI*2);context.fill();}
+    }else if(event.action==="wand"||event.action==="throw"||event.action==="projectile"){
+      const pos=travel(cx,cy,target.x,target.y,ease);
+      if(event.action==="wand"){
+        context.strokeStyle=pal.main;context.globalAlpha=fade*.72;context.lineWidth=u*.12;context.beginPath();context.moveTo(cx,cy);context.lineTo(pos.x,pos.y);context.stroke();
+        context.globalAlpha=fade;const r=u*(.12+.10*Math.sin(p*20));v171DrawGlow(context,pos.x,pos.y,u*.62,pal.main,.48);
+        context.fillStyle=pal.light;context.beginPath();context.arc(pos.x,pos.y,r,0,Math.PI*2);context.fill();
+        if(p>.78){v171DrawSpark(context,target.x,target.y,u*.72,pal.light,(p-.78)/.22,pal.seed,10);}
+        if(profile.family==="warp"||/warp|swapPosition/i.test(profile.effect)){
+          context.strokeStyle=pal.light;context.lineWidth=u*.045;for(let n=0;n<2;n++){context.beginPath();context.arc(pos.x,pos.y,u*(.16+n*.10),p*8+n, p*8+n+Math.PI*1.5);context.stroke();}
+        }else if(profile.family==="earth"){
+          for(let i=0;i<5;i++){context.fillStyle=i%2?pal.main:pal.dark;context.fillRect(pos.x+Math.sin(i*4+p*9)*u*.18,pos.y+Math.cos(i*3+p*8)*u*.18,u*.07,u*.07);}
+        }else if(profile.family==="heal"){
+          context.strokeStyle=pal.light;context.lineWidth=u*.06;context.beginPath();context.moveTo(pos.x-u*.10,pos.y);context.lineTo(pos.x+u*.10,pos.y);context.moveTo(pos.x,pos.y-u*.10);context.lineTo(pos.x,pos.y+u*.10);context.stroke();
+        }
+      }else{
+        const spin=event.action==="projectile"&&profile.kind==="boomerang"?p*Math.PI*9:p*Math.PI*5;
+        if(event.action==="projectile"&&profile.kind==="boomerang"){
+          let q=ease;let x,y;if(q<.56){const t=q/.56;x=cx+(target.x-cx)*t;y=cy+(target.y-cy)*t-u*.16*Math.sin(t*Math.PI);}else{const t=(q-.56)/.44;x=target.x+(cx-target.x)*t;y=target.y+(cy-target.y)*t-u*.22*Math.sin(t*Math.PI);}
+          v171DrawGlyph(context,event.itemId,x,y,u*.62,spin,fade);
+          context.strokeStyle=pal.main;context.globalAlpha=fade*.55;context.lineWidth=u*.035;context.beginPath();context.moveTo(cx,cy);context.quadraticCurveTo((cx+target.x)/2,(cy+target.y)/2-u*.3,x,y);context.stroke();
+        }else{
+          v171DrawGlyph(context,event.itemId,pos.x,pos.y,u*.60,angle+(event.action==="projectile"?0:spin),fade);
+          context.strokeStyle=pal.main;context.globalAlpha=fade*.65;context.lineWidth=u*.045;context.beginPath();context.moveTo(cx,cy);context.lineTo(pos.x,pos.y);context.stroke();
+        }
+        if(p>.82)v171DrawSpark(context,target.x,target.y,u*.65,pal.light,(p-.82)/.18,pal.seed,7);
+      }
+    }else if(event.action==="read-scroll"){
+      const floatY=cy-u*.30-Math.sin(p*Math.PI)*u*.16;
+      context.globalAlpha=fade;v171DrawGlyph(context,event.itemId,cx+u*.27,floatY,u*.76,-.12+Math.sin(p*4)*.08,fade);
+      v171DrawGlow(context,cx,cy,u*(.62+p*.55),pal.main,fade*.28);
+      for(let i=0;i<6;i++){const a=i*Math.PI/3+p*2.3,r=u*(.33+p*.25);const x=cx+Math.cos(a)*r,y=cy+Math.sin(a)*r;context.fillStyle=i%2?pal.light:pal.main;context.globalAlpha=fade*.8;context.font=`bold ${Math.max(6,u*.22)}px sans-serif`;context.textAlign="center";context.fillText(["✦","◇","○","ᚱ","✧","△"][i],x,y);}
+    }else if(event.action==="sanctuary"){
+      const pos=v171Point(event,event.originX,event.originY);const r=u*(.24+p*.95);
+      v171DrawGlow(context,pos.x,pos.y,r*1.6,pal.light,fade*.68);
+      context.strokeStyle=pal.main;context.lineWidth=u*.045;context.globalAlpha=fade;context.beginPath();context.arc(pos.x,pos.y,r,p*4,p*4+Math.PI*1.9);context.stroke();
+      context.strokeStyle=pal.light;context.beginPath();context.arc(pos.x,pos.y,r*.62,-p*3,-p*3+Math.PI*1.55);context.stroke();
+      for(let i=0;i<8;i++){const a=i*Math.PI/4+p*.3;context.fillStyle=pal.light;context.beginPath();context.arc(pos.x+Math.cos(a)*r,pos.y+Math.sin(a)*r,u*.035,0,Math.PI*2);context.fill();}
+    }else if(event.action==="equip"||event.action==="unequip"){
+      const to=event.action==="equip"?{x:cx+u*.25,y:cy-u*.10}:{x:cx+u*.46,y:cy-u*.36};
+      const from=event.action==="equip"?{x:cx+u*.54,y:cy+u*.35}: {x:cx+u*.23,y:cy+u*.02};
+      const pos=travel(from.x,from.y,to.x,to.y,ease);v171DrawGlow(context,pos.x,pos.y,u*.54,pal.main,fade*.45);
+      v171DrawGlyph(context,event.itemId,pos.x,pos.y,u*.65,event.action==="equip"?-.7+ease*.2:.3-ease*.2,fade);
+      if(p>.66)v171DrawSpark(context,to.x,to.y,u*.42,pal.light,(p-.66)/.34,pal.seed,8);
+    }else if(event.action==="pot-rub"||event.action==="pot-store"||event.action==="pot-retrieve"||event.action==="pot-capture"||event.action==="pot-release"){
+      const potX=cx+u*.34,potY=cy+u*.12;v171DrawGlow(context,potX,potY,u*.72,pal.main,fade*.42);
+      v171DrawGlyph(context,event.action.startsWith("pot-")?event.mode||event.itemId:event.itemId,potX,potY,u*.78,Math.sin(p*7)*.07,fade);
+      context.strokeStyle=pal.light;context.globalAlpha=fade*.9;context.lineWidth=u*.05;
+      if(event.action==="pot-rub"){
+        context.beginPath();context.arc(potX,potY-u*.10,u*(.34+.06*Math.sin(p*15)),Math.PI*.05+p*2,Math.PI*.88+p*2);context.stroke();
+        const handX=potX-u*.35+u*.7*((p*2)%1),handY=potY-u*.33+Math.sin(p*18)*u*.035;context.fillStyle="#f2c4aa";context.beginPath();context.ellipse(handX,handY,u*.105,u*.07,-.4,0,Math.PI*2);context.fill();
+      }else if(event.action==="pot-store"||event.action==="pot-retrieve"){
+        const reverse=event.action==="pot-store";const t=reverse?ease:1-ease;v171DrawGlyph(context,event.secondaryId||"bread",cx-u*.30+(potX-cx)*t,cy+u*.20+(potY-cy)*t,u*.43,0,fade);
+      }else if(event.action==="pot-capture"){
+        for(let i=0;i<3;i++){const a=p*6+i*2.1;context.beginPath();context.arc(cx-u*.18,cy-u*.04,u*(.15+i*.07),a,a+Math.PI*.8);context.stroke();}
+      }else{
+        v171DrawSpark(context,cx,cy-u*.2,u*.9,pal.light,p,pal.seed,9);
+      }
+    }else if(event.action==="pot-shatter"){
+      const pos=travel(cx,cy,target.x,target.y,ease);v171DrawGlyph(context,event.itemId,pos.x,pos.y,u*.72,p*7,fade*(p<.84?1:0));
+      if(p>=.72){const q=(p-.72)/.28;for(let i=0;i<10;i++){const a=i* Math.PI*2/10+pal.seed*.001;const r=u*(.12+q*.62);context.save();context.translate(target.x,target.y);context.rotate(a+q*2);context.globalAlpha=fade;context.fillStyle=i%2?pal.main:pal.light;context.strokeStyle=pal.dark;context.beginPath();context.moveTo(Math.cos(a)*r,Math.sin(a)*r);context.lineTo(Math.cos(a+.2)*r*.7,Math.sin(a+.2)*r*.7);context.lineTo(Math.cos(a-.12)*r*.35,Math.sin(a-.12)*r*.35);context.closePath();context.fill();context.stroke();context.restore();}
+        event.contents.forEach((id,i)=>{const a=i*Math.PI*2/Math.max(1,event.contents.length),r=u*(.18+q*.52);v171DrawGlyph(context,id,target.x+Math.cos(a)*r,target.y+Math.sin(a)*r,u*.27,0,fade);});}
+    }
+    context.restore();return true;
+  }
+  function v171DrawAll(context){
+    if(!context||!state.tiles)return;
+    const wasLocked=v171HasActivePresentation();
+    const now=performance.now();v171DrawEquipment(context);
+    for(let i=v171Events.length-1;i>=0;i--){const e=v171Events[i];if(!e||now-e.startedAt>=e.durationMs){v171Events.splice(i,1);continue;}v171DrawEvent(context,e,now);}
+    if(wasLocked&&!v171HasActivePresentation()&&typeof updateProjectileUseButton==="function")updateProjectileUseButton();
+  }
+
+  /* The original renderer remains authoritative for every game tile and actor.
+     These presentation layers are drawn afterwards and never mutate game state. */
+  const v171BaseRender=render;
+  render=function(...args){
+    const result=v171BaseRender.apply(this,args);
+    if(!v171RenderBusy){v171RenderBusy=true;try{if(gameStarted&&state.scene==="dungeon"&&state.tiles)v171DrawAll(ctx);}catch(error){if(DEBUG_MODE)console.warn("アイテム演出描画エラー",error);}finally{v171RenderBusy=false;}}
+    return result;
+  };
+
+  /* Item consumption: food/herbs are shown being brought to Sakura's mouth;
+     wands cast a profile-specific bolt; ordinary scrolls are read. */
+  const v171BaseUseInventoryItem=useInventoryItem;
+  useInventoryItem=function(itemId,...args){
+    if(v171HasActivePresentation())return false;
+    const def=ITEM_DEFINITIONS[itemId],origin={x:state.player.x,y:state.player.y};
+    let rayHit=null;if(def?.kind==="wand"){try{rayHit=findWandRayHit();}catch(_){}}
+    const ok=v171BaseUseInventoryItem(itemId,...args);
+    if(ok){
+      if(def?.kind==="wand"){
+        const end=rayHit||v171RayEnd(WAND_MAX_RAY_RANGE);v171StartEvent(itemId,"wand",{originX:origin.x,originY:origin.y,targetX:end.x,targetY:end.y,direction:state.player.dir});
+      }else if(def?.kind==="food"||def?.kind==="grass")v171StartEvent(itemId,"eat",{originX:origin.x,originY:origin.y});
+      else if(def?.kind==="medicine")v171StartEvent(itemId,"drink",{originX:origin.x,originY:origin.y});
+      else if(def?.kind==="scroll")v171StartEvent(itemId,"read-scroll",{originX:origin.x,originY:origin.y});
+    }
+    return ok;
+  };
+
+  const v171BaseSanctuary=placeSanctuaryScroll;
+  placeSanctuaryScroll=function(itemId,...args){if(v171HasActivePresentation())return false;const origin={x:state.player.x,y:state.player.y};const ok=v171BaseSanctuary(itemId,...args);if(ok)v171StartEvent(itemId,"sanctuary",{originX:origin.x,originY:origin.y});return ok;};
+
+  const v171WrapEquip=(fn,slot)=>function(itemId,...args){if(v171HasActivePresentation())return false;const ok=fn(itemId,...args);if(ok)v171StartEvent(itemId,"equip",{mode:slot});return ok;};
+  equipInventoryWeapon=v171WrapEquip(equipInventoryWeapon,"weapon");
+  equipInventoryShield=v171WrapEquip(equipInventoryShield,"shield");
+  equipInventoryRing=v171WrapEquip(equipInventoryRing,"ring");
+  equipInventoryAmulet=v171WrapEquip(equipInventoryAmulet,"amulet");
+  equipInventoryProjectile=v171WrapEquip(equipInventoryProjectile,"projectile");
+  const v171UnequipBindings=[
+    ["unequipCurrentWeapon","weapon"],["unequipCurrentShield","shield"],["unequipCurrentRing","ring"],["unequipCurrentAmulet","amulet"]
+  ];
+  for(const [name,slot] of v171UnequipBindings){
+    const base=window[name]||({unequipCurrentWeapon,unequipCurrentShield,unequipCurrentRing,unequipCurrentAmulet}[name]);
+    if(typeof base!=="function")continue;
+    const wrapped=function(...args){if(v171HasActivePresentation())return false;const oldId=slot==="weapon"?state.equipment.weaponId:slot==="shield"?state.equipment.shieldId:slot==="ring"?state.equipment.ringId:state.equipment.amuletId;const ok=base(...args);if(ok&&oldId)v171StartEvent(oldId,"unequip",{mode:slot});return ok;};
+    if(name==="unequipCurrentWeapon")unequipCurrentWeapon=wrapped;
+    else if(name==="unequipCurrentShield")unequipCurrentShield=wrapped;
+    else if(name==="unequipCurrentRing")unequipCurrentRing=wrapped;
+    else if(name==="unequipCurrentAmulet")unequipCurrentAmulet=wrapped;
+  }
+
+  const v171BaseProjectile=useProjectileItem;
+  useProjectileItem=function(itemId,...args){
+    if(v171HasActivePresentation())return false;
+    const def=ITEM_DEFINITIONS[itemId],ray=def?getProjectileRay(getProjectileDefinition(itemId)):null;
+    const origin={x:state.player.x,y:state.player.y},direction=state.player.dir;
+    const target=ray?.targets?.length?ray.targets[ray.targets.length-1]:(ray?.lastOpen||v171RayEnd());
+    const ok=v171BaseProjectile(itemId,...args);
+    if(ok&&def)v171StartEvent(itemId,"projectile",{originX:origin.x,originY:origin.y,targetX:target.x,targetY:target.y,direction,durationMs:def.kind==="boomerang"?930:590});
+    return ok;
+  };
+
+  const v171BaseThrow=typeof v166ThrowItem==="function"?v166ThrowItem:throwInventoryItem;
+  const v171WrappedThrow=function(itemId,...args){
+    if(v171HasActivePresentation())return false;
+    const def=ITEM_DEFINITIONS[itemId],origin={x:state.player.x,y:state.player.y},direction=state.player.dir;
+    let target=v171GetThrowEnd(5),contents=[];
+    if(def?.kind==="pot"){
+      const selectedIndex=Number.isInteger(args[0])?args[0]:state.inventory.indexOf(itemId);
+      const meta=v166GetItemAtIndexMetadata(itemId,selectedIndex);
+      contents=(meta?.potInstance?.contents||[]).map(v=>v.itemId).filter(Boolean).slice(0,8);
+      target=v171GetThrowEnd(5);
+    }
+    const ok=v171BaseThrow(itemId,...args);
+    if(ok&&def){
+      if(def.kind==="pot")v171StartEvent(itemId,"pot-shatter",{originX:origin.x,originY:origin.y,targetX:target.x,targetY:target.y,direction,contents,durationMs:850});
+      else v171StartEvent(itemId,"throw",{originX:origin.x,originY:origin.y,targetX:target.x,targetY:target.y,direction});
+    }
+    return ok;
+  };
+  v166ThrowItem=v171WrappedThrow;
+  throwInventoryItem=v171WrappedThrow;
+
+  /* Pot rub / suction / release and item transfers. */
+  const v171BasePotAction=executePotAction;
+  executePotAction=function(potId,ordinal,action,entry=null,secondEntry=null,...rest){
+    if(v171HasActivePresentation())return false;
+    const def=ITEM_DEFINITIONS[potId],origin={x:state.player.x,y:state.player.y};
+    const secondary=entry?.id||(action==="retrieve"&&Number.isInteger(entry?.index)?getPotInstance(potId,ordinal)?.contents?.[entry.index]?.itemId:null)||(secondEntry?.id||null);
+    const ok=v171BasePotAction(potId,ordinal,action,entry,secondEntry,...rest);
+    if(ok&&def?.kind==="pot"){
+      if(action==="store")v171StartEvent(potId,"pot-store",{originX:origin.x,originY:origin.y,secondaryId:secondary,mode:potId});
+      else if(action==="retrieve")v171StartEvent(potId,"pot-retrieve",{originX:origin.x,originY:origin.y,secondaryId:secondary,mode:potId});
+      else if(action==="heal"||action==="summon")v171StartEvent(potId,"pot-rub",{originX:origin.x,originY:origin.y,mode:potId});
+      else if(action==="capture")v171StartEvent(potId,"pot-capture",{originX:origin.x,originY:origin.y,mode:potId});
+      else if(action==="release")v171StartEvent(potId,"pot-release",{originX:origin.x,originY:origin.y,mode:potId});
+      else if(action==="item")v171StartEvent(potId,"pot-rub",{originX:origin.x,originY:origin.y,mode:potId,secondaryId:secondary});
+    }
+    return ok;
+  };
+  const v171BaseStorageBulk=executeStoragePotBulkAction;
+  executeStoragePotBulkAction=function(potId,ordinal,action,indices,...rest){
+    if(v171HasActivePresentation())return false;
+    const origin={x:state.player.x,y:state.player.y};let ids=[];
+    try{const inst=getPotInstance(potId,ordinal);ids=action==="bulk-store"?indices.map(i=>state.inventory[i]):indices.map(i=>inst?.contents?.[i]?.itemId).filter(Boolean);}catch(_){}
+    const ok=v171BaseStorageBulk(potId,ordinal,action,indices,...rest);
+    if(ok&&ids.length)v171StartEvent(potId,action==="bulk-store"?"pot-store":"pot-retrieve",{originX:origin.x,originY:origin.y,secondaryId:ids[0],mode:potId,contents:ids});
+    return ok;
+  };
+  const v171BaseStoredUse=v117UseStoredPotItem;
+  v117UseStoredPotItem=function(potId,ordinal,index,...args){
+    if(v171HasActivePresentation())return false;
+    const origin={x:state.player.x,y:state.player.y},stored=getPotInstance(potId,ordinal)?.contents?.[index],secondary=stored?.itemId||null;
+    const ok=v171BaseStoredUse(potId,ordinal,index,...args);
+    if(ok&&secondary)v171StartEvent(potId,"pot-retrieve",{originX:origin.x,originY:origin.y,secondaryId:secondary,mode:potId,durationMs:520});
+    return ok;
+  };
+
+  /* Prevent a second player action from overlapping a visible item animation.
+     The action that created the event has already consumed its normal turn; this
+     only gates additional inputs until the presentation event has ended. */
+  const v171BaseMovePlayer=movePlayer, v171BaseAttackPlayer=attackPlayer;
+  const v171BaseHandleDirButton=handleDirButton, v171BaseStartHold=startHold;
+  const v171BaseRequestHeldMovement=requestHeldMovement;
+  movePlayer=function(...args){if(v171HasActivePresentation())return false;return v171BaseMovePlayer(...args);};
+  attackPlayer=function(...args){if(v171HasActivePresentation())return false;return v171BaseAttackPlayer(...args);};
+  handleDirButton=function(...args){if(v171HasActivePresentation())return false;return v171BaseHandleDirButton(...args);};
+  startHold=function(...args){if(v171HasActivePresentation()){if(typeof stopHold==="function")stopHold();return false;}return v171BaseStartHold(...args);};
+  requestHeldMovement=function(...args){if(v171HasActivePresentation()){if(typeof stopHold==="function")stopHold();return false;}return v171BaseRequestHeldMovement(...args);};
+
+  /* Give the equipped arrow / boomerang button a single, reliable pointer path.
+     Replacing the node removes its older click listener, avoiding stale disabled
+     state / duplicate click races after a turn completes. */
+  const v171OldProjectileButton=document.getElementById("projectile-use-btn");
+  if(v171OldProjectileButton){
+    const fresh=v171OldProjectileButton.cloneNode(true);v171OldProjectileButton.replaceWith(fresh);
+    const run=()=>{
+      if(v171HasActivePresentation()){updateProjectileUseButton();return false;}
+      if(!gameStarted||state.scene!=="dungeon"||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen)return false;
+      const id=state.equipment?.rangedItemId,def=getProjectileDefinition(id);
+      if(!id||!def||!state.inventory.includes(id)){updateProjectileUseButton();return false;}
+      if(def.kind==="arrow"&&getArrowStackCount(id)<=0||def.kind==="boomerang"&&countInventoryItem(id)<=0){updateProjectileUseButton();return false;}
+      v129ProjectileButtonUseInProgress=true;
+      try{return useProjectileItem(id);}finally{v129ProjectileButtonUseInProgress=false;updateProjectileUseButton();}
+    };
+    fresh.addEventListener("pointerdown",event=>{
+      if(event.button!==undefined&&event.button!==0)return;
+      v171LastPointerAt=Date.now();event.preventDefault();event.stopPropagation();run();
+    },{passive:false});
+    fresh.addEventListener("click",event=>{
+      if(Date.now()-v171LastPointerAt<750){event.preventDefault();event.stopPropagation();return;}
+      event.preventDefault();event.stopPropagation();run();
+    });
+    fresh.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key===" "){event.preventDefault();v171LastPointerAt=Date.now();run();}
+    });
+  }
+  const v171BaseUpdateProjectileButton=updateProjectileUseButton;
+  updateProjectileUseButton=function(...args){
+    const result=v171BaseUpdateProjectileButton(...args);
+    const button=document.getElementById("projectile-use-btn");
+    if(button){
+      const id=state.equipment?.rangedItemId,def=getProjectileDefinition(id);
+      const usable=!!(def&&state.inventory.includes(id)&&(def.kind!=="arrow"||getArrowStackCount(id)>0)&&(def.kind!=="boomerang"||countInventoryItem(id)>0));
+      if(usable){button.hidden=false;button.disabled=!gameStarted||state.scene!=="dungeon"||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen||v171HasActivePresentation();}
+      else {button.hidden=true;button.disabled=true;}
+    }
+    return result;
+  };
+  const v171BaseRenderStatus=renderStatusPanel;
+  renderStatusPanel=function(...args){const result=v171BaseRenderStatus(...args);updateProjectileUseButton();return result;};
+  const v171BaseOpenInventory=openInventoryMenu, v171BaseCloseInventory=closeInventoryMenu;
+  openInventoryMenu=function(...args){if(v171HasActivePresentation())return false;const result=v171BaseOpenInventory(...args);updateProjectileUseButton();return result;};
+  closeInventoryMenu=function(...args){const result=v171BaseCloseInventory(...args);updateProjectileUseButton();return result;};
+  const v171BaseOpenStatus=openStatusMenu, v171BaseCloseStatus=closeStatusMenu;
+  openStatusMenu=function(...args){if(v171HasActivePresentation())return false;const result=v171BaseOpenStatus(...args);updateProjectileUseButton();return result;};
+  closeStatusMenu=function(...args){const result=v171BaseCloseStatus(...args);updateProjectileUseButton();return result;};
+
+  /* Public diagnostics for automated checks and future item additions. */
+  window.getSakuraV171ItemPresentationDiagnostics=()=>({
+    version:V171_VERSION,
+    profiles:Object.keys(V171_ITEM_PRESENTATION_PROFILES).length,
+    allItemsCovered:Object.keys(ITEM_DEFINITIONS).every(id=>!!V171_ITEM_PRESENTATION_PROFILES[id]),
+    activeEvents:v171Events.length,
+    inputLocked:v171HasActivePresentation(),
+    equipmentOverlay:true,
+    pointerProjectileButton:!!document.getElementById("projectile-use-btn")
+  });
+  window.startSakuraV171ItemPresentationTest=(itemId,action="wand")=>v171StartEvent(itemId,action,{});
+  updateProjectileUseButton();
+  if(DEBUG_MODE)console.info("Sakura item presentation v0.171 installed",window.getSakuraV171ItemPresentationDiagnostics());
+})();
+
 </script>
 </body>
 </html>
