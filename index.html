@@ -338,8 +338,10 @@
 .inventory-drop-btn{background:linear-gradient(#67513a,#3b2b1c);border-color:#b69a70;}
 .inventory-drop-btn:active{background:linear-gradient(#3b2b1c,#24180f);}
 #inventory-empty{padding:18px 8px; text-align:center; color:#d9d0b8; font-size:12px;}
-#inventory-menu-close{width:100%; min-height:46px; padding:9px 12px; border:2px solid var(--window-border);
+/* v0.173.0: identical close controls are available at both ends of the inventory panel. */
+.inventory-menu-close{width:100%; min-height:46px; padding:9px 12px; border:2px solid var(--window-border);
   border-radius:6px; background:linear-gradient(#7a3c28,#4e2216); color:#fff; font:inherit; font-size:14px; font-weight:bold; touch-action:manipulation;}
+#inventory-menu-close-top{margin:0 0 10px;}
 html.short-viewport #inventory-menu-panel{padding:10px;}
 #minimap-toggle{
   background:linear-gradient(#2c3c5a,#182335);
@@ -1140,10 +1142,11 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 <div id="inventory-menu" hidden role="dialog" aria-modal="true" aria-labelledby="inventory-menu-title">
   <div id="inventory-menu-panel">
+    <button type="button" id="inventory-menu-close-top" class="inventory-menu-close">閉じる</button>
     <h2 id="inventory-menu-title">道具袋</h2>
     <p id="inventory-menu-caption">所持数 0 / 20</p>
     <div id="inventory-list"><div id="inventory-empty">道具を持っていない。</div></div>
-    <button type="button" id="inventory-menu-close">閉じる</button>
+    <button type="button" id="inventory-menu-close" class="inventory-menu-close">閉じる</button>
   </div>
 </div>
 
@@ -1407,7 +1410,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.171.0";
+const VERSION = "v0.173.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -6253,6 +6256,8 @@ const inventoryMenu=document.getElementById("inventory-menu");
 const inventoryButton=document.getElementById("inventory-btn");
 const inventoryMenuCaption=document.getElementById("inventory-menu-caption");
 const inventoryList=document.getElementById("inventory-list");
+const inventoryMenuPanel=document.getElementById("inventory-menu-panel");
+const inventoryMenuCloseTopButton=document.getElementById("inventory-menu-close-top");
 const inventoryMenuCloseButton=document.getElementById("inventory-menu-close");
 
 const state = {
@@ -27258,8 +27263,9 @@ function dropInventoryItemToFloor(itemId,selectedInventoryIndex=null){
 
 function openInventoryMenu(){
   if(inventoryMenuOpen || statusMenuOpen || stairsDialogOpen || isTurnResolutionPending() || !gameStarted) return;
-  stopHold();inventoryMenuOpen=true;renderInventoryMenu();inventoryMenu.hidden=false;
-  updateInventoryToggleButton();inventoryMenuCloseButton.focus({preventScroll:true});
+  stopHold();inventoryMenuOpen=true;renderInventoryMenu();
+  inventoryMenuPanel.scrollTop=0;inventoryMenu.hidden=false;
+  updateInventoryToggleButton();(inventoryMenuCloseTopButton||inventoryMenuCloseButton).focus({preventScroll:true});
 }
 
 function closeInventoryMenu(){
@@ -27817,6 +27823,7 @@ function throwInventoryItem(itemId){
 }
 
 inventoryButton.addEventListener("click",openInventoryMenu);
+inventoryMenuCloseTopButton.addEventListener("click",closeInventoryMenu);
 inventoryMenuCloseButton.addEventListener("click",closeInventoryMenu);
 inventoryMenu.addEventListener("click",event=>{if(event.target===inventoryMenu)closeInventoryMenu();});
 
