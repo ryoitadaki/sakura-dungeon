@@ -872,14 +872,16 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 @media(max-height:620px){.v170-cave-tutorial-panel{padding:14px 16px}.v170-cave-tutorial-emblem{font-size:36px}.v170-cave-tutorial-message{min-height:3.5em;margin-bottom:10px;line-height:1.55}.v170-cave-tutorial-panel h2{margin-bottom:8px}}
 
 
-/* v0.172.0: clear, centered modal for the four-companion sewer entry requirement. */
+/* v0.174.0: persistent modal layer; the sewer button is intercepted before
+   the village handler so the requirement message cannot be swallowed by the
+   legacy inline-notice guard. */
 .v172-sewer-gate-overlay{
-  position:fixed;inset:0;z-index:2000000;display:flex;align-items:center;justify-content:center;
+  position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;
   box-sizing:border-box;padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(18px + env(safe-area-inset-bottom,0px));
-  background:rgba(3,7,13,.82);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
-  touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer;
+  background:rgba(3,7,13,.86);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:pointer;isolation:isolate;
 }
-.v172-sewer-gate-overlay[hidden]{display:none!important;}
+.v172-sewer-gate-overlay[hidden]{display:none!important;visibility:hidden!important;pointer-events:none!important;}
 .v172-sewer-gate-panel{
   box-sizing:border-box;width:min(100%,460px);padding:clamp(22px,6vw,32px) clamp(18px,5vw,30px);
   border:3px solid #d6b66f;outline:2px solid rgba(18,12,7,.95);border-radius:13px;
@@ -895,8 +897,9 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 .v172-sewer-gate-dismiss{
   display:block;width:100%;min-height:48px;padding:11px 14px;border:2px solid #e0c47d;border-radius:7px;
   background:linear-gradient(#876b3d,#554126);color:#fff6df;font:inherit;font-size:14px;font-weight:800;
-  box-shadow:0 3px 0 #261d12;touch-action:manipulation;pointer-events:none;
+  box-shadow:0 3px 0 #261d12;touch-action:manipulation;pointer-events:auto;cursor:pointer;
 }
+.v172-sewer-gate-dismiss:focus-visible{outline:3px solid #fff2b6;outline-offset:3px;}
 @media(max-width:360px){.v172-sewer-gate-panel{padding:20px 16px}.v172-sewer-gate-detail{font-size:12px}}
 
 </style>
@@ -1410,7 +1413,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.173.0";
+const VERSION = "v0.174.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -47784,6 +47787,56 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
   const V171_DEFAULT_DURATION=760;
   let v171RenderBusy=false;
   let v171LastPointerAt=0;
+  let v171PresentationFrameId=null;
+  const v171GameCanvas=document.getElementById("game-canvas");
+  const v171CanvasWrap=document.getElementById("canvas-wrap");
+  const v171EffectCanvas=document.createElement("canvas");
+  v171EffectCanvas.id="item-effect-canvas-v171";
+  v171EffectCanvas.setAttribute("aria-hidden","true");
+  v171EffectCanvas.tabIndex=-1;
+  Object.assign(v171EffectCanvas.style,{
+    position:"absolute",left:"50%",top:"50%",transform:"translate(-50%,-50%)",
+    display:"block",pointerEvents:"none",zIndex:"6",border:"0",borderRadius:"0",
+    boxShadow:"none",maxWidth:"none",maxHeight:"none"
+  });
+  if(v171CanvasWrap&&v171GameCanvas)v171CanvasWrap.appendChild(v171EffectCanvas);
+  const v171EffectContext=v171EffectCanvas.getContext("2d");
+  function v171SyncEffectCanvas(){
+    if(!v171GameCanvas||!v171EffectCanvas||!v171EffectContext)return false;
+    const width=Math.max(1,Number(v171GameCanvas.width)||1),height=Math.max(1,Number(v171GameCanvas.height)||1);
+    if(v171EffectCanvas.width!==width)v171EffectCanvas.width=width;
+    if(v171EffectCanvas.height!==height)v171EffectCanvas.height=height;
+    v171EffectCanvas.style.width=v171GameCanvas.style.width||`${canvasLogicalSize}px`;
+    v171EffectCanvas.style.height=v171GameCanvas.style.height||`${canvasLogicalSize}px`;
+    const dpr=Number.isFinite(canvasDpr)&&canvasDpr>0?canvasDpr:1;
+    v171EffectContext.setTransform(dpr,0,0,dpr,0,0);
+    v171EffectContext.imageSmoothingEnabled=true;
+    return true;
+  }
+  function v171SchedulePresentationFrames(){
+    if(v171PresentationFrameId!==null||!v171EffectContext||document.hidden)return;
+    const requestFrame=typeof window.requestAnimationFrame==="function"
+      ?window.requestAnimationFrame.bind(window)
+      :(callback=>window.setTimeout(()=>callback(performance.now()),1000/30));
+    const drawFrame=()=>{
+      v171PresentationFrameId=null;
+      if(document.hidden)return;
+      const active=v171HasActivePresentation();
+      try{v171SyncEffectCanvas();v171DrawAll(v171EffectContext);}catch(error){if(DEBUG_MODE)console.warn("アイテム演出レイヤー描画エラー",error);}
+      if(active&&v171HasActivePresentation())v171PresentationFrameId=requestFrame(drawFrame);
+    };
+    v171PresentationFrameId=requestFrame(drawFrame);
+  }
+  if(typeof document.addEventListener==="function")document.addEventListener("visibilitychange",()=>{
+    if(document.hidden){
+      if(v171PresentationFrameId!==null&&typeof window.cancelAnimationFrame==="function"){
+        try{window.cancelAnimationFrame(v171PresentationFrameId);}catch(_){}
+      }
+      v171PresentationFrameId=null;
+      return;
+    }
+    if(v171HasActivePresentation())v171SchedulePresentationFrames();
+  });
 
   function v171Hash(text){
     let h=2166136261;
@@ -47869,6 +47922,8 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
       sound.notes=[170+seed,680+seed,1040+seed];sound.wave="triangle";sound.gap=.045;sound.noise=.16;sound.gain=.04;
     }else if(action==="eat"||action==="drink"){
       sound.notes=action==="eat"?[250+seed,185+seed,360+seed]:[490+seed,620+seed];sound.wave="sine";sound.noise=action==="eat"?.045:.01;sound.gain=.043;
+    }else if(action==="drop"){
+      sound.notes=[520+seed,390+seed];sound.wave="triangle";sound.gap=.055;sound.duration=.10;sound.gain=.032;sound.noise=.012;
     }else if(action==="read-scroll"||action==="sanctuary"){
       sound.notes=action==="sanctuary"?[523,659,784,1046]:[370+seed,494+seed,659+seed];sound.wave="sine";sound.gap=.09;sound.duration=.23;sound.noise=.035;sound.gain=.05;
     }else if(action==="equip"||action==="unequip"){
@@ -47934,6 +47989,7 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
     v171PlayItemSound(itemId,action);
     if(typeof startSceneAnimationLoop==="function")startSceneAnimationLoop();
     if(typeof render==="function")render();
+    v171SchedulePresentationFrames();
     if(typeof updateProjectileUseButton==="function")updateProjectileUseButton();
     return true;
   }
@@ -48121,6 +48177,11 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
       const pos=travel(from.x,from.y,to.x,to.y,ease);v171DrawGlow(context,pos.x,pos.y,u*.54,pal.main,fade*.45);
       v171DrawGlyph(context,event.itemId,pos.x,pos.y,u*.65,event.action==="equip"?-.7+ease*.2:.3-ease*.2,fade);
       if(p>.66)v171DrawSpark(context,to.x,to.y,u*.42,pal.light,(p-.66)/.34,pal.seed,8);
+    }else if(event.action==="drop"){
+      const x=cx+u*.16,y=cy+u*(.23+.13*ease-Math.sin(p*Math.PI*2)*.035);
+      v171DrawGlow(context,x,y,u*.52,pal.main,fade*.34);
+      v171DrawGlyph(context,event.itemId,x,y,u*.48,Math.sin(p*Math.PI*4)*.08,fade);
+      if(p>.62)v171DrawSpark(context,x,y,u*.44,pal.light,(p-.62)/.38,pal.seed,7);
     }else if(event.action==="pot-rub"||event.action==="pot-store"||event.action==="pot-retrieve"||event.action==="pot-capture"||event.action==="pot-release"){
       const potX=cx+u*.34,potY=cy+u*.12;v171DrawGlow(context,potX,potY,u*.72,pal.main,fade*.42);
       v171DrawGlyph(context,event.action.startsWith("pot-")?event.mode||event.itemId:event.itemId,potX,potY,u*.78,Math.sin(p*7)*.07,fade);
@@ -48143,7 +48204,9 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
     context.restore();return true;
   }
   function v171DrawAll(context){
-    if(!context||!state.tiles)return;
+    if(!context)return;
+    context.clearRect(0,0,canvasLogicalSize,canvasLogicalSize);
+    if(!gameStarted||state.scene!=="dungeon"||!state.tiles)return;
     const wasLocked=v171HasActivePresentation();
     const now=performance.now();v171DrawEquipment(context);
     for(let i=v171Events.length-1;i>=0;i--){const e=v171Events[i];if(!e||now-e.startedAt>=e.durationMs){v171Events.splice(i,1);continue;}v171DrawEvent(context,e,now);}
@@ -48155,7 +48218,13 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
   const v171BaseRender=render;
   render=function(...args){
     const result=v171BaseRender.apply(this,args);
-    if(!v171RenderBusy){v171RenderBusy=true;try{if(gameStarted&&state.scene==="dungeon"&&state.tiles)v171DrawAll(ctx);}catch(error){if(DEBUG_MODE)console.warn("アイテム演出描画エラー",error);}finally{v171RenderBusy=false;}}
+    if(!v171RenderBusy){v171RenderBusy=true;try{v171SyncEffectCanvas();v171DrawAll(v171EffectContext);}catch(error){if(DEBUG_MODE)console.warn("アイテム演出描画エラー",error);}finally{v171RenderBusy=false;}}
+    return result;
+  };
+  const v171BaseResizeCanvas=resizeCanvas;
+  resizeCanvas=function(...args){
+    const result=v171BaseResizeCanvas.apply(this,args);
+    try{v171SyncEffectCanvas();v171DrawAll(v171EffectContext);}catch(error){if(DEBUG_MODE)console.warn("アイテム演出キャンバス同期エラー",error);}
     return result;
   };
 
@@ -48230,6 +48299,15 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
   };
   v166ThrowItem=v171WrappedThrow;
   throwInventoryItem=v171WrappedThrow;
+
+  const v171BaseDropToFloor=dropInventoryItemToFloor;
+  dropInventoryItemToFloor=function(itemId,...args){
+    if(v171HasActivePresentation())return false;
+    const origin={x:state.player.x,y:state.player.y};
+    const ok=v171BaseDropToFloor(itemId,...args);
+    if(ok)v171StartEvent(itemId,"drop",{originX:origin.x,originY:origin.y,durationMs:520});
+    return ok;
+  };
 
   /* Pot rub / suction / release and item transfers. */
   const v171BasePotAction=executePotAction;
@@ -48334,93 +48412,120 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
     activeEvents:v171Events.length,
     inputLocked:v171HasActivePresentation(),
     equipmentOverlay:true,
+    dedicatedEffectCanvas:!!v171EffectCanvas&&v171EffectCanvas.parentElement===v171CanvasWrap,
+    independentAnimationLoop:v171PresentationFrameId!==null,
     pointerProjectileButton:!!document.getElementById("projectile-use-btn")
   });
   window.startSakuraV171ItemPresentationTest=(itemId,action="wand")=>v171StartEvent(itemId,action,{});
+  v171SyncEffectCanvas();
+  v171DrawAll(v171EffectContext);
   updateProjectileUseButton();
   if(DEBUG_MODE)console.info("Sakura item presentation v0.171 installed",window.getSakuraV171ItemPresentationDiagnostics());
 })();
 
 </script>
 
+<div id="v172-sewer-gate-overlay" class="v172-sewer-gate-overlay" hidden tabindex="-1"
+     role="dialog" aria-modal="true" aria-hidden="true"
+     aria-labelledby="v172-sewer-gate-title"
+     aria-describedby="v172-sewer-gate-message v172-sewer-gate-detail">
+  <section class="v172-sewer-gate-panel">
+    <p class="v172-sewer-gate-emblem" aria-hidden="true">🛡️</p>
+    <p class="v172-sewer-gate-kicker">DUNGEON ENTRY REQUIREMENT</p>
+    <h2 class="v172-sewer-gate-title" id="v172-sewer-gate-title">挑戦できません</h2>
+    <p class="v172-sewer-gate-message" id="v172-sewer-gate-message">このダンジョンに入るためには4匹の仲間モンスターが必要です。</p>
+    <p class="v172-sewer-gate-detail" id="v172-sewer-gate-detail">仲間モンスターを4匹連れていることを確認してから、もう一度挑戦してください。</p>
+    <button type="button" class="v172-sewer-gate-dismiss" id="v172-sewer-gate-dismiss">画面をタップして閉じる</button>
+  </section>
+</div>
+
 <script>
 /* v0.172.0 — centered, tap-to-dismiss entry requirement for ウルオッター地下水道.
    The original entry guard and four-companion rule remain unchanged. Only its
    presentation is upgraded from the small village notice line to a modal. */
 (function installSakuraSewerEntryModalV172(){
-  if(window.__SAKURA_SEWER_ENTRY_MODAL_V172__) return;
-  window.__SAKURA_SEWER_ENTRY_MODAL_V172__=true;
+  if(window.__SAKURA_SEWER_ENTRY_MODAL_V172_REPAIRED__) return;
+  window.__SAKURA_SEWER_ENTRY_MODAL_V172_REPAIRED__=true;
   const OVERLAY_ID="v172-sewer-gate-overlay";
   let lastTrigger=null;
+  let overlay=null;
+  let closeButton=null;
 
   function ensureOverlay(){
-    let overlay=document.getElementById(OVERLAY_ID);
-    if(overlay) return overlay;
-    overlay=document.createElement("div");
-    overlay.id=OVERLAY_ID;
-    overlay.className="v172-sewer-gate-overlay";
-    overlay.hidden=true;
-    overlay.tabIndex=-1;
-    overlay.setAttribute("role","dialog");
-    overlay.setAttribute("aria-modal","true");
-    overlay.setAttribute("aria-labelledby","v172-sewer-gate-title");
-    overlay.setAttribute("aria-describedby","v172-sewer-gate-message v172-sewer-gate-detail");
-    overlay.innerHTML=`
-      <section class="v172-sewer-gate-panel">
-        <p class="v172-sewer-gate-emblem" aria-hidden="true">🛡️</p>
-        <p class="v172-sewer-gate-kicker">DUNGEON ENTRY REQUIREMENT</p>
-        <h2 class="v172-sewer-gate-title" id="v172-sewer-gate-title">挑戦できません</h2>
-        <p class="v172-sewer-gate-message" id="v172-sewer-gate-message">このダンジョンに入るためには4匹の仲間モンスターが必要です。</p>
-        <p class="v172-sewer-gate-detail" id="v172-sewer-gate-detail">仲間モンスターを4匹連れていることを確認してから、もう一度挑戦してください。</p>
-        <button type="button" class="v172-sewer-gate-dismiss" tabindex="-1" aria-hidden="true">画面をタップして閉じる</button>
-      </section>`;
-    overlay.addEventListener("click",dismiss);
-    overlay.addEventListener("keydown",event=>{
-      if(event.key==="Escape"||event.key==="Enter"||event.key===" "){
-        event.preventDefault();dismiss();
-      }
-    });
-    document.body.appendChild(overlay);
+    overlay=document.getElementById(OVERLAY_ID);
+    if(!overlay)return null;
+    closeButton=overlay.querySelector("#v172-sewer-gate-dismiss");
+    if(!overlay.__v172EventsBound){
+      overlay.addEventListener("click",dismiss);
+      overlay.addEventListener("keydown",event=>{
+        if(event.key==="Escape"||event.key==="Enter"||event.key===" "){
+          event.preventDefault();dismiss();
+        }else if(event.key==="Tab"){
+          event.preventDefault();if(closeButton)closeButton.focus();
+        }
+      });
+      overlay.__v172EventsBound=true;
+    }
     return overlay;
   }
 
-  function show(){
-    const overlay=ensureOverlay();
-    lastTrigger=document.getElementById("village-start-underwater-sewer-btn")||document.activeElement;
-    overlay.hidden=false;
-    try{overlay.focus({preventScroll:true});}catch(_){overlay.focus();}
+  function getLivingActiveCompanionCount(){
+    return (Array.isArray(state.companions)?state.companions:[])
+      .filter(actor=>actor&&Number.isFinite(actor.hp)&&actor.hp>0).slice(0,MAX_ACTIVE_COMPANIONS).length;
+  }
+  function needsSewerCompanions(dungeonId){
+    return state.scene==="village"&&dungeonId===UNDERWATER_SEWER_DUNGEON_ID&&
+      isDungeonUnlocked(dungeonId)&&getLivingActiveCompanionCount()<MAX_ACTIVE_COMPANIONS;
+  }
+  function show(trigger=null){
+    const modal=ensureOverlay();
+    if(!modal)return false;
+    lastTrigger=trigger||document.getElementById("village-start-underwater-sewer-btn")||document.activeElement;
+    modal.hidden=false;modal.setAttribute("aria-hidden","false");
+    try{modal.focus({preventScroll:true});}catch(_){modal.focus();}
+    if(closeButton){try{closeButton.focus({preventScroll:true});}catch(_){closeButton.focus();}}
+    return true;
   }
   function dismiss(){
-    const overlay=document.getElementById(OVERLAY_ID);
-    if(!overlay||overlay.hidden)return;
-    overlay.hidden=true;
-    const trigger=lastTrigger;
-    lastTrigger=null;
+    const modal=document.getElementById(OVERLAY_ID);
+    if(!modal||modal.hidden)return false;
+    modal.hidden=true;modal.setAttribute("aria-hidden","true");
+    const trigger=lastTrigger;lastTrigger=null;
     if(trigger&&typeof trigger.focus==="function"){
       try{trigger.focus({preventScroll:true});}catch(_){trigger.focus();}
     }
+    return true;
+  }
+
+  ensureOverlay();
+  const sewerButton=document.getElementById("village-start-underwater-sewer-btn");
+  if(sewerButton){
+    sewerButton.addEventListener("click",event=>{
+      if(!needsSewerCompanions(UNDERWATER_SEWER_DUNGEON_ID))return;
+      event.preventDefault();event.stopPropagation();
+      if(typeof event.stopImmediatePropagation==="function")event.stopImmediatePropagation();
+      show(sewerButton);
+    },true);
   }
 
   const v172BaseStartDungeonFromVillage=startDungeonFromVillage;
   startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID,...args){
-    if(state.scene==="village"&&dungeonId===UNDERWATER_SEWER_DUNGEON_ID&&isDungeonUnlocked(dungeonId)){
-      const active=(Array.isArray(state.companions)?state.companions:[])
-        .filter(actor=>actor&&actor.hp>0).length;
-      if(active<MAX_ACTIVE_COMPANIONS){
-        show();
-        return false;
-      }
+    if(needsSewerCompanions(dungeonId)){
+      show(sewerButton||document.activeElement);
+      return false;
     }
     return v172BaseStartDungeonFromVillage(dungeonId,...args);
   };
 
   window.getSakuraV172SewerGateDiagnostics=()=>({
-    version:"v0.172.0",
+    version:"v0.172.0-repaired",
     overlayExists:!!document.getElementById(OVERLAY_ID),
-    centeredModal:true,
-    tapToDismiss:true,
+    overlayStatic:!!document.getElementById(OVERLAY_ID)&&document.getElementById(OVERLAY_ID).isConnected,
+    centeredModal:true,tapToDismiss:true,
     requiredLivingCompanions:MAX_ACTIVE_COMPANIONS,
+    livingActiveCompanions:getLivingActiveCompanionCount(),
     restrictedDungeonOnly:UNDERWATER_SEWER_DUNGEON_ID,
+    capturePhaseButtonGuard:!!sewerButton,
     visible:!!document.getElementById(OVERLAY_ID)&&!document.getElementById(OVERLAY_ID).hidden
   });
   window.showSakuraV172SewerGateForTest=show;
