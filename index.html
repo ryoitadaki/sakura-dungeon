@@ -1413,7 +1413,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.174.0";
+const VERSION = "v0.175.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -47770,10 +47770,11 @@ function runSakuraV170SystemChecks(){
 }
 window.getSakuraV170Diagnostics=getSakuraV170Diagnostics;
 window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
+window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresentation:typeof window.getSakuraV171ItemPresentationDiagnostics==="function",sewerGate:typeof window.getSakuraV172SewerGateDiagnostics==="function",inventoryCloseTop:!!document.getElementById("inventory-menu-close-top"),inventoryCloseBottom:!!document.getElementById("inventory-menu-close")});
 
-})();
-</script>
-<script>
+
+
+/* v0.175.0: install presentation and entry-gate extensions inside the core game scope. */
 /* v0.171.0 — Item presentation, equipment visuals and reliable projectile control.
    Presentation-only hooks: gameplay effects and turn rules remain in the v0.170.0
    pipelines. The transient event queue is intentionally excluded from saves. */
@@ -48423,23 +48424,6 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
   if(DEBUG_MODE)console.info("Sakura item presentation v0.171 installed",window.getSakuraV171ItemPresentationDiagnostics());
 })();
 
-</script>
-
-<div id="v172-sewer-gate-overlay" class="v172-sewer-gate-overlay" hidden tabindex="-1"
-     role="dialog" aria-modal="true" aria-hidden="true"
-     aria-labelledby="v172-sewer-gate-title"
-     aria-describedby="v172-sewer-gate-message v172-sewer-gate-detail">
-  <section class="v172-sewer-gate-panel">
-    <p class="v172-sewer-gate-emblem" aria-hidden="true">🛡️</p>
-    <p class="v172-sewer-gate-kicker">DUNGEON ENTRY REQUIREMENT</p>
-    <h2 class="v172-sewer-gate-title" id="v172-sewer-gate-title">挑戦できません</h2>
-    <p class="v172-sewer-gate-message" id="v172-sewer-gate-message">このダンジョンに入るためには4匹の仲間モンスターが必要です。</p>
-    <p class="v172-sewer-gate-detail" id="v172-sewer-gate-detail">仲間モンスターを4匹連れていることを確認してから、もう一度挑戦してください。</p>
-    <button type="button" class="v172-sewer-gate-dismiss" id="v172-sewer-gate-dismiss">画面をタップして閉じる</button>
-  </section>
-</div>
-
-<script>
 /* v0.172.0 — centered, tap-to-dismiss entry requirement for ウルオッター地下水道.
    The original entry guard and four-companion rule remain unchanged. Only its
    presentation is upgraded from the small village notice line to a modal. */
@@ -48453,7 +48437,27 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
 
   function ensureOverlay(){
     overlay=document.getElementById(OVERLAY_ID);
-    if(!overlay)return null;
+    if(!overlay){
+      overlay=document.createElement("div");
+      overlay.id=OVERLAY_ID;
+      overlay.className="v172-sewer-gate-overlay";
+      overlay.hidden=true;
+      overlay.tabIndex=-1;
+      overlay.setAttribute("role","dialog");
+      overlay.setAttribute("aria-modal","true");
+      overlay.setAttribute("aria-hidden","true");
+      overlay.setAttribute("aria-labelledby","v172-sewer-gate-title");
+      overlay.setAttribute("aria-describedby","v172-sewer-gate-message v172-sewer-gate-detail");
+      overlay.innerHTML=`<section class="v172-sewer-gate-panel">
+        <p class="v172-sewer-gate-emblem" aria-hidden="true">🛡️</p>
+        <p class="v172-sewer-gate-kicker">DUNGEON ENTRY REQUIREMENT</p>
+        <h2 class="v172-sewer-gate-title" id="v172-sewer-gate-title">挑戦できません</h2>
+        <p class="v172-sewer-gate-message" id="v172-sewer-gate-message">このダンジョンに入るためには4匹の仲間モンスターが必要です。</p>
+        <p class="v172-sewer-gate-detail" id="v172-sewer-gate-detail">仲間モンスターを4匹連れていることを確認してから、もう一度挑戦してください。</p>
+        <button type="button" class="v172-sewer-gate-dismiss" id="v172-sewer-gate-dismiss">画面をタップして閉じる</button>
+      </section>`;
+      document.body.appendChild(overlay);
+    }
     closeButton=overlay.querySelector("#v172-sewer-gate-dismiss");
     if(!overlay.__v172EventsBound){
       overlay.addEventListener("click",dismiss);
@@ -48471,7 +48475,7 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
 
   function getLivingActiveCompanionCount(){
     return (Array.isArray(state.companions)?state.companions:[])
-      .filter(actor=>actor&&Number.isFinite(actor.hp)&&actor.hp>0).slice(0,MAX_ACTIVE_COMPANIONS).length;
+      .filter(actor=>actor&&actor.hp>0).length;
   }
   function needsSewerCompanions(dungeonId){
     return state.scene==="village"&&dungeonId===UNDERWATER_SEWER_DUNGEON_ID&&
@@ -48531,7 +48535,13 @@ window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
   window.showSakuraV172SewerGateForTest=show;
   window.dismissSakuraV172SewerGateForTest=dismiss;
 })();
+
+})();
 </script>
+
+
+
+
 
 </body>
 </html>
