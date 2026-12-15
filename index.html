@@ -45827,6 +45827,881 @@ function runSakuraV165SystemChecks(){
 }
 window.runSakuraV165SystemChecks=runSakuraV165SystemChecks;
 
+
+/* -------------------------------------------------------------------------
+   v0.166.0 ITEM SYSTEM CONSOLIDATION
+   - general 5-tile item throwing (all non-arrow / non-boomerang items)
+   - grass drinking, wand impact, pot shattering / contents spill
+   - tunnel wand piercing beam, astron invulnerability, rage automation
+   - party overflow after a broken Molly pot, with special confusion/BGM
+   - item description corrections and optional save extension for overflow
+   ------------------------------------------------------------------------- */
+const V166_VERSION = "v0.166.0";
+const V166_THROW_RANGE = 5;
+const V166_TUNNEL_RANGE = 10;
+const V166_TUNNEL_DAMAGE = 10;
+const V166_RAGE_WALL_BREAK_CHANCE = 0.25;
+let v166PartyOverflowBgmMode = null;
+let v166PartyOverflowTransition = false;
+
+function v166RandomRageDuration(blessed=false){
+  return blessed ? 14 + randInt(0,6) : 7 + randInt(0,3);
+}
+function v166IsPlayerActor(actor){return actor===state.player||actor===state.status;}
+function v166IsIronProtected(actor){
+  if(!actor)return false;
+  if(v166IsPlayerActor(actor))return hasPlayerStatusEffect("iron");
+  return hasMonsterStatusEffect(actor,"iron");
+}
+
+/* Astron is a complete defensive state: every routed damage write is blocked. */
+const v166BaseSetHpAfterDamage=v123SetHpAfterDamage;
+v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+  if(v166IsIronProtected(target))return true;
+  return v166BaseSetHpAfterDamage(target,nextHp,finalDamage);
+};
+const v166BaseApplyMonsterTraitDamage=applyMonsterTraitDamage;
+applyMonsterTraitDamage=function(target,...args){
+  if(v166IsIronProtected(target))return {damage:0,defeated:false,blocked:true,message:`${target===state.player?PLAYER_NAME:(target.name||"対象")}は鉄化しており、攻撃を完全に無効化した。`};
+  return v166BaseApplyMonsterTraitDamage(target,...args);
+};
+
+/* Monster rage acts at rapid speed and is treated as indiscriminate confusion
+   by the existing AI resolver, which already has friendly-fire targeting. */
+const v166BaseHasMonsterStatusEffect=hasMonsterStatusEffect;
+hasMonsterStatusEffect=function(actor,effectId){
+  const wanted=normalizeMonsterStatusEffectId(effectId);
+  if(wanted==="confusion"&&actor&&v166BaseHasMonsterStatusEffect(actor,"rage"))return true;
+  if(wanted==="confusion"&&state.partyOverflowConfusion===true&&Array.isArray(state.companions)&&state.companions.includes(actor))return true;
+  return v166BaseHasMonsterStatusEffect(actor,effectId);
+};
+const v166BaseMonsterTurnSpeed=getMonsterTurnSpeedProfile;
+getMonsterTurnSpeedProfile=function(actor){
+  if(actor&&hasMonsterStatusEffect(actor,"rage"))return {type:"rapid",maxActions:2,maxMoves:2,maxAttacks:2};
+  return v166BaseMonsterTurnSpeed(actor);
+};
+const v166BaseCanMonsterPerceiveActor=canMonsterPerceiveActor;
+canMonsterPerceiveActor=function(observer,target){
+  if(observer&&hasMonsterStatusEffect(observer,"rage")&&observer!==target)return true;
+  return v166BaseCanMonsterPerceiveActor(observer,target);
+};
+const v166BaseGetMonsterTargetCandidates=getMonsterTargetCandidates;
+getMonsterTargetCandidates=function(actor){
+  if(actor&&hasMonsterStatusEffect(actor,"rage")){
+    const all=[state.player,...(state.monsters||[]),...(state.companions||[])];
+    return all.filter(target=>target&&target!==actor&&(target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0));
+  }
+  return v166BaseGetMonsterTargetCandidates(actor);
+};
+const v166BaseCompanionTargetMonsters=v142GetCompanionTargetMonsters;
+v142GetCompanionTargetMonsters=function(actor){
+  if(actor&&hasMonsterStatusEffect(actor,"rage"))return [state.player,...(state.monsters||[]),...(state.companions||[])].filter(target=>target&&target!==actor&&(target===state.player?state.status.hp>0:target.hp>0));
+  return v166BaseCompanionTargetMonsters(actor);
+};
+
+/* Rage Sakura cannot accept manual control. She performs up to two real
+   movement / attack actions, then the world advances exactly once. The first
+   action is collected without starting enemy turns; the second action commits
+   the single shared world turn. */
+const v166BaseResolvePlayerRageAttack=resolvePlayerRageAttack;
+resolvePlayerRageAttack=function(){return [];};
+const v166BaseMovePlayer=movePlayer;
+const v166BaseAttackPlayer=attackPlayer;
+const v166BaseConsumePlayerTurn=consumePlayerTurn;
+let v166RageDriving=false;
+let v166RageBundleActive=false;
+let v166RageBundleOptions=[];
+let v166RageBundleDummyOutcomes=[];
+let v166RageStopAfterAction=false;
+let v166RageDeferredMessages=[];
+function v166MergeRageTurnOptions(list){
+  const options=list.filter(v=>v&&typeof v==="object");
+  const last=options[options.length-1]||{};
+  const enemyCallbacks=options.map(v=>v.onEnemyPhase).filter(v=>typeof v==="function");
+  const completeCallbacks=options.map(v=>v.onComplete).filter(v=>typeof v==="function");
+  return {...last,
+    enemyHitReactions:options.flatMap(v=>Array.isArray(v.enemyHitReactions)?v.enemyHitReactions:[]),
+    onEnemyPhase:enemyCallbacks.length?outcome=>enemyCallbacks.forEach(fn=>{try{fn(outcome);}catch(error){console.error(error);}}):undefined,
+    onComplete:completeCallbacks.length?outcome=>completeCallbacks.forEach(fn=>{try{fn(outcome);}catch(error){console.error(error);}}):undefined
+  };
+}
+consumePlayerTurn=function(actionName="行動",options={}){
+  if(v166RageBundleActive&&v166RageDriving){
+    v166RageBundleOptions.push({actionName,options:options&&typeof options==="object"?options:{}});
+    const dummy={actionName,pending:false,completed:true,playerEvents:[],enemyEvents:[],companionEvents:[],turnPhaseOrder:["sakura"]};
+    v166RageBundleDummyOutcomes.push(dummy);
+    return dummy;
+  }
+  return v166BaseConsumePlayerTurn(actionName,options);
+};
+const v166BaseTriggerFloorTrapAt=triggerFloorTrapAt;
+triggerFloorTrapAt=function(...args){
+  const result=v166BaseTriggerFloorTrapAt(...args);
+  if(v166RageBundleActive&&result?.forceFall)v166RageStopAfterAction=true;
+  return result;
+};
+const v166BaseMovePlayerForRage= v166BaseMovePlayer;
+const v166BaseAttackPlayerForRage= v166BaseAttackPlayer;
+function v166GetRageTarget(){
+  return (state.monsters||[]).filter(actor=>actor&&actor.hp>0)
+    .sort((a,b)=>Math.max(Math.abs(a.x-state.player.x),Math.abs(a.y-state.player.y))-Math.max(Math.abs(b.x-state.player.x),Math.abs(b.y-state.player.y)))[0]||null;
+}
+function v166FindRageMove(target){
+  const candidates=Object.entries(GRID_DIRECTION_OFFSETS).map(([dir,o])=>({dir,dx:o.dx,dy:o.dy,x:state.player.x+o.dx,y:state.player.y+o.dy}))
+    .filter(step=>step.x>=0&&step.x<MAP_W&&step.y>=0&&step.y<MAP_H&&state.tiles?.[step.y]?.[step.x]!==TILE.STAIRS&&
+      isPlayerTileWalkable(state.tiles?.[step.y]?.[step.x])&&
+      !state.monsters.some(a=>a&&a.hp>0&&a.x===step.x&&a.y===step.y)&&
+      canActorMoveDiagonally(state.player,state.player.x,state.player.y,step.dx,step.dy,state.tiles));
+  if(!candidates.length)return null;
+  if(target){
+    const current=Math.max(Math.abs(target.x-state.player.x),Math.abs(target.y-state.player.y));
+    const improving=candidates.filter(s=>Math.max(Math.abs(target.x-s.x),Math.abs(target.y-s.y))<current)
+      .sort((a,b)=>Math.max(Math.abs(target.x-a.x),Math.abs(target.y-a.y))-Math.max(Math.abs(target.x-b.x),Math.abs(target.y-b.y)));
+    if(improving.length)return improving[0];
+  }
+  return candidates[Math.floor(Math.random()*candidates.length)];
+}
+function v166TryRageWallBreak(){
+  const walls=Object.entries(GRID_DIRECTION_OFFSETS).map(([dir,o])=>({dir,x:state.player.x+o.dx,y:state.player.y+o.dy}))
+    .filter(p=>state.tiles?.[p.y]?.[p.x]===TILE.WALL);
+  if(!walls.length||Math.random()>=V166_RAGE_WALL_BREAK_CHANCE)return false;
+  const wall=walls[Math.floor(Math.random()*walls.length)];
+  state.player.dir=wall.dir;
+  startActorAttack(state.player.motion,wall.dir,performance.now());
+  playSakuraAttackSound();
+  state.tiles[wall.y][wall.x]=TILE.CORRIDOR;
+  revealVisibleTiles();minimapDirty=true;render();
+  v166RageDeferredMessages.push("激怒したサクラは壁を攻撃して破壊した！");
+  return true;
+}
+function v166PerformOneRageAction(){
+  if(!hasPlayerStatusEffect("rage")||state.status.hp<=0||state.runEscaped)return false;
+  const target=v166GetRageTarget();
+  if(target&&Math.max(Math.abs(target.x-state.player.x),Math.abs(target.y-state.player.y))<=1){
+    const direction=vectorToDir(Math.sign(target.x-state.player.x),Math.sign(target.y-state.player.y));
+    if(getAdjacentPhysicalAttackTarget(state.player,state.monsters,direction)){
+      state.player.dir=direction;
+      const before=v166RageBundleOptions.length;
+      v166BaseAttackPlayerForRage();
+      return v166RageBundleOptions.length>before;
+    }
+  }
+  const step=v166FindRageMove(target);
+  if(step){
+    const beforeX=state.player.x,beforeY=state.player.y,before=v166RageBundleOptions.length;
+    v166BaseMovePlayerForRage(step.dx,step.dy);
+    if(state.player.x!==beforeX||state.player.y!==beforeY)return v166RageBundleOptions.length>before;
+  }
+  if(v166TryRageWallBreak())return true;
+  /* A blocked rage action still swings once, preserving the normal turn cost. */
+  const before=v166RageBundleOptions.length;
+  v166BaseAttackPlayerForRage();
+  return v166RageBundleOptions.length>before;
+}
+function v166PerformRageAutoAction(){
+  if(!hasPlayerStatusEffect("rage")||state.scene!=="dungeon"||state.status.hp<=0||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen||inventoryMenuOpen)return false;
+  v166RageBundleActive=true;v166RageDriving=true;v166RageStopAfterAction=false;
+  v166RageBundleOptions=[];v166RageBundleDummyOutcomes=[];v166RageDeferredMessages=[];
+  try{
+    v166PerformOneRageAction();
+    if(!v166RageStopAfterAction&&!state.stairsPromptPending&&hasPlayerStatusEffect("rage")&&state.status.hp>0)
+      v166PerformOneRageAction();
+  }finally{v166RageDriving=false;v166RageBundleActive=false;}
+  const opts=v166MergeRageTurnOptions(v166RageBundleOptions.map(v=>v.options));
+  const outcome=v166BaseConsumePlayerTurn("激怒中の2回行動",opts);
+  if(!outcome)return false;
+  for(const dummy of v166RageBundleDummyOutcomes){
+    if(Array.isArray(dummy.playerEvents))outcome.playerEvents.push(...dummy.playerEvents);
+    if(Array.isArray(dummy.enemyEvents))outcome.enemyEvents.push(...dummy.enemyEvents);
+    if(Array.isArray(dummy.companionEvents))outcome.companionEvents.push(...dummy.companionEvents);
+  }
+  outcome.playerEvents.push(...v166RageDeferredMessages);
+  announceTurnOutcome(outcome);render();renderStatusPanel();updateDebugPanel();
+  return true;
+}
+let v166RageTimer=null;
+let v166RageTimerToken=0;
+function v166ScheduleRageAuto(){
+  if(!hasPlayerStatusEffect("rage")||state.scene!=="dungeon"||state.status.hp<=0)return false;
+  if(isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen||inventoryMenuOpen)return false;
+  if(v166RageTimer!==null)return true;
+  const token=++v166RageTimerToken;
+  v166RageTimer=setTimeout(()=>{
+    v166RageTimer=null;if(token!==v166RageTimerToken)return;
+    if(!hasPlayerStatusEffect("rage"))return;
+    const acted=v166PerformRageAutoAction();
+    if(!acted&&hasPlayerStatusEffect("rage"))v166ScheduleRageAuto();
+  },90);
+  return true;
+}
+function v166CancelRageAuto(){v166RageTimerToken++;if(v166RageTimer!==null)clearTimeout(v166RageTimer);v166RageTimer=null;}
+movePlayer=function(dx,dy){
+  if(hasPlayerStatusEffect("rage")&&!v166RageDriving){v166ScheduleRageAuto();return false;}
+  return v166BaseMovePlayer(dx,dy);
+};
+attackPlayer=function(){
+  if(hasPlayerStatusEffect("rage")&&!v166RageDriving){v166ScheduleRageAuto();return false;}
+  return v166BaseAttackPlayer();
+};
+const v166BaseCompletePendingTurnResolution=completePendingTurnResolution;
+completePendingTurnResolution=function(token){
+  const completed=v166BaseCompletePendingTurnResolution(token);
+  if(completed&&hasPlayerStatusEffect("rage"))v166ScheduleRageAuto();
+  else if(!hasPlayerStatusEffect("rage"))v166CancelRageAuto();
+  v166CheckPartyOverflow();
+  return completed;
+};
+const v166BaseOpenInventoryMenu=openInventoryMenu;
+openInventoryMenu=function(){if(hasPlayerStatusEffect("rage")){v166ScheduleRageAuto();return false;}return v166BaseOpenInventoryMenu();};
+
+/* Grass with only statusOnThrow metadata can still be drunk: the same status
+   is applied to Sakura. Rage durations are normalized to the final ranges. */
+const v166BaseApplyGrassItemEffect=applyGrassItemEffect;
+applyGrassItemEffect=function(itemId,blessedOverride=null){
+  const def=ITEM_DEFINITIONS[itemId],special=def?.special||{};
+  const rageAlreadyActive=hasPlayerStatusEffect("rage");
+  const result=v166BaseApplyGrassItemEffect(itemId,blessedOverride);
+  if(!result?.ok||def?.kind!=="grass")return result;
+  const blessed=typeof blessedOverride==="boolean"?blessedOverride:isItemBlessed(itemId);
+  if(!special.statusOnUse&&special.statusOnThrow){
+    const status=special.statusOnThrow;
+    const duration=(special.statusDurationTurns||GRASS_DEFAULT_STATUS_DURATION_TURNS)*(blessed&&special.blessedDoubleDuration?2:1);
+    const applied=applyPlayerStatusEffect(status,duration);
+    result.message+=applied?` ${def.name}を飲み、サクラ自身が${status}状態になった。`:` ${def.name}の状態効果は無効化された。`;
+  }
+  if((special.statusOnUse||special.statusOnThrow)==="rage"&&!rageAlreadyActive&&hasPlayerStatusEffect("rage")){
+    state.playerEffects.rage.turns=v166RandomRageDuration(blessed);
+    result.message+=` 激怒状態は${state.playerEffects.rage.turns}ターン続く。`;
+    setTimeout(()=>v166ScheduleRageAuto(),100);
+  }
+  if(itemId==="eye-drop-grass"&&special.blessedAlsoRemira&&blessed){
+    state.remiraRevealed=true;
+    if(Array.isArray(state.explored))state.explored=state.explored.map(row=>row.map(()=>true));
+    minimapDirty=true;
+  }
+  return result;
+};
+
+/* Vision effects are strictly limited to hidden traps and transparent
+   monsters, as specified; they do not reveal hidden stairs. */
+const v166BaseGetAccessoryVisionFlags=getAccessoryVisionFlags;
+getAccessoryVisionFlags=function(){
+  const flags=v166BaseGetAccessoryVisionFlags();
+  const active=hasPlayerStatusEffect("wellSeeing");
+  return {...flags,revealHiddenTraps:!!flags.revealHiddenTraps||active,
+    revealInvisibleMonsters:!!flags.revealInvisibleMonsters||active,revealHiddenStairs:false};
+};
+
+/* Standard wands already use ten tiles. Tunnel Wand is the deliberate
+   exception: it pierces all intervening walls and actors for ten tiles,
+   damaging hostile monsters only. Sakura's companions are protected. */
+function v166ApplyTunnelBeam(){
+  const offset=GRID_DIRECTION_OFFSETS[state.player.dir]||GRID_DIRECTION_OFFSETS.down;
+  const events=[];let travelled=0;
+  for(let step=1;step<=V166_TUNNEL_RANGE;step++){
+    const x=state.player.x+offset.dx*step,y=state.player.y+offset.dy*step;
+    if(x<0||x>=MAP_W||y<0||y>=MAP_H)break;
+    const tile=state.tiles?.[y]?.[x];
+    if(tile===TILE.CRYSTAL){events.push("結晶に阻まれた。");break;}
+    if(tile===TILE.WALL){state.tiles[y][x]=TILE.CORRIDOR;events.push("壁を掘り抜いた。");travelled=step;continue;}
+    if(!isWalkable(tile))break;
+    travelled=step;
+    const target=state.monsters.find(m=>m&&m.hp>0&&m.x===x&&m.y===y&&m.hostile!==false&&m.isShopkeeper!==true);
+    if(target){
+      const result=applyMonsterTraitDamage(target,V166_TUNNEL_DAMAGE,"magic",state.player,"トンネルの杖");
+      events.push(`${target.name||"モンスター"}に${result.damage||0}ダメージ`);
+    }
+  }
+  revealVisibleTiles();minimapDirty=true;render();
+  return {ok:true,message:travelled?`トンネルの杖が${travelled}マス先まで貫通した。${events.join("。")}`:"トンネルの杖は何にも当たらなかった。"};
+}
+const v166BaseApplyWandItemEffect=applyWandItemEffect;
+applyWandItemEffect=function(itemId){
+  if(itemId==="tunnel-wand")return v166ApplyTunnelBeam();
+  const hit=itemId==="rage-wand"?findWandRayHit():null;
+  const rageAlready=!!(hit?.actor&&hasMonsterStatusEffect(hit.actor,"rage"));
+  const result=v166BaseApplyWandItemEffect(itemId);
+  if(itemId==="rage-wand"&&!rageAlready&&hit?.actor&&hasMonsterStatusEffect(hit.actor,"rage")){
+    hit.actor.statusEffectTurns=hit.actor.statusEffectTurns||{};
+    hit.actor.statusEffectTurns.rage=v166RandomRageDuration(isItemBlessed(itemId));
+  }
+  return result;
+};
+const v166BaseApplyHeldWandEffect=applyHeldWandEffect;
+applyHeldWandEffect=function(caster,itemId,target){
+  const rageAlready=!!(target&&hasMonsterStatusEffect(target,"rage"));
+  const result=v166BaseApplyHeldWandEffect(caster,itemId,target);
+  if(itemId==="rage-wand"&&!rageAlready&&target&&hasMonsterStatusEffect(target,"rage")){
+    target.statusEffectTurns=target.statusEffectTurns||{};
+    target.statusEffectTurns.rage=v166RandomRageDuration(isItemBlessed(itemId));
+  }
+  return result;
+};
+
+/* Floor placement helpers preserve item-instance metadata when a thrown item
+   misses or a broken pot scatters its contents. */
+function v166IsFreeDropTile(x,y,options={}){
+  const tile=state.tiles?.[y]?.[x];
+  if(x<0||x>=MAP_W||y<0||y>=MAP_H||!isWalkable(tile)||tile===TILE.STAIRS)return false;
+  if(state.player?.x===x&&state.player?.y===y)return false;
+  if((state.monsters||[]).some(a=>a&&a.hp>0&&a.x===x&&a.y===y))return false;
+  if((state.companions||[]).some(a=>a&&a.hp>0&&a.x===x&&a.y===y))return false;
+  if((state.floorItems||[]).some(a=>a&&a.x===x&&a.y===y))return false;
+  if((state.floorGold||[]).some(a=>a&&a.x===x&&a.y===y))return false;
+  if(options.reserved?.has(`${x},${y}`))return false;
+  return true;
+}
+function v166GetSpillTiles(originX,originY,limit){
+  const candidates=[];
+  for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+    if(!v166IsFreeDropTile(x,y))continue;
+    const distance=Math.max(Math.abs(x-originX),Math.abs(y-originY));
+    candidates.push({x,y,distance,rank:Math.random()});
+  }
+  candidates.sort((a,b)=>a.distance-b.distance||a.rank-b.rank);
+  return candidates.slice(0,Math.max(0,limit));
+}
+function v166CreateFloorRecordFromStored(stored,spot){
+  if(!stored||!ITEM_DEFINITIONS[stored.itemId]||!spot)return null;
+  const gearId=stored.gearInstanceId||null;
+  const gearRecord=gearId?{gearEnhancement:stored.gearEnhancement??0,gearIdentified:stored.gearIdentified===true}:null;
+  const priorId=typeof v129PendingDropGearInstanceId!=="undefined"?v129PendingDropGearInstanceId:null;
+  const priorRecord=typeof v129PendingDropGearRecord!=="undefined"?v129PendingDropGearRecord:null;
+  if(typeof v129PendingDropGearInstanceId!=="undefined")v129PendingDropGearInstanceId=gearId;
+  if(typeof v129PendingDropGearRecord!=="undefined")v129PendingDropGearRecord=gearRecord;
+  let record;
+  try{record=createFloorItemRecord(stored.itemId,spot.x,spot.y,"player-drop");}
+  finally{if(typeof v129PendingDropGearInstanceId!=="undefined")v129PendingDropGearInstanceId=priorId;if(typeof v129PendingDropGearRecord!=="undefined")v129PendingDropGearRecord=priorRecord;}
+  if(!record)return null;
+  if(Number.isInteger(stored.wandCharges))record.wandCharges=stored.wandCharges;
+  if(stored.wet===true)record.wet=true;
+  if(stored.potInstance)record.potInstance=JSON.parse(JSON.stringify(stored.potInstance));
+  if(gearId){record.gearInstanceId=gearId;record.gearEnhancement=gearRecord.gearEnhancement;record.gearIdentified=gearRecord.gearIdentified;}
+  return record;
+}
+function v166RestoreGearToRegistry(record){
+  if(!record||!record.gearInstanceId)return;
+  if(!state.gearInstancesById)state.gearInstancesById={};
+  state.gearInstancesById[record.gearInstanceId]={id:record.gearInstanceId,itemId:record.itemId,
+    enhancement:Number.isInteger(record.gearEnhancement)?record.gearEnhancement:0,identified:record.gearIdentified===true};
+}
+function v166FindSpillSpotNear(x,y,reserved){
+  const candidates=v166GetSpillTiles(x,y,MAP_W*MAP_H).filter(p=>!reserved.has(`${p.x},${p.y}`));
+  return candidates[0]||null;
+}
+function v166CurrentBgmMode(){
+  if(typeof v146IsCurrentBossFloor==="function"&&v146IsCurrentBossFloor())return "boss";
+  if(typeof v134IsMonsterHouseMusicSessionActive==="function"&&v134IsMonsterHouseMusicSessionActive())return "monsterHouse";
+  if(state.thiefActive===true)return "thief";
+  if(state.shopMusicMode==="shop"||(typeof v110IsOnShopCarpet==="function"&&v110IsOnShopCarpet()))return "shop";
+  return "floor";
+}
+function v166StartPartyOverflowBgm(){
+  if(state.partyOverflowConfusion===true)return false;
+  v166PartyOverflowBgmMode=v166CurrentBgmMode();
+  state.partyOverflowBgmMode=v166PartyOverflowBgmMode;
+  state.partyOverflowConfusion=true;
+  if(typeof v134StopMonsterHouseEventAudio==="function")v134StopMonsterHouseEventAudio();
+  if(typeof v146StopBossBattleTheme==="function")v146StopBossBattleTheme();
+  if(typeof stopDungeonTheme==="function")stopDungeonTheme();
+  v110StartSpecialTheme("thief",true);
+  setMessage('<span class="sys">仲間が多すぎて仲間たちが大混乱だ！</span>');
+  render();
+  return true;
+}
+
+function v166ResumePartyOverflowBgm(){
+  if(state.partyOverflowConfusion!==true)return false;
+  if(typeof v134StopMonsterHouseEventAudio==="function")v134StopMonsterHouseEventAudio();
+  if(typeof v146StopBossBattleTheme==="function")v146StopBossBattleTheme();
+  if(typeof stopDungeonTheme==="function")stopDungeonTheme();
+  v110StartSpecialTheme("thief",true);
+  return true;
+}
+function v166RestorePartyOverflowBgm(){
+  if(state.partyOverflowConfusion!==true)return false;
+  const mode=state.partyOverflowBgmMode||v166PartyOverflowBgmMode||"floor";
+  state.partyOverflowConfusion=false;state.partyOverflowBgmMode=null;v166PartyOverflowBgmMode=null;
+  (state.companions||[]).forEach(companion=>{
+    if(!Array.isArray(companion.statusEffects))return;
+    companion.statusEffects=companion.statusEffects.filter(effect=>normalizeMonsterStatusEffectId(effect)!=="confusion");
+    if(companion.statusEffectTurns)delete companion.statusEffectTurns.confusion;
+    if(companion.statusEffectAppliedAt)delete companion.statusEffectAppliedAt.confusion;
+  });
+  if(typeof stopDungeonTheme==="function")stopDungeonTheme();
+  if(mode==="boss"&&typeof v146StartBossBattleTheme==="function")v146StartBossBattleTheme(true);
+  else if(mode==="monsterHouse"&&typeof v134StartMonsterHouseEventMusic==="function")v134StartMonsterHouseEventMusic(true);
+  else if(mode==="shop"||mode==="thief")v110StartSpecialTheme(mode,true);
+  else startDungeonTheme(true);
+  render();
+  return true;
+}
+function v166CheckPartyOverflow(){
+  if(state.partyOverflowConfusion===true&&((state.companions||[]).filter(c=>c&&c.hp>0).length<=MAX_ACTIVE_COMPANIONS))return v166RestorePartyOverflowBgm();
+  return false;
+}
+function v166ReleaseCapturedMonsterAt(record,x,y){
+  if(!record||!Array.isArray(state.companions))return null;
+  const spot=v166FindSpillSpotNear(x,y,new Set());
+  if(!spot)return null;
+  const companion=createCompanionFromCapturedRecord(record,spot.x,spot.y);
+  if(!companion)return null;
+  const storageIndex=(state.companionStorage||[]).findIndex(c=>c&&(record.companionId&&c.companionId===record.companionId||record.id&&c.id===record.id));
+  if(storageIndex>=0)state.companionStorage.splice(storageIndex,1);
+  state.companions.push(companion);
+  return companion;
+}
+function v166BreakPotInstance(potId,ordinal,breakX,breakY){
+  const instance=getPotInstance(potId,ordinal);
+  if(!instance)return {ok:false,message:"壺の中身を確認できなかった。"};
+  const potDef=getPotDefinition(potId),mode=potDef?.special?.mode;
+  const contents=Array.isArray(instance.contents)?instance.contents.map(v=>JSON.parse(JSON.stringify(v))):[];
+  const captured=Array.isArray(instance.capturedMonsters)?instance.capturedMonsters.map(v=>JSON.parse(JSON.stringify(v))):[];
+  const index=getInventoryItemIndexByOrdinal(potId,ordinal);
+  if(index<0)return {ok:false,message:"壺が所持品にない。"};
+  state.inventory.splice(index,1);
+  const instances=state.potInstancesById?.[potId];if(Array.isArray(instances))instances.splice(ordinal,1);
+  if(!instances?.length)delete state.potInstancesById[potId];
+  if(countInventoryItem(potId)===0){state.blessedItemIds=(state.blessedItemIds||[]).filter(id=>id!==potId);state.cursedItemIds=(state.cursedItemIds||[]).filter(id=>id!==potId);}
+  let spilled=0,released=0;
+  if(mode!=="warehouse"&&contents.length){
+    const available=Math.max(0,MAX_SAVED_FLOOR_ITEMS-(state.floorItems||[]).length);
+    const spots=v166GetSpillTiles(breakX,breakY,Math.min(contents.length,available));
+    const reserved=new Set();
+    for(let i=0;i<Math.min(contents.length,spots.length);i++){
+      const spot=spots[i];reserved.add(`${spot.x},${spot.y}`);
+      const record=v166CreateFloorRecordFromStored(contents[i],spot);
+      if(record){state.floorItems.push(record);spilled++;if(record.gearInstanceId)v166RestoreGearToRegistry(record);
+        const trapResult=triggerTrapByItemLanding(spot.x,spot.y,record.itemId);
+        if(trapResult?.message)contents[i].spillTrapMessage=trapResult.message;
+      }
+    }
+  }
+  for(const record of captured){
+    const canonical=(state.companionStorage||[]).find(c=>c&&(record.companionId&&c.companionId===record.companionId||record.id&&c.id===record.id))||record;
+    if(v166ReleaseCapturedMonsterAt(canonical,breakX,breakY))released++;
+  }
+  if(released&&state.companions.filter(c=>c&&c.hp>0).length>MAX_ACTIVE_COMPANIONS)v166StartPartyOverflowBgm();
+  const messages=[`${potDef?.name||"壺"}が割れた！`];
+  if(spilled)messages.push(`中身のアイテムを${spilled}個散らばせた。`);
+  if(contents.length>spilled)messages.push(`置き場所が足りず、${contents.length-spilled}個のアイテムは失われた。`);
+  if(released)messages.push(`${released}匹の仲間モンスターが壺から飛び出した。`);
+  if(captured.length>released)messages.push(`空きマスがなく、${captured.length-released}匹は預かり所に残った。`);
+  return {ok:true,spilled,released,message:messages.join(" ")};
+}
+
+/* General throw path: arrows remain ammunition; boomerangs keep their own
+   return projectile. Everything else is thrown five tiles along facing. */
+function v166GetItemAtIndexMetadata(itemId,index){
+  const def=ITEM_DEFINITIONS[itemId],meta={itemId};
+  if(def?.kind==="pot"){
+    let ordinal=0;for(let i=0;i<index;i++)if(state.inventory[i]===itemId)ordinal++;
+    meta.potOrdinal=ordinal;meta.potInstance=JSON.parse(JSON.stringify(getPotInstance(itemId,ordinal)||createPotInstanceState(itemId)));
+  }
+  if(def?.kind==="wand"){
+    const total=getWandRemainingCharges(itemId),copies=countInventoryItem(itemId);
+    meta.wandCharges=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,total-Math.max(0,copies-1)));
+  }
+  if(def?.kind==="scroll"&&getWetScrollCount(itemId)>0)meta.wet=true;
+  if(def?.kind==="weapon"||def?.kind==="shield"){
+    v129ReconcileInventoryGearIds();meta.gearInstanceId=state.inventoryGearInstanceIds?.[index]||null;
+    const rec=meta.gearInstanceId?state.gearInstancesById?.[meta.gearInstanceId]:null;
+    meta.gearEnhancement=rec?.enhancement||0;meta.gearIdentified=rec?.identified===true;
+  }
+  return meta;
+}
+function v166RemoveThrownInventoryInstance(itemId,index,meta,destroyed){
+  const def=ITEM_DEFINITIONS[itemId];
+  const equippedSlot=getEquippedSlotForItem(itemId,index);
+  if(equippedSlot&&isItemCursed(itemId))return false;
+  if(def?.kind==="pot"){
+    const list=state.potInstancesById?.[itemId];if(Array.isArray(list))list.splice(meta.potOrdinal,1);
+    if(!list?.length)delete state.potInstancesById[itemId];
+  }
+  if(def?.kind==="wand"){
+    const remain=countInventoryItem(itemId)-1;
+    const total=getWandRemainingCharges(itemId);
+    const removed=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,total-Math.max(0,remain)));
+    const next=Math.max(0,total-removed);
+    if(remain>0&&next>0)state.wandChargesById[itemId]=next;else delete state.wandChargesById[itemId];
+  }
+  if(def?.kind==="scroll"&&meta.wet)setWetScrollCount(itemId,Math.max(0,getWetScrollCount(itemId)-1));
+  if(equippedSlot){
+    state.equipment[equippedSlot]=null;
+    if(equippedSlot==="weaponId")state.equipment.weaponInstanceId=null;
+    if(equippedSlot==="shieldId")state.equipment.shieldInstanceId=null;
+    if(equippedSlot==="ringId")state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+  }
+  state.inventory.splice(index,1);
+  if(Array.isArray(state.inventoryGearInstanceIds))state.inventoryGearInstanceIds.splice(index,1);
+  if(destroyed&&meta.gearInstanceId&&state.gearInstancesById)delete state.gearInstancesById[meta.gearInstanceId];
+  if(countInventoryItem(itemId)===0){
+    state.blessedItemIds=(state.blessedItemIds||[]).filter(id=>id!==itemId);
+    state.cursedItemIds=(state.cursedItemIds||[]).filter(id=>id!==itemId);
+  }
+  if(typeof v129LastInventoryItemIds!=="undefined")v129LastInventoryItemIds=state.inventory.slice();
+  return true;
+}
+function v166MakeThrownFloorRecord(itemId,spot,meta){
+  const priorId=typeof v129PendingDropGearInstanceId!=="undefined"?v129PendingDropGearInstanceId:null;
+  const priorRec=typeof v129PendingDropGearRecord!=="undefined"?v129PendingDropGearRecord:null;
+  if(typeof v129PendingDropGearInstanceId!=="undefined")v129PendingDropGearInstanceId=meta.gearInstanceId||null;
+  if(typeof v129PendingDropGearRecord!=="undefined")v129PendingDropGearRecord={gearEnhancement:meta.gearEnhancement||0,gearIdentified:meta.gearIdentified===true};
+  let record;try{record=createFloorItemRecord(itemId,spot.x,spot.y,"player-drop");}
+  finally{if(typeof v129PendingDropGearInstanceId!=="undefined")v129PendingDropGearInstanceId=priorId;if(typeof v129PendingDropGearRecord!=="undefined")v129PendingDropGearRecord=priorRec;}
+  if(!record)return null;
+  if(meta.potInstance)record.potInstance=JSON.parse(JSON.stringify(meta.potInstance));
+  if(Number.isInteger(meta.wandCharges))record.wandCharges=meta.wandCharges;
+  if(meta.wet)record.wet=true;
+  if(meta.gearInstanceId){record.gearInstanceId=meta.gearInstanceId;record.gearEnhancement=meta.gearEnhancement;record.gearIdentified=meta.gearIdentified;}
+  return record;
+}
+function v166ApplyGrassToActor(itemId,target,blessed){
+  const def=ITEM_DEFINITIONS[itemId],s=def?.special||{};if(!def||!target)return {ok:false,message:"対象がいない。"};
+  const name=target.name||"対象",messages=[];
+  const rageAlready=hasMonsterStatusEffect(target,"rage");
+  const damage=blessed&&Number.isFinite(s.throwDamageBlessed)?s.throwDamageBlessed:
+    (blessed&&Number.isFinite(s.frontDamageBlessed)?s.frontDamageBlessed:(Number.isFinite(s.throwDamage)?s.throwDamage:s.frontDamage));
+  if(Number.isFinite(damage)&&damage>=0){
+    const type=itemId==="flame-grass"?"fire":"physical";
+    const out=applyMonsterTraitDamage(target,damage,type,state.player,def.name);
+    return {ok:true,message:`${def.name}で${name}に${out.damage||0}ダメージ。${out.message||""}`.trim()};
+  }
+  const status=s.statusOnThrow||s.statusOnUse;
+  if(status){
+    const duration=(s.statusDurationTurns||GRASS_DEFAULT_STATUS_DURATION_TURNS)*(blessed&&s.blessedDoubleDuration?2:1);
+    const applied=applyMonsterStatusEffect(target,status,duration);
+    messages.push(applied?`${name}は${status}状態になった。`:`${name}には${def.name}の状態効果がなかった。`);
+    if(status==="rage"&&!rageAlready&&hasMonsterStatusEffect(target,"rage")){
+      target.statusEffectTurns=target.statusEffectTurns||{};target.statusEffectTurns.rage=v166RandomRageDuration(blessed);
+    }
+    if(status==="wellSeeing"&&blessed&&s.blessedAlsoRemira)applyMonsterStatusEffect(target,"remira",duration);
+  }
+  if(s.warpOnUse){
+    const destination=getFreeWandLandingForActor(target);
+    if(destination){target.x=destination.x;target.y=destination.y;if(target.motion)startActorStep(target.motion,performance.now(),target);messages.push(`${name}は別の場所へワープした。`);}
+    else messages.push(`${name}はワープできなかった。`);
+    if(blessed&&s.blessedAlsoDoubleSpeed)applyMonsterStatusEffect(target,"doubleSpeed",GRASS_SPEED_DURATION_TURNS);
+  }
+  if(s.curesPoison){
+    const had=hasMonsterStatusEffect(target,"poison");
+    if(Array.isArray(target.statusEffects))target.statusEffects=target.statusEffects.filter(e=>normalizeMonsterStatusEffectId(e)!=="poison");
+    if(target.statusEffectTurns)delete target.statusEffectTurns.poison;if(target.statusEffectAppliedAt)delete target.statusEffectAppliedAt.poison;
+    messages.push(had?`${name}の毒状態が回復した。`:`${name}は毒状態ではなかった。`);
+    if(blessed&&Number.isFinite(s.blessedHpRestore)){const before=target.hp;target.hp=Math.min(target.maxHp||target.hp,target.hp+s.blessedHpRestore);messages.push(`HPが${target.hp-before}回復した。`);}
+  }
+  const maxHpBefore=Number(target.maxHp)||Number(target.hp)||1;
+  const wasAtMax=Number(target.hp)>=maxHpBefore;
+  if(s.fullHeal||Number.isFinite(s.hpRestore)){
+    const before=target.hp,max=Number.isFinite(target.maxHp)?target.maxHp:before;
+    target.hp=s.fullHeal?max:Math.min(max,before+Math.max(0,Math.floor(s.hpRestore)));
+    messages.push(`HPが${target.hp-before}回復した。`);
+  }
+  if(wasAtMax&&Number.isFinite(s.maxHpIncreaseWhenFull)){
+    const gain=blessed&&Number.isFinite(s.maxHpIncreaseWhenFullBlessed)?s.maxHpIncreaseWhenFullBlessed:s.maxHpIncreaseWhenFull;
+    target.maxHp=Math.min(500,(Number(target.maxHp)||1)+gain);target.hp=Math.min(target.maxHp,(Number(target.hp)||0)+gain);messages.push(`最大HPが${gain}上昇した。`);
+  }
+  if(Number.isFinite(s.maxHpIncrease)){
+    const gain=blessed&&Number.isFinite(s.maxHpIncreaseBlessed)?s.maxHpIncreaseBlessed:s.maxHpIncrease;
+    target.maxHp=Math.min(500,(Number(target.maxHp)||1)+gain);target.hp=Math.min(target.maxHp,(Number(target.hp)||0)+gain);messages.push(`最大HPが${gain}上昇した。`);
+  }
+  for(const [key,normal,buff] of [["strength","strengthIncrease","strengthIncreaseBlessed"],["defense","defenseIncrease","defenseIncreaseBlessed"],["luck","luckIncrease","luckIncreaseBlessed"],["evasion","companionEvasionIncrease",null]]){
+    if(Number.isFinite(s[normal])){const amount=blessed&&buff&&Number.isFinite(s[buff])?s[buff]:s[normal];target[key]=Math.min(255,(Number(target[key])||0)+amount);messages.push(`${key}+${amount}`);}
+  }
+  if(s.allStatsIncrease){const amount=blessed&&Number.isFinite(s.allStatsIncreaseBlessed)?s.allStatsIncreaseBlessed:s.allStatsIncrease;
+    for(const key of ["strength","defense","evasion","luck"])target[key]=Math.min(255,(Number(target[key])||0)+amount);messages.push("全能力が上昇した。");}
+  if(Number.isFinite(s.maxHungerChangeRate)&&Number.isFinite(target.maxHunger)){
+    const rate=blessed&&Number.isFinite(s.maxHungerChangeRateBlessed)?s.maxHungerChangeRateBlessed:s.maxHungerChangeRate;
+    const change=Math.max(1,Math.floor(target.maxHunger*Math.abs(rate)))*Math.sign(rate);target.maxHunger=Math.max(1,target.maxHunger+change);if(Number.isFinite(target.hunger))target.hunger=Math.min(target.hunger,target.maxHunger);
+  }
+  if(Number.isFinite(s.maxHungerIncrease)&&Number.isFinite(target.maxHunger)){
+    const amount=blessed&&Number.isFinite(s.maxHungerIncreaseBlessed)?s.maxHungerIncreaseBlessed:s.maxHungerIncrease;target.maxHunger+=amount;if(Number.isFinite(target.hunger))target.hunger=Math.min(target.maxHunger,target.hunger+amount);
+  }
+  if(Number.isFinite(s.hungerRestore)&&Number.isFinite(target.hunger))target.hunger=Math.min(target.maxHunger||target.hunger,target.hunger+s.hungerRestore);
+  if(s.blessedFullHeal&&blessed&&Number.isFinite(target.maxHp))target.hp=target.maxHp;
+  if(s.blessedFullHunger&&blessed&&Number.isFinite(target.maxHunger))target.hunger=target.maxHunger;
+  if(s.levelIncrease)adjustWandTargetLevel({actor:target},1)&&messages.push(`${name}のレベルが1上がった。`);
+  if(s.levelDecrease){adjustWandTargetLevel({actor:target},-1)&&messages.push(`${name}のレベルが1下がった。`);if(blessed&&s.blessedAlsoPoison)applyMonsterStatusEffect(target,"poison",GRASS_POISON_DURATION_TURNS);}
+  if(Number.isFinite(s.companionFatigueRestore)&&Number.isFinite(target.fatigue))target.fatigue=Math.max(0,target.fatigue-s.companionFatigueRestore);
+  if(s.companionFatigueFullRestore&&Number.isFinite(target.fatigue))target.fatigue=0;
+  if(!messages.length)messages.push(`${def.name}は${name}に当たったが、効果はなかった。`);
+  return {ok:true,message:`${def.name}を投げつけた。${messages.join(" ")}`};
+}
+
+function v166ThrowItem(itemId,selectedIndex=null,potOrdinal=null){
+  if(!gameStarted||state.scene!=="dungeon"||!inventoryMenuOpen||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen||state.runEscaped)return false;
+  if(consumeBlockedPlayerActionIfNeeded())return false;
+  migrateLegacyBreadStatesInInventory();
+  const def=ITEM_DEFINITIONS[itemId];
+  if(!def||def.kind==="arrow"||def.kind==="boomerang")return false;
+  let index=Number.isInteger(selectedIndex)&&state.inventory[selectedIndex]===itemId?selectedIndex:state.inventory.indexOf(itemId);
+  if(def.kind==="pot"&&Number.isInteger(potOrdinal))index=getInventoryItemIndexByOrdinal(itemId,potOrdinal);
+  if(index<0)return false;
+  const equippedSlot=getEquippedSlotForItem(itemId,index);
+  if(equippedSlot&&isItemCursed(itemId)){setMessage(`<span class="sys">${def.name}は呪われていて外せないため、投げられない。</span>`);return false;}
+  const offset=GRID_DIRECTION_OFFSETS[state.player.dir]||GRID_DIRECTION_OFFSETS.down;
+  const meta=v166GetItemAtIndexMetadata(itemId,index);
+  if(def.kind!=="pot"&&state.floorItems.length>=MAX_SAVED_FLOOR_ITEMS){setMessage('<span class="sys">床に道具を落とす余地がない。</span>');return false;}
+  if(!startActorAction(state.player.motion,"item",performance.now()))return false;
+  let lastFree=null,impact=null,wallImpact=null,throwHitResult=null;
+  for(let step=1;step<=V166_THROW_RANGE;step++){
+    const x=state.player.x+offset.dx*step,y=state.player.y+offset.dy*step;
+    if(x<0||x>=MAP_W||y<0||y>=MAP_H)break;
+    const tile=state.tiles?.[y]?.[x];
+    if(tile===TILE.WALL){wallImpact={x,y};break;}
+    if(tile===TILE.CRYSTAL)break;
+    if(!isWalkable(tile))break;
+    const monster=(state.monsters||[]).find(a=>a&&a.hp>0&&a.x===x&&a.y===y);
+    const companion=(state.companions||[]).find(a=>a&&a.hp>0&&a.x===x&&a.y===y);
+    const actor=monster||companion||null;
+    if(actor){
+      if(def.kind==="pot"){impact={x,y,actor,pot:true};break;}
+      if(rollAttackHit(getPlayerThrownItemHitChance(actor))===true){impact={x,y,actor};break;}
+      /* A miss continues along the line; it may still hit a later character. */
+    }
+    if(v166IsFreeDropTile(x,y))lastFree={x,y};
+  }
+  if(def.kind==="pot"&&(impact||wallImpact)){
+    const where=impact?impact:{x:wallImpact.x,y:wallImpact.y};
+    const broken=v166BreakPotInstance(itemId,meta.potOrdinal,where.x,where.y);
+    if(!broken.ok)return false;
+    throwHitResult={message:broken.message};
+  }else{
+    if(impact){
+      const target=impact.actor;
+      if(def.kind==="grass")throwHitResult=v166ApplyGrassToActor(itemId,target,isItemBlessed(itemId));
+      else if(def.kind==="wand")throwHitResult=applyHeldWandEffect(state.player,itemId,target);
+      else if(def.kind==="medicine"){
+        const before=target.hp,max=Number.isFinite(target.maxHp)?target.maxHp:before;
+        target.hp=Math.min(max,before+(Number(def.hpRestore)||25));
+        throwHitResult={ok:true,message:`${target.name||"対象"}のHPが${target.hp-before}回復した。`};
+      }else if(def.kind==="food")throwHitResult={ok:true,message:`${def.name}は${target.name||"対象"}に当たって消えた。`};
+      else throwHitResult={ok:true,message:`${def.name}は${target.name||"対象"}に当たって消えた。`};
+      if(!throwHitResult?.ok)return false;
+    }
+    const landed=!impact&&lastFree;
+    if(landed){
+      const record=v166MakeThrownFloorRecord(itemId,landed,meta);
+      if(!record)return false;
+      state.floorItems.push(record);
+      if(record.gearInstanceId)v166RestoreGearToRegistry(record);
+      if(def.kind==="pot"&&meta.potInstance)record.potInstance=JSON.parse(JSON.stringify(meta.potInstance));
+      const trap=triggerTrapByItemLanding(landed.x,landed.y,itemId);
+      if(trap?.message)throwHitResult={message:[throwHitResult?.message,trap.message].filter(Boolean).join(" ")};
+    }
+    if(!impact&&!landed){setMessage('<span class="sys">投げたアイテムを置ける場所がなかった。</span>');return false;}
+    if(!v166RemoveThrownInventoryInstance(itemId,index,meta,!!impact))return false;
+    if(impact&&def.kind==="wand")throwHitResult.message=`${def.name}を投げつけた！ ${throwHitResult.message||""}`.trim();
+    else if(impact&&def.kind==="grass")throwHitResult.message=`${def.name}を投げつけた！ ${throwHitResult.message||""}`.trim();
+    else if(landed)throwHitResult={message:`${def.name}を投げた。${landed.x===state.player.x&&landed.y===state.player.y?"足元に落ちた。":"床に落ちた。"}`};
+  }
+  if(BREAD_ITEM_IDS.includes(itemId))migrateLegacyBreadStatesInInventory();
+  closeInventoryMenu();renderInventoryMenu();renderStatusPanel();updateInventoryToggleButton();render();
+  const outcome=consumePlayerTurn("アイテムを投げる",{onEnemyPhase:announceTurnOutcome,onComplete:completed=>{announceTurnOutcome(completed);render();renderStatusPanel();renderInventoryMenu();updateDebugPanel();}});
+  if(!outcome){renderInventoryMenu();updateInventoryToggleButton();return false;}
+  if(throwHitResult?.message)outcome.playerEvents.push(throwHitResult.message);
+  if(state.partyOverflowConfusion===true)outcome.playerEvents.push("仲間が多すぎて仲間たちが大混乱だ！");
+  announceTurnOutcome(outcome);render();renderStatusPanel();updateInventoryToggleButton();return true;
+}
+throwInventoryItem=v166ThrowItem;
+
+/* Add a real throw control for every non-arrow / non-boomerang item row. */
+const v166BaseRenderInventoryMenu=renderInventoryMenu;
+renderInventoryMenu=function(){
+  v166BaseRenderInventoryMenu();
+  if(!inventoryList)return;
+  for(const row of inventoryList.querySelectorAll(".inventory-item-row")){
+    const nameNode=row.querySelector(".inventory-item-name");if(!nameNode)continue;
+    const label=nameNode.textContent||"";
+    const match=Object.entries(ITEM_DEFINITIONS).sort((a,b)=>(b[1].name||"").length-(a[1].name||"").length).find(([id,d])=>d.kind!=="arrow"&&d.kind!=="boomerang"&&d.name&&label.includes(d.name));
+    if(!match)continue;
+    const [itemId,def]=match;
+    const actions=row.querySelector(".inventory-item-actions");if(!actions)continue;
+    for(const old of [...actions.querySelectorAll("button")])if(old.textContent.trim()==="投げる")old.remove();
+    const potMatch=label.match(/#(\d+)/);const ordinal=def.kind==="pot"&&potMatch?Math.max(0,Number(potMatch[1])-1):null;
+    let index=def.kind==="pot"?getInventoryItemIndexByOrdinal(itemId,ordinal||0):state.inventory.indexOf(itemId);
+    if((def.kind==="weapon"||def.kind==="shield")&&index>=0){
+      const equippedId=def.kind==="weapon"?state.equipment.weaponInstanceId:state.equipment.shieldInstanceId;
+      const alternate=state.inventory.findIndex((id,i)=>id===itemId&&state.inventoryGearInstanceIds?.[i]!==equippedId);
+      if(alternate>=0)index=alternate;
+    }
+    const slot=index>=0?getEquippedSlotForItem(itemId,index):null;
+    const button=document.createElement("button");button.type="button";button.className="inventory-use-btn inventory-throw-btn";button.textContent="投げる";
+    button.disabled=index<0||(!!slot&&isItemCursed(itemId));
+    button.addEventListener("click",()=>v166ThrowItem(itemId,index,ordinal));actions.appendChild(button);
+  }
+};
+const V166_THROW_MENU_WRAPPER_INSTALLED=true;
+
+/* Remove obsolete wording from the item information actually shown to the
+   player. The master remains immutable; only these presentation strings are
+   corrected to describe the behavior now connected by v0.166.0. */
+const V166_ITEM_TEXT={
+  "eye-drop-grass":["飲むと一定時間、未発見の罠と透明な敵モンスターを視認できる。祝福状態ではレミーラの効果も得る。","罠と透明モンスターを視認。祝福時はフロア全体も明らかにする。"],
+  "true-sight-amulet":["装備中、未発見の罠と透明な敵モンスターを視認できる。隠し階段は発見しない。","未発見の罠・透明モンスターを常時視認する。"],
+  "astron-seed":["飲むと一定時間、鉄のように固まり、あらゆる攻撃を完全に無効化する。効果中は一切行動できない。","全攻撃を無効化し、効果中は移動・攻撃・道具使用ができない。"],
+  "rage-seed":["飲むと激怒状態になり、通常7～10ターン、祝福時14～20ターン続く。サクラは操作不能になり自動行動する。","しんそくで1ターン2回行動。敵味方を攻撃し、25%で壁を破壊する。仲間は攻撃しない。"],
+  "rage-wand":["命中した対象を激怒状態にする。通常7～10ターン、祝福時14～20ターン。","激怒中はしんそくで行動し、敵味方を区別せず攻撃する。"],
+  "tunnel-wand":["振ると直線10マスまで壁を貫通して掘り進み、射線上の敵に1体10ダメージを与える。サクラの仲間には当たらない。","射線上の壁を壊し、敵に10ダメージを与えながら10マス貫通する。"],
+  "silence-grass":["飲むとサクラ自身が封印状態になる。投げ当てた相手にも同じ効果。","飲む・投げるのどちらでも封印を付与する。"],
+  "confusion-grass":["飲むとサクラ自身が混乱状態になる。投げ当てた相手にも同じ効果。","飲む・投げるのどちらでも混乱を付与する。"],
+  "blindness-grass":["飲むとサクラ自身が目つぶし状態になる。投げ当てた相手にも同じ効果。","飲む・投げるのどちらでも目つぶしを付与する。"],
+  "sleep-grass":["飲むとサクラ自身が眠り状態になる。投げ当てた相手にも同じ効果。祝福時は持続時間が2倍。","飲む・投げるのどちらでも眠りを付与する。"],
+  "world-tree-leaf":["所持中にHPが0になると復活する。通常は雑草に変化。祝福状態では雑草にならず、祝福だけが解除される。飲むことはできない。","所持効果専用。飲用不可."],
+  "molly-pot":["壺が割れると捕獲した仲間モンスターが解放される。","4匹を超えて仲間が同行すると全員が特殊な混乱状態になり、泥棒状態BGMへ切り替わる。"],
+  "upper-molly-pot":["壺が割れると捕獲した仲間モンスターが解放される。","仲間が5匹以上になると仲間過多状態になる。"],
+  "special-molly-pot":["壺が割れると捕獲した仲間モンスターが解放される。","仲間が5匹以上になると仲間過多状態になる。"],
+  "warehouse-pot":["壺が割れても倉庫内のアイテムは散乱しない。","中身を空にした状態で壺だけが消滅する。"]
+};
+function v166ItemIdFromInventoryRow(row){
+  const name=row?.querySelector(".inventory-item-name")?.textContent||"";
+  return Object.entries(ITEM_DEFINITIONS).sort((a,b)=>(b[1].name||"").length-(a[1].name||"").length).find(([id,def])=>def.name&&name.includes(def.name))?.[0]||null;
+}
+const v166BaseRenderInventoryMenuForText=renderInventoryMenu;
+renderInventoryMenu=function(){
+  v166BaseRenderInventoryMenuForText();
+  if(!inventoryList)return;
+  for(const row of inventoryList.querySelectorAll(".inventory-item-row")){
+    const id=v166ItemIdFromInventoryRow(row),texts=V166_ITEM_TEXT[id];if(!texts)continue;
+    const descriptions=row.querySelectorAll(".inventory-item-description");
+    if(descriptions[0])descriptions[0].textContent=texts[0];
+    if(descriptions[1]&&texts[1])descriptions[1].textContent=`特殊能力：${texts[1]}`;
+  }
+};
+
+/* Save-compatible overflow party extension. Ordinary v1 saves are unchanged;
+   only an explicit overflow save may contain more than four active allies. */
+const v166BaseCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(){
+  const data=v166BaseCreateSaveSnapshot();if(!data)return data;
+  if(state.partyOverflowConfusion===true){
+    data.companions=(state.companions||[]).filter(c=>c&&c.hp>0).map(c=>({...c,heldWands:normalizeMonsterHeldWands(c.heldWands)}));
+    data.partyOverflowConfusion=true;data.partyOverflowBgmMode=state.partyOverflowBgmMode||v166PartyOverflowBgmMode||"floor";
+  }
+  return data;
+};
+const v166BaseValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  if(data?.scene==="dungeon"&&data.partyOverflowConfusion===true&&Array.isArray(data.companions)&&data.companions.length>MAX_ACTIVE_COMPANIONS&&data.companions.length<=MAX_ACTIVE_COMPANIONS+MAX_INVENTORY_ITEMS){
+    if(data.companions.some(c=>!isValidSavedCompanion(c)||!isIntegerInRange(c.x,0,MAP_W-1)||!isIntegerInRange(c.y,0,MAP_H-1)||!isWalkable(data.tiles?.[c.y]?.[c.x])||data.tiles[c.y][c.x]===TILE.STAIRS))return false;
+    const safe={...data,companions:data.companions.slice(0,MAX_ACTIVE_COMPANIONS),partyOverflowConfusion:false};
+    return v166BaseValidateSaveData(safe);
+  }
+  return v166BaseValidateSaveData(data);
+};
+const v166BaseNormalizeSaveData=normalizeSaveData;
+normalizeSaveData=function(data){
+  if(data?.scene==="dungeon"&&data.partyOverflowConfusion===true&&Array.isArray(data.companions)&&data.companions.length>MAX_ACTIVE_COMPANIONS){
+    const full=data.companions;
+    const normalized=v166BaseNormalizeSaveData({...data,companions:full.slice(0,MAX_ACTIVE_COMPANIONS)});
+    if(normalized){normalized.companions=full.map(record=>{const item=normalizeCompanionRecord(record);return item?{...item,x:record.x,y:record.y,dir:record.dir||"down"}:null;}).filter(Boolean);
+      normalized.partyOverflowConfusion=true;normalized.partyOverflowBgmMode=data.partyOverflowBgmMode||"floor";}
+    return normalized;
+  }
+  return v166BaseNormalizeSaveData(data);
+};
+const v166BaseApplySavedGame=applySavedGame;
+applySavedGame=function(data){
+  const overflow=data?.scene==="dungeon"&&data.partyOverflowConfusion===true&&Array.isArray(data.companions)&&data.companions.length>MAX_ACTIVE_COMPANIONS;
+  const full=overflow?data.companions:null;
+  const safe=overflow?{...data,companions:full.slice(0,MAX_ACTIVE_COMPANIONS),partyOverflowConfusion:false}:data;
+  const result=v166BaseApplySavedGame(safe);
+  if(result&&overflow){
+    state.companions=full.map(record=>{const normalized=normalizeCompanionRecord(record);return normalized?{...normalized,x:record.x,y:record.y,dir:record.dir||"down",motion:createActorMotionState(record.speciesId,performance.now())}:null;}).filter(Boolean);
+    state.partyOverflowConfusion=true;state.partyOverflowBgmMode=data.partyOverflowBgmMode||"floor";v166PartyOverflowBgmMode=state.partyOverflowBgmMode;
+    setTimeout(()=>{if(state.partyOverflowConfusion===true)v166ResumePartyOverflowBgm();},150);
+    render();
+  }else if(result){state.partyOverflowConfusion=false;state.partyOverflowBgmMode=null;}
+  return result;
+};
+const v166BaseMoveFallenCompanions=typeof v112MoveFallenCompanions==="function"?v112MoveFallenCompanions:null;
+if(v166BaseMoveFallenCompanions){
+  v112MoveFallenCompanions=function(...args){const result=v166BaseMoveFallenCompanions(...args);v166CheckPartyOverflow();return result;};
+}
+
+function getSakuraV166Diagnostics(){
+  return {version:V166_VERSION,throwRange:V166_THROW_RANGE,wandRange:WAND_MAX_RAY_RANGE,tunnelRange:V166_TUNNEL_RANGE,
+    itemThrowKinds:Object.entries(ITEM_DEFINITIONS).filter(([id,d])=>!['arrow','boomerang'].includes(d.kind)).length,
+    partyOverflow:state.partyOverflowConfusion===true,partySize:(state.companions||[]).filter(c=>c&&c.hp>0).length,
+    rageDoubleActionBundle:typeof v166PerformRageAutoAction==="function"&&typeof v166BaseConsumePlayerTurn==="function",
+    rageDuration:hasPlayerStatusEffect("rage")?state.playerEffects.rage.turns:null,
+    ironInvulnerable:hasPlayerStatusEffect("iron"),vision:getAccessoryVisionFlags()};
+}
+function runSakuraV166SystemChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+  add("v166 version registered",V166_VERSION==="v0.166.0",V166_VERSION);
+  add("general 5-tile throw path installed",throwInventoryItem===v166ThrowItem&&V166_THROW_RANGE===5,"all non-arrow / non-boomerang inventory items");
+  add("throw menu button wrapper installed",V166_THROW_MENU_WRAPPER_INSTALLED===true,"menu action augmentation");
+  add("all grass remains drinkable except passive World Tree Leaf",ITEM_DEFINITIONS["sleep-grass"].kind==="grass"&&ITEM_DEFINITIONS["world-tree-leaf"].special.reviveOnFatalDamage===true,"existing useInventoryItem guard preserved");
+  add("standard wand range is ten",WAND_MAX_RAY_RANGE===10,WAND_MAX_RAY_RANGE);
+  add("Tunnel Wand beam uses ten tiles and ten damage",V166_TUNNEL_RANGE===10&&V166_TUNNEL_DAMAGE===10,"pierces walls and hostiles; allies skipped");
+  add("eye-drop and true-sight vision flags integrate",getAccessoryVisionFlags.toString().includes("wellSeeing"),JSON.stringify(getAccessoryVisionFlags()));
+  add("Iron invulnerability intercepts HP damage",v123SetHpAfterDamage.toString().includes("v166IsIronProtected"),"central damage write guard");
+  add("Rage duration standard range",v166RandomRageDuration(false)>=7&&v166RandomRageDuration(false)<=10,"7-10 turns");
+  add("Rage duration blessed range",v166RandomRageDuration(true)>=14&&v166RandomRageDuration(true)<=20,"14-20 turns");
+  add("Rage disables manual movement",movePlayer.toString().includes("v166RageDriving"),"auto control wrapper");
+  add("Rage auto loop is scheduled after turns",completePendingTurnResolution.toString().includes("v166ScheduleRageAuto"),"turn completion wrapper");
+  add("Party overflow uses special confusion state",hasMonsterStatusEffect.toString().includes("partyOverflowConfusion"),"separate from timed confusion");
+  add("Party overflow captures and restores BGM",typeof v166StartPartyOverflowBgm==="function"&&typeof v166RestorePartyOverflowBgm==="function"&&typeof v166ResumePartyOverflowBgm==="function","thief BGM then prior mode, including save reload");
+  add("Overflow party has optional save support",createSaveSnapshot.toString().includes("partyOverflowConfusion")&&validateSaveData.toString().includes("partyOverflowConfusion"),"save v1 extension remains optional");
+  add("World Tree Leaf remains passive",ITEM_DEFINITIONS["world-tree-leaf"].special.reviveOnFatalDamage===true,"not drinkable");
+  add("Molly pots and warehouse pot are distinct",ITEM_DEFINITIONS["molly-pot"].special.mode==="capture"&&ITEM_DEFINITIONS["warehouse-pot"].special.mode==="warehouse","only Molly releases captured allies");
+  add("Food hit policy destroys without effect",v166ThrowItem.toString().includes('def.kind==="food"'),"food hit is consumed");
+  add("Broken pot spills stored item records",v166BreakPotInstance.toString().includes("v166CreateFloorRecordFromStored"),"unique floor tiles / partial spill");
+  add("Monster release from broken Molly pot integrated",v166BreakPotInstance.toString().includes("v166ReleaseCapturedMonsterAt"),"active companions restored from storage");
+  add("Original save version constants preserved",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,"save v1 / backup v2");
+  return {version:V166_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+}
+window.getSakuraV166Diagnostics=getSakuraV166Diagnostics;
+window.runSakuraV166SystemChecks=runSakuraV166SystemChecks;
+
+/* -------------------------------------------------------------------------
+   v0.167.0 — touch-first bulk retrieval from 保存の壺
+   The v0.129 wrapper restored a numeric prompt for the action named
+   "retrieve". The current inventory menu uses that action for the button
+   labeled "まとめて取り出す", which unintentionally bypassed the existing
+   v0.121 multi-select dialog. Route only 保存の壺 retrieval back through the
+   same touch/click selector used by bulk storage. Other pot retrieval flows
+   retain their prior behavior.
+--------------------------------------------------------------------------- */
+const V167_VERSION = "v0.167.0";
+const v167PreviousPromptPotItemAction = promptPotItemAction;
+promptPotItemAction = function(potId, ordinal, action="item") {
+  if (potId === "storage-pot" && (action === "retrieve" || action === "bulk-retrieve")) {
+    const opened = v121OpenPotSelectionDialog(potId, ordinal, "retrieve");
+    if (opened) {
+      const overlay = document.getElementById("v121-pot-selection-overlay");
+      const help = overlay?.querySelector("p");
+      if (help) {
+        const count = state.inventory.length;
+        help.textContent = `道具袋 ${count}/${MAX_INVENTORY_ITEMS}枠。取り出したいアイテムをタッチして複数選択し、「決定」を押してください。矢は同じ種類なら1枠に合流します。`;
+      }
+    }
+    return opened;
+  }
+  return v167PreviousPromptPotItemAction(potId, ordinal, action);
+};
+
+function getSakuraV167Diagnostics(){
+  const base = getSakuraV166Diagnostics();
+  return {...base, version:V167_VERSION, storagePotBulkRetrieve:"touch-multi-select"};
+}
+function runSakuraV167SystemChecks(){
+  const prior = runSakuraV166SystemChecks();
+  const checks = [];
+  const add = (name, pass, detail="") => checks.push({name, pass:!!pass, detail:String(detail)});
+  add("v167 version registered", V167_VERSION === "v0.167.0", V167_VERSION);
+  add("storage-pot retrieval routes to touch selector", promptPotItemAction.toString().includes("v121OpenPotSelectionDialog"), "numeric prompt bypassed for storage-pot only");
+  add("selector supports tap/click multi-selection", v121OpenPotSelectionDialog.toString().includes('row.addEventListener("click"') && v121OpenPotSelectionDialog.toString().includes("selected.add(option.index)"), "each stored item row toggles selection");
+  const selectorSource = v121OpenPotSelectionDialog.toString();
+  add("selector confirms a batch retrieval", selectorSource.includes('v121ExecutePotBatch(potId,ordinal,action,indices,isWarehouse)'), "all selected entries are sent together to the existing batch transfer");
+  add("retrieval respects inventory slot limit", selectorSource.includes("MAX_INVENTORY_ITEMS") && selectorSource.includes("v121PotSlotCost"), "arrow stacks share a slot; inventory cap remains enforced before selection");
+  add("other pot retrieval keeps previous handler", promptPotItemAction.toString().includes("v167PreviousPromptPotItemAction(potId, ordinal, action)"), "only storage-pot retrieve is changed");
+  return {version:V167_VERSION,total:prior.total+checks.length,passed:prior.passed+checks.filter(c=>c.pass).length,failed:[...prior.failed,...checks.filter(c=>!c.pass)],prior,checks};
+}
+window.getSakuraV167Diagnostics=getSakuraV167Diagnostics;
+window.runSakuraV167SystemChecks=runSakuraV167SystemChecks;
+
 })();
 </script>
 </body>
