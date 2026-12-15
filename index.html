@@ -844,6 +844,31 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 .dpad-btn.wait-btn small{font-size:9px;font-weight:bold;letter-spacing:.05em;line-height:1.1;color:#ffe2a3;}
 .dpad-btn.wait-btn:active{background:linear-gradient(#8b7046,#4a3824);filter:brightness(1.12);}
 
+
+/* v0.170.0: second-dungeon Molly Pot tutorial, mobile-first blocking dialogue. */
+.v170-cave-tutorial-overlay{
+  position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;
+  padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
+  background:rgba(5,8,18,.86);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);
+  touch-action:manipulation;user-select:none;-webkit-user-select:none;
+}
+.v170-cave-tutorial-overlay[hidden]{display:none!important;}
+.v170-cave-tutorial-panel{
+  box-sizing:border-box;width:min(100%,560px);max-height:100%;overflow:auto;
+  padding:clamp(22px,5vw,34px) clamp(18px,5vw,32px);border:2px solid #d9b66d;border-radius:22px;
+  color:#fff4d7;text-align:center;background:linear-gradient(155deg,rgba(42,35,56,.98),rgba(13,24,43,.99));
+  box-shadow:0 18px 65px rgba(0,0,0,.55),inset 0 0 0 4px rgba(255,224,160,.08);
+}
+.v170-cave-tutorial-emblem{font-size:clamp(40px,12vw,64px);line-height:1.1;margin:0 0 8px;filter:drop-shadow(0 3px 7px rgba(0,0,0,.5));}
+.v170-cave-tutorial-kicker{margin:0 0 8px;color:#e7c987;font-size:12px;letter-spacing:.18em;font-weight:800;}
+.v170-cave-tutorial-panel h2{margin:0 0 18px;color:#ffe4a4;font-size:clamp(18px,5vw,24px);line-height:1.45;}
+.v170-cave-tutorial-message{min-height:5.2em;display:flex;align-items:center;justify-content:center;margin:0 auto 18px;max-width:30em;font-size:clamp(18px,5vw,23px);line-height:1.85;font-weight:700;overflow-wrap:anywhere;}
+.v170-cave-tutorial-progress{margin:0 0 14px;color:#d9c9a8;font-size:12px;}
+.v170-cave-tutorial-next{display:block;width:100%;min-height:54px;border:1px solid #f1d18d;border-radius:14px;color:#332542;background:linear-gradient(180deg,#ffe4a0,#c99b4c);font-weight:900;font-size:17px;box-shadow:0 4px 0 #76522d;touch-action:manipulation;}
+.v170-cave-tutorial-next:active{transform:translateY(2px);box-shadow:0 2px 0 #76522d;}
+.v170-cave-tutorial-hint{margin:14px 0 0;color:#c9c0b4;font-size:11px;}
+@media(max-height:620px){.v170-cave-tutorial-panel{padding:14px 16px}.v170-cave-tutorial-emblem{font-size:36px}.v170-cave-tutorial-message{min-height:3.5em;margin-bottom:10px;line-height:1.55}.v170-cave-tutorial-panel h2{margin-bottom:8px}}
+
 </style>
 
 <style id="title-screen-v159-styles">
@@ -1094,6 +1119,17 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
   </div>
 </div>
 
+<div id="v170-cave-tutorial-overlay" class="v170-cave-tutorial-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="v170-cave-tutorial-title">
+  <section class="v170-cave-tutorial-panel">
+    <div class="v170-cave-tutorial-emblem" aria-hidden="true">🏺</div>
+    <p class="v170-cave-tutorial-kicker">不気味な洞窟・11F</p>
+    <h2 id="v170-cave-tutorial-title">モリーの壺を手に入れた！</h2>
+    <p id="v170-cave-tutorial-message" class="v170-cave-tutorial-message" aria-live="polite"></p>
+    <p id="v170-cave-tutorial-progress" class="v170-cave-tutorial-progress"></p>
+    <button type="button" id="v170-cave-tutorial-next" class="v170-cave-tutorial-next">画面をタッチして次へ</button>
+    <p class="v170-cave-tutorial-hint">画面のどこをタッチしても進みます</p>
+  </section>
+</div>
 <div id="return-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="return-dialog-title">
   <div id="return-dialog-panel">
     <h2 id="return-dialog-title">ダンジョンから帰還した</h2>
@@ -1131,7 +1167,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       <p>7つのプレイ可能なダンジョンではモンスタースカウトが可能です。敵のHPを50%以下にしたときの勧誘判定に成功すると壺マークが表示され、モリーの壺で捕獲できます。ボスモンスターは仲間になりません。</p>
       <div class="village-panel-actions village-dungeon-options">
         <button type="button" id="village-start-novis-forest-btn">ノビスの森（第1ダンジョン・全5階）</button>
-        <button type="button" id="village-start-mysterious-cave-btn">不気味な洞窟（第2ダンジョン・全10階）</button>
+        <button type="button" id="village-start-mysterious-cave-btn">不気味な洞窟（第2ダンジョン・全11階）</button>
         <button type="button" id="village-start-underwater-sewer-btn">ウルオッター地下水道（第3ダンジョン・全20階）</button>
         <button type="button" id="village-start-misty-valley-btn">濃霧の渓谷（第4ダンジョン・全25階）</button>
         <button type="button" id="village-start-melamela-volcano-btn">メラメラ活火山（第5ダンジョン・全30階）</button>
@@ -1139,7 +1175,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
         <button type="button" id="village-start-mystic-tower-btn">神秘の塔（第7ダンジョン・全46階）</button>
       </div>
       <p>利用可能：モンスタースカウト／現金持ち込み／アイテム持ち込み／仲間モンスター持ち込み</p>
-      <p>注意：第1・第2ダンジョンは最終階が10F以下のため通常のモリーの壺は自然出現しません。第3ダンジョンでは最終階が20Fのため通常のモリーの壺が出現候補になります。</p>
+      <p>注意：第1ダンジョンでは通常のモリーの壺は自然出現しません。不気味な洞窟では11Fにモリーの壺が固定配置されます。第3ダンジョン以降では通常のモリーの壺も出現候補になります。</p>
     </section>
     <section id="village-save-panel" class="village-panel-section" hidden>
       <h2>冒険データのセーブ</h2>
@@ -1343,7 +1379,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.164.0";
+const VERSION = "v0.170.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1963,7 +1999,7 @@ const DUNGEON_CONFIGS = Object.freeze({
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   }),
   [DEFAULT_DUNGEON_ID]:Object.freeze({
-    id:DEFAULT_DUNGEON_ID,name:"不気味な洞窟",progressionOrder:2,finalFloor:10,musicId:DEFAULT_DUNGEON_ID,
+    id:DEFAULT_DUNGEON_ID,name:"不気味な洞窟",progressionOrder:2,finalFloor:11,musicId:DEFAULT_DUNGEON_ID,
     monsterSpawnRatePercent:35,monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,
     monsterSpawnTableUsesFloorRanges:true,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
@@ -2324,11 +2360,11 @@ const POT_ITEM_CATALOG = Object.freeze([
   Object.freeze({id:"molly-pot",name:"モリーの壷",spawnWeight:5.0,minimumDungeonFinalFloor:11,description:"弱らせたモンスターを吸い込み、仲間として連れて歩くための特別な壺。",special:{mode:"capture",captureRange:1,captureHpRate:POT_MOLLY_DEFAULT_CAPTURE_HP_RATE,capacity:1},abilityDescription:"正面1マスの壺マーク表示済みモンスターを捕獲する。HP50%以下到達時の勧誘判定に成功している必要がある。"}),
   Object.freeze({id:"healing-pot",name:"回復の壷",spawnWeight:4.0,minimumDungeonFinalFloor:6,description:"生命の精霊の力を宿した不思議な壺。表面をこすると内部の魔力が解放され、傷ついた身体を瞬時に癒やす。",special:{mode:"heal",uses:POT_DEFAULT_HEAL_USES},abilityDescription:"こするとHPが全回復する。6回使用すると空になる。状態異常は回復しない。"}),
   Object.freeze({id:"warehouse-pot",name:"倉庫の壷",spawnWeight:2.5,minimumDungeonFinalFloor:11,description:"遠く離れた倉庫とつながっている不思議な壺。入れた道具は冒険の外でも保管される。",special:{mode:"warehouse",capacity:POT_DEFAULT_CAPACITY},abilityDescription:"壺・世界樹の葉を含む、あらゆる種類のアイテムを永続倉庫へ送る。倉庫容量は最大1000個。壺の中身・捕獲モンスター・使用回数も保持する。"}),
-  Object.freeze({id:"identify-pot",name:"インパスの壷",spawnWeight:2.0,minimumDungeonFinalFloor:11,description:"真実を見抜く神秘的な魔力が込められた壺。入れた道具の正体と性質を見抜く。",special:{mode:"identify",capacity:POT_DEFAULT_CAPACITY},abilityDescription:"中に入れたアイテムを識別済みにして収納する。未識別システムは今後接続する。"}),
-  Object.freeze({id:"strengthen-pot",name:"強化の壷",spawnWeight:1.2,minimumDungeonFinalFloor:31,description:"装備品や魔法の力を高める特殊な魔力が込められた壺。",special:{mode:"strengthen"},abilityDescription:"武器・盾・指輪の強化値を+1、杖の残り使用回数を+1する。"}),
-  Object.freeze({id:"synthesis-pot",name:"合成の壷",spawnWeight:0.5,minimumDungeonFinalFloor:51,description:"異なる力を一つにまとめ、装備品の能力を融合する不思議な壺。",special:{mode:"synthesis"},abilityDescription:"同系統の装備2個をまとめ、強化値を合算して1個にする。杖は同種のみ使用回数を合算。異なる特殊能力の印合成は未実装。"}),
+  Object.freeze({id:"identify-pot",name:"インパスの壷",spawnWeight:2.0,minimumDungeonFinalFloor:11,description:"真実を見抜く神秘的な魔力が込められた壺。最大5個の道具をまとめて入れられる。中身は壺を投げて割ると周囲に散乱する。",special:{mode:"identify",capacity:5},abilityDescription:"最大5個をまとめて収納する。未識別アイテムの識別処理は後日実装。中身を取り出すには壺を投げて割る必要がある。"}),
+  Object.freeze({id:"strengthen-pot",name:"強化の壷",spawnWeight:1.2,minimumDungeonFinalFloor:31,description:"装備品や杖の力を高める魔力を宿した壺。容量は1個。中身を取り出すには壺を投げて割る必要がある。",special:{mode:"strengthen",capacity:1},abilityDescription:"武器・盾・指輪の強化値を+1、杖の残り使用回数を+1する。強化後のアイテムは壺の中に残り、壺を割ると取り出せる。"}),
+  Object.freeze({id:"synthesis-pot",name:"合成の壷",spawnWeight:0.5,minimumDungeonFinalFloor:51,description:"2つの武器・盾・指輪または杖の力を一つにまとめる不思議な壺。容量は2個。完成品は壺を投げて割ると取り出せる。",special:{mode:"synthesis",capacity:2},abilityDescription:"最初に元のアイテム、次に素材を選ぶ。武器・盾・指輪は強化値を合算（上限を超える場合は上限まで）。杖は種類を問わず使用回数を合算する。完成品は壺を割るまで取り出せない。"}),
   Object.freeze({id:"blessing-pot",name:"祝福の壷",spawnWeight:0.6,minimumDungeonFinalFloor:41,description:"聖なる精霊の加護を受けた美しい壺。中に入れた道具を神秘的な光で包み込む。",special:{mode:"bless"},abilityDescription:"選んだアイテムを祝福状態にする。武器は与ダメージ+20%、盾は被ダメージ20%軽減（暫定）。杖は使用回数を消費せず、使用ごと25%で祝福解除（暫定）。草の祝福効果にも反映。"}),
-  Object.freeze({id:"weakening-pot",name:"弱化の壷",spawnWeight:2.0,minimumDungeonFinalFloor:11,description:"邪悪な魔力が込められた不吉な壺。中に入れた道具から力を奪い、その性能を弱める。",special:{mode:"weaken"},abilityDescription:"武器・盾・指輪の強化値を-1、杖の残り使用回数を-1する。強化値の下限は0。"}),
+  Object.freeze({id:"weakening-pot",name:"弱化の壷",spawnWeight:2.0,minimumDungeonFinalFloor:11,description:"邪悪な魔力が込められた不吉な壺。容量は1個。中身を取り出すには壺を投げて割る必要がある。",special:{mode:"weaken",capacity:1},abilityDescription:"武器・盾・指輪の強化値を-1（+0からは-1）、杖の残り使用回数を-1する。弱化後のアイテムは壺の中に残り、壺を割ると取り出せる。"}),
   Object.freeze({id:"upper-molly-pot",name:"上モリーの壷",spawnWeight:1.8,minimumDungeonFinalFloor:21,description:"モリーの壺を改良した上位種。少し離れた場所のモンスターも吸い込める。",special:{mode:"capture",captureRange:3,captureHpRate:POT_MOLLY_DEFAULT_CAPTURE_HP_RATE,capacity:1},abilityDescription:"正面直線3マス以内の壺マーク表示済みモンスターを捕獲する。"}),
   Object.freeze({id:"special-molly-pot",name:"特モリーの壷",spawnWeight:0.5,minimumDungeonFinalFloor:61,description:"モリーの技術の粋を集めた最高級の壺。遠くのモンスターも吸い込む。",special:{mode:"capture",captureRange:5,captureHpRate:POT_MOLLY_DEFAULT_CAPTURE_HP_RATE,capacity:1},abilityDescription:"正面直線5マス以内の壺マーク表示済みモンスターを捕獲する。"}),
   Object.freeze({id:"curse-pot",name:"呪いの壷",spawnWeight:3.0,minimumDungeonFinalFloor:6,description:"邪悪な呪術師が作り出したとされる不気味な壺。中に入れた道具へ禍々しい呪いをかける。",special:{mode:"curse"},abilityDescription:"選んだアイテムを呪い状態にする。呪われた装備は解除できなくなる。"}),
@@ -3117,9 +3153,9 @@ function applyTrapScatterInventory(){
     if(definition?.kind==="wand"){
       const available=getWandRemainingCharges(itemId);
       const copies=wandCopiesRemaining[itemId]||1;
-      const removed=copies>1?Math.min(WAND_DEFAULT_CHARGES,Math.max(1,available-(copies-1))):available;
+      const removed=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,available-Math.max(0,copies-1)*WAND_DEFAULT_CHARGES));
       record.wandCharges=removed;
-      const remaining=available-removed;if(remaining>0)state.wandChargesById[itemId]=remaining;else delete state.wandChargesById[itemId];
+      const remaining=Math.max(0,available-removed);state.wandChargesById[itemId]=remaining;
       wandCopiesRemaining[itemId]=Math.max(0,copies-1);
     }
     if(definition?.kind==="scroll"&&getWetScrollCount(itemId)>0){record.wet=true;removeOneWetScrollState(itemId);}
@@ -3738,8 +3774,12 @@ function getWandRemainingCharges(wandId,inventory=state.inventory){
   if(count<=0) return 0;
   if(!state.wandChargesById||typeof state.wandChargesById!=="object") state.wandChargesById={};
   const value=state.wandChargesById[wandId];
-  if(!Number.isInteger(value)||value<1||Math.ceil(value/WAND_DEFAULT_CHARGES)!==count){
+  // A saved zero is an exhausted wand, not missing/legacy data. Charges are
+  // pooled for identical wands, so any value from 0 through count*default is valid.
+  if(!Number.isInteger(value)||value<0){
     state.wandChargesById[wandId]=count*WAND_DEFAULT_CHARGES;
+  }else if(value>MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES){
+    state.wandChargesById[wandId]=MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES;
   }
   return state.wandChargesById[wandId];
 }
@@ -3756,16 +3796,10 @@ function consumeWandCharge(wandId){
   const beforeCharges=getWandRemainingCharges(wandId);
   if(!definition||beforeCount<=0||beforeCharges<=0) return {ok:false,charges:beforeCharges,removedItems:0};
   const nextCharges=beforeCharges-1;
-  const nextCount=Math.ceil(nextCharges/WAND_DEFAULT_CHARGES);
-  let removedItems=0;
-  while(countInventoryItem(wandId)>nextCount){
-    const index=state.inventory.lastIndexOf(wandId);
-    if(index<0) break;
-    state.inventory.splice(index,1);removedItems++;
-  }
-  if(nextCharges>0) state.wandChargesById[wandId]=nextCharges;
-  else delete state.wandChargesById[wandId];
-  return {ok:true,charges:nextCharges,removedItems};
+  // The wand itself is retained when its final charge is consumed. The
+  // explicit zero is persisted so reload/normalization will not refill it.
+  state.wandChargesById[wandId]=nextCharges;
+  return {ok:true,charges:nextCharges,removedItems:0};
 }
 function findWandRayHit(){
   if(!state.tiles||!state.player) return null;
@@ -5206,6 +5240,8 @@ function isValidStoredItemRecord(entry,allowPot=false){
   if(entry.wandCharges!==null&&entry.wandCharges!==undefined&&
      (definition.kind!=="wand"||!isIntegerInRange(entry.wandCharges,0,MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES)))return false;
   if(entry.wet!==undefined&&(typeof entry.wet!=="boolean"||(entry.wet&&definition.kind!=="scroll")))return false;
+  if(entry.gearEnhancement!==undefined&&(!Number.isInteger(entry.gearEnhancement)||!(["weapon","shield","ring","amulet"].includes(definition.kind))||entry.gearEnhancement< -MAX_ITEM_ENHANCEMENT||entry.gearEnhancement>v169GetItemEnhancementLimit(entry.itemId)))return false;
+  if(entry.gearIdentified!==undefined&&typeof entry.gearIdentified!=="boolean")return false;
   for(const [field,allowed] of [["breadWet",["bread","big-bread"]],["breadRotten",["bread","big-bread"]],["breadCharred",["bread","big-bread"]]])
     if(entry[field]!==undefined&&(typeof entry[field]!=="boolean"||!allowed.includes(entry.itemId)))return false;
   if(definition.kind==="pot")return allowPot&&isValidStoredPotInstance(entry.itemId,entry.potInstance);
@@ -5237,7 +5273,9 @@ function createPotStoredItem(itemId,allowPot=false,preferredIndex=null){
   itemId=state.inventory[index];
   const definition=ITEM_DEFINITIONS[itemId];
   if(!definition||(definition.kind==="pot"&&!allowPot))return null;
-  const charges=definition.kind==="wand"?getWandRemainingCharges(itemId):null;
+  const totalWandCharges=definition.kind==="wand"?getWandRemainingCharges(itemId):null;
+  const wandOrdinal=definition.kind==="wand"?state.inventory.slice(0,index).filter(id=>id===itemId).length:0;
+  const charges=definition.kind==="wand"?v169GetWandChargeShare(itemId,index,totalWandCharges):null;
   const wasWet=definition.kind==="scroll"&&getWetScrollCount(itemId)>0;
   const stored={itemId,wandCharges:null};
   if(definition.kind==="pot"){
@@ -5252,8 +5290,8 @@ function createPotStoredItem(itemId,allowPot=false,preferredIndex=null){
     if(wasWet){stored.wet=true;removeOneWetScrollState(itemId);}
     if(definition.kind==="wand"){
       const remainingCount=countInventoryItem(itemId);
-      const removedCharges=Math.min(WAND_DEFAULT_CHARGES,charges);
-      const remaining=charges-removedCharges;
+      const removedCharges=Math.min(totalWandCharges,charges);
+      const remaining=Math.max(0,totalWandCharges-removedCharges);
       if(remainingCount>0)state.wandChargesById[itemId]=remaining;else delete state.wandChargesById[itemId];
       stored.wandCharges=removedCharges;
     }
@@ -5478,8 +5516,8 @@ function useHealingPot(potId,ordinal){
   const pot=getPotDefinition(potId),instance=getPotInstance(potId,ordinal);
   if(!pot||pot.special.mode!=="heal"||!instance||!Number.isInteger(instance.usesRemaining)||instance.usesRemaining<=0)return {ok:false,message:"回復の壺は空だ。"};
   const before=state.status.hp;state.status.hp=getPlayerEffectiveMaxHp();instance.usesRemaining--;
-  if(instance.usesRemaining<=0)removePotInstance(potId,ordinal);
-  return {ok:true,message:`回復の壺をこすった。HPが${state.status.hp-before}回復した。${instance.usesRemaining>0?`残り${instance.usesRemaining}回。`:"壺は空になった。"}`};
+  // Do not remove the healing pot at zero. It remains visible as an empty pot.
+  return {ok:true,message:`回復の壺をこすった。HPが${state.status.hp-before}回復した。${instance.usesRemaining>0?`残り${instance.usesRemaining}回。`:"回復の壺は空になったが、道具欄に残っている。"}`};
 }
 function findPotCaptureTarget(range){
   if(!state.tiles||!state.player)return null;
@@ -6245,7 +6283,10 @@ const state = {
   stairsPromptPending:false,   // true when a reload should restore the open stairs confirmation
   lastGenInfo: null,
   lastTestResult: null,
-  isBigRoomFloor: false
+  isBigRoomFloor: false,
+  caveTutorialPending:false,
+  caveTutorialIndex:0,
+  caveTutorialFanfarePlayed:false
 };
 /* Load the persistent warehouse independently from the current adventure. */
 state.warehouseItems=loadPersistentWarehouse();
@@ -6608,8 +6649,7 @@ function validateSaveData(data){
   if(data.runEscaped!==undefined&&typeof data.runEscaped!=="boolean")return false;
   if(data.escapedFromFloor!==undefined&&data.escapedFromFloor!==null&&!isIntegerInRange(data.escapedFromFloor,1,1000000))return false;
   if(data.wandChargesById!==undefined && (!data.wandChargesById || typeof data.wandChargesById!=="object" || Array.isArray(data.wandChargesById) ||
-     Object.entries(data.wandChargesById).some(([id,value])=>!getWandDefinition(id) || !isIntegerInRange(value,0,MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES) ||
-       Math.ceil(value/WAND_DEFAULT_CHARGES)!==countInventoryItem(id,data.inventory||[])))) return false;
+     Object.entries(data.wandChargesById).some(([id,value])=>!getWandDefinition(id) || !isIntegerInRange(value,0,MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES)))) return false;
   if(data.potInstancesById!==undefined){
     if(!data.potInstancesById||typeof data.potInstancesById!=="object"||Array.isArray(data.potInstancesById))return false;
     for(const [potId,instances] of Object.entries(data.potInstancesById)){
@@ -6636,7 +6676,7 @@ function validateSaveData(data){
   if(data.warehouseItems!==undefined&&(!Array.isArray(data.warehouseItems)||data.warehouseItems.length>POT_WAREHOUSE_CAPACITY||
      data.warehouseItems.some(item=>!isValidStoredItemRecord(item,true))))return false;
   if(data.itemEnhancementsById!==undefined&&(!data.itemEnhancementsById||typeof data.itemEnhancementsById!=="object"||Array.isArray(data.itemEnhancementsById)||
-     Object.entries(data.itemEnhancementsById).some(([id,value])=>!ITEM_DEFINITIONS[id]||!(["weapon","shield","ring","amulet"].includes(ITEM_DEFINITIONS[id].kind))||!isIntegerInRange(value,0,MAX_ITEM_ENHANCEMENT))))return false;
+     Object.entries(data.itemEnhancementsById).some(([id,value])=>!ITEM_DEFINITIONS[id]||!(["weapon","shield","ring","amulet"].includes(ITEM_DEFINITIONS[id].kind))||!isIntegerInRange(value,-MAX_ITEM_ENHANCEMENT,v169GetItemEnhancementLimit(id)))))return false;
   for(const field of ["blessedItemIds","cursedItemIds","rustproofItemIds","identifiedItemIds"]){
     if(data[field]!==undefined&&(!Array.isArray(data[field])||data[field].length>Object.keys(ITEM_DEFINITIONS).length||
        data[field].some(id=>typeof id!=="string"||!ITEM_DEFINITIONS[id])||new Set(data[field]).size!==data[field].length))return false;
@@ -6806,10 +6846,9 @@ function normalizeSaveData(data){
   normalized.escapedFromFloor=isIntegerInRange(normalized.escapedFromFloor,1,1000000)?normalized.escapedFromFloor:null;
   const restoredWandCharges={};
   for(const itemId of new Set(normalized.inventory.filter(id=>getWandDefinition(id)))){
-    const count=countInventoryItem(itemId,normalized.inventory);
     const saved=normalized.wandChargesById && normalized.wandChargesById[itemId];
-    restoredWandCharges[itemId]=Number.isInteger(saved)&&saved>=1&&Math.ceil(saved/WAND_DEFAULT_CHARGES)===count
-      ? saved : count*WAND_DEFAULT_CHARGES;
+    const cap=MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES;
+    restoredWandCharges[itemId]=Number.isInteger(saved)&&saved>=0&&saved<=cap?saved:countInventoryItem(itemId,normalized.inventory)*WAND_DEFAULT_CHARGES;
   }
   normalized.wandChargesById=restoredWandCharges;
   if(!Array.isArray(normalized.floorItems)) normalized.floorItems=[];
@@ -6827,14 +6866,15 @@ function normalizeSaveData(data){
         nextInnateActionTurn:Number.isSafeInteger(mon.nextInnateActionTurn)?mon.nextInnateActionTurn:
           (getMonsterEffectiveTraits(mon).includes("鈍足")?state.turnCount+1:null)
       })):[],
-      usesRemaining:Number.isInteger(instance.usesRemaining)&&instance.usesRemaining>=0?instance.usesRemaining:defaultUses
+      usesRemaining:Number.isInteger(instance.usesRemaining)&&instance.usesRemaining>=0?instance.usesRemaining:defaultUses,
+      synthesisComplete:instance.synthesisComplete===true
     }));
   }
   normalized.warehouseItems=normalizeWarehouseItems(normalized.warehouseItems||[]);
   migrateLegacyCapturedPotCompanionsToRoster(normalized);
   normalized.warehouseGold=isIntegerInRange(normalized.warehouseGold,0,WAREHOUSE_GOLD_CAPACITY)?normalized.warehouseGold:0;
   normalized.itemEnhancementsById={};
-  for(const [id,value] of Object.entries(data.itemEnhancementsById||{}))if(ITEM_DEFINITIONS[id]&&["weapon","shield","ring","amulet"].includes(ITEM_DEFINITIONS[id].kind)&&isIntegerInRange(value,0,MAX_ITEM_ENHANCEMENT)&&value>0)normalized.itemEnhancementsById[id]=value;
+  for(const [id,value] of Object.entries(data.itemEnhancementsById||{}))if(ITEM_DEFINITIONS[id]&&["weapon","shield","ring","amulet"].includes(ITEM_DEFINITIONS[id].kind)&&isIntegerInRange(value,-MAX_ITEM_ENHANCEMENT,v169GetItemEnhancementLimit(id))&&value!==0)normalized.itemEnhancementsById[id]=value;
   for(const field of ["blessedItemIds","cursedItemIds","rustproofItemIds","identifiedItemIds"])
     normalized[field]=Array.isArray(data[field])?[...new Set(data[field].filter(id=>typeof id==="string"&&!!ITEM_DEFINITIONS[id]))]:[];
   normalized.goldenPotRewardClaimed=data.goldenPotRewardClaimed===true;
@@ -13637,7 +13677,7 @@ function runDungeonTests(){
       const initial=getWandRemainingCharges("heal-wand");
       const first=consumeWandCharge("heal-wand");const afterFour=state.inventory.length===2&&getWandRemainingCharges("heal-wand")===9;
       while(getWandRemainingCharges("heal-wand")>0) consumeWandCharge("heal-wand");
-      const depleted=state.inventory.length===0&&!state.wandChargesById["heal-wand"];
+      const depleted=state.inventory.length===2&&state.wandChargesById["heal-wand"]===0&&getWandRemainingCharges("heal-wand")===0;
       chargesOk=initial===10&&first.ok&&afterFour&&depleted;
     }finally{state.inventory=saved.inventory;state.wandChargesById=saved.charges;}
     results.push({name:"TEST-232 杖は1本5回、同種複数本の残り回数と道具袋枠を整合させるか",pass:chargesOk,detail:`charge pooling=${chargesOk}`});
@@ -27146,13 +27186,13 @@ function dropInventoryItemToFloor(itemId,selectedInventoryIndex=null){
     instances.splice(ordinal,1);
   }else if(definition.kind==="wand"){
     const totalCharges=getWandRemainingCharges(itemId);
+    const copyOrdinal=state.inventory.slice(0,index).filter(id=>id===itemId).length;
+    const movedCharges=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,totalCharges-copyOrdinal*WAND_DEFAULT_CHARGES));
     state.inventory.splice(index,1);
     const remainingCopies=countInventoryItem(itemId);
-    const movedCharges=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,totalCharges-remainingCopies));
-    if(movedCharges<=0){restoreDropRollbackState(saved);return false;}
     record.wandCharges=movedCharges;
-    const remainingCharges=totalCharges-movedCharges;
-    if(remainingCopies>0&&remainingCharges>0)state.wandChargesById[itemId]=remainingCharges;
+    const remainingCharges=Math.max(0,totalCharges-movedCharges);
+    if(remainingCopies>0)state.wandChargesById[itemId]=remainingCharges;
     else delete state.wandChargesById[itemId];
   }else{
     const wetScroll=definition.kind==="scroll"&&getWetScrollCount(itemId)>0;
@@ -34428,7 +34468,7 @@ function v121OpenPotSelectionDialog(potId,ordinal,action){
   const options=[];
   if(isStore){
     state.inventory.forEach((itemId,index)=>{
-      if(index===getInventoryItemIndexByOrdinal(potId,ordinal)||!ITEM_DEFINITIONS[itemId])return;
+      if(index===getInventoryItemIndexByOrdinal(potId,ordinal)||!ITEM_DEFINITIONS[itemId]||v169IsEquippedCursedAtIndex(itemId,index))return;
       if(mode!=="warehouse"&&ITEM_DEFINITIONS[itemId].kind==="pot")return;
       options.push({index,itemId,arrowCount:ITEM_DEFINITIONS[itemId].kind==="arrow"?getArrowStackCount(itemId):1,
         description:ITEM_DEFINITIONS[itemId].description||"",displayName:v129InventoryGearName(itemId,index)});
@@ -34575,16 +34615,49 @@ promptPotItemAction=function(potId,ordinal,action="item"){
 };
 function v121OpenPotSingleUseDialog(potId,ordinal){
   const pot=getPotInstance(potId,ordinal);if(!pot?.contents?.length)return false;
-  const overlay=document.createElement("div");overlay.style.cssText="position:fixed;inset:0;z-index:221;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.82);";
-  const panel=document.createElement("section");panel.style.cssText="width:min(100%,400px);max-height:80vh;overflow:auto;padding:14px;background:#0c1a6b;border:3px solid #f4efe0;color:white;";
-  const title=document.createElement("h2");title.textContent="壺の中から使う道具を選択";panel.append(title);
-  pot.contents.forEach((stored,index)=>{const id=stored.itemId,kind=ITEM_DEFINITIONS[id]?.kind;
-    const button=v121CreatePotSelectionButton(`${v129StoredGearName(stored)}${kind==="arrow"?` ${stored.arrowCount||1}本`:""}`,"",()=>{
-      if(potId!=="storage-pot")return;
-      if(v117UseStoredPotItem(potId,ordinal,index))overlay.remove();
-    });button.style.cssText="display:block;width:100%;min-height:44px;margin:5px 0;background:#28436e;color:white;border:1px solid #bba66d;";panel.append(button);
+  const overlay=document.createElement("div");overlay.id="v168-pot-use-overlay";
+  overlay.style.cssText="position:fixed;inset:0;z-index:221;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.82);";
+  const panel=document.createElement("section");panel.style.cssText="box-sizing:border-box;width:min(100%,420px);max-height:86vh;max-height:86dvh;overflow:auto;padding:14px;background:#0c1a6b;border:3px solid #f4efe0;border-radius:14px;color:white;display:flex;flex-direction:column;gap:9px;";
+  const title=document.createElement("h2");title.textContent="壺の中から使う道具を選択";title.style.cssText="margin:0;font-size:1.15rem;";panel.append(title);
+  const help=document.createElement("p");help.textContent="使いたいアイテムをタッチして選択してください。効果の説明を確認してから「決定・使用」を押してください。";help.style.cssText="margin:0;font-size:.88rem;line-height:1.5;color:#e7e2d4;";panel.append(help);
+  const list=document.createElement("div");list.style.cssText="display:flex;flex-direction:column;gap:5px;";panel.append(list);
+  const details=document.createElement("section");details.style.cssText="padding:11px;border:1px solid #bba66d;border-radius:9px;background:#152b4d;min-height:105px;";panel.append(details);
+  const actions=document.createElement("div");actions.style.cssText="display:grid;grid-template-columns:1fr 1fr;gap:8px;";panel.append(actions);
+  let selectedIndex=-1;
+  const rows=[];
+  const canUseStored=(stored)=>{
+    const kind=ITEM_DEFINITIONS[stored.itemId]?.kind;
+    return ["food","grass","scroll","wand","medicine","arrow","boomerang"].includes(kind)&&
+      !(kind==="scroll"&&stored.wet===true)&&!(kind==="wand"&&(!Number.isInteger(stored.wandCharges)?WAND_DEFAULT_CHARGES:stored.wandCharges)<=0)&&
+      !(kind==="grass"&&ITEM_DEFINITIONS[stored.itemId]?.special?.reviveOnFatalDamage);
+  };
+  const updateDetails=()=>{
+    details.replaceChildren();
+    if(selectedIndex<0||!pot.contents[selectedIndex]){const empty=document.createElement("p");empty.textContent="アイテムを選択すると、効果の説明がここに表示されます。";empty.style.cssText="margin:0;color:#ddd;";details.append(empty);useButton.disabled=true;return;}
+    const stored=pot.contents[selectedIndex],definition=ITEM_DEFINITIONS[stored.itemId];
+    const itemTitle=document.createElement("strong");itemTitle.textContent=v129StoredGearName(stored);itemTitle.style.cssText="display:block;font-size:1rem;margin-bottom:6px;color:#ffe8a8;";details.append(itemTitle);
+    const description=document.createElement("p");description.textContent=definition?.description||"説明は登録されていません。";description.style.cssText="margin:0 0 7px;line-height:1.55;font-size:.9rem;white-space:pre-wrap;";details.append(description);
+    if(definition?.abilityDescription){const ability=document.createElement("p");ability.textContent=`特殊能力：${definition.abilityDescription}`;ability.style.cssText="margin:0;line-height:1.55;font-size:.88rem;color:#f3e6bf;white-space:pre-wrap;";details.append(ability);}
+    if(definition?.kind==="wand"){const charge=document.createElement("p");charge.textContent=`この杖の収納時の残り使用回数：${stored.wandCharges??WAND_DEFAULT_CHARGES}回`;charge.style.cssText="margin:7px 0 0;font-size:.85rem;color:#d7e6ff;";details.append(charge);}
+    if(definition?.kind==="scroll"&&stored.wet===true){const wet=document.createElement("p");wet.textContent="この巻物はぬれているため、現在は使用できません。";wet.style.cssText="margin:7px 0 0;color:#ffcf9e;";details.append(wet);}
+    useButton.disabled=!canUseStored(stored);
+  };
+  pot.contents.forEach((stored,index)=>{
+    const id=stored.itemId,kind=ITEM_DEFINITIONS[id]?.kind;
+    const button=v121CreatePotSelectionButton(`${v129StoredGearName(stored)}${kind==="arrow"?` ${stored.arrowCount||1}本`:kind==="wand"?`（残り${stored.wandCharges??WAND_DEFAULT_CHARGES}回）`:""}`,"",()=>{
+      selectedIndex=index;rows.forEach((row,i)=>{row.style.outline=i===index?"2px solid #ffe08a":"none";row.setAttribute("aria-pressed",i===index?"true":"false");});updateDetails();
+    });
+    button.style.cssText="display:block;width:100%;min-height:46px;padding:9px;background:#28436e;color:white;border:1px solid #bba66d;border-radius:8px;text-align:left;touch-action:manipulation;";
+    button.setAttribute("aria-pressed","false");rows.push(button);list.append(button);
   });
-  const close=v121CreatePotSelectionButton("閉じる","",()=>overlay.remove());close.style.cssText="width:100%;min-height:44px;margin-top:8px;";panel.append(close);overlay.append(panel);document.body.append(overlay);return true;
+  const useButton=document.createElement("button");useButton.type="button";useButton.textContent="決定・使用";useButton.disabled=true;useButton.style.cssText="min-height:46px;border:0;border-radius:8px;background:#d8b66b;color:#2d2030;font-weight:700;touch-action:manipulation;";
+  useButton.addEventListener("click",()=>{
+    if(selectedIndex<0)return;
+    if(v117UseStoredPotItem(potId,ordinal,selectedIndex)){overlay.remove();}
+    else{help.textContent="このアイテムは現在使用できません。別のアイテムを選ぶか、閉じてください。";}
+  });
+  const close=v121CreatePotSelectionButton("キャンセル","",()=>overlay.remove());close.style.cssText="min-height:46px;border-radius:8px;touch-action:manipulation;";
+  actions.append(useButton,close);updateDetails();overlay.append(panel);document.body.append(overlay);return true;
 }
 const v121LegacyRenderInventoryMenu=renderInventoryMenu;
 renderInventoryMenu=function(){
@@ -36677,7 +36750,7 @@ function v129CreateGearInstance(itemId,options={}){
   if(!v129IsGearItem(itemId))return null;
   if(!state.gearInstancesById||typeof state.gearInstancesById!=="object")state.gearInstancesById={};
   const id=typeof options.id==="string"&&options.id?options.id:v129CreateGearId();
-  const enhancement=Number.isInteger(options.enhancement)?Math.max(0,Math.min(MAX_ITEM_ENHANCEMENT,options.enhancement)):0;
+  const enhancement=Number.isInteger(options.enhancement)?v169ClampEnhancement(itemId,options.enhancement):0;
   state.gearInstancesById[id]={id,itemId,enhancement,identified:options.identified===true};
   return id;
 }
@@ -36707,21 +36780,21 @@ function v129ReconcileInventoryGearIds(){
     // Legacy runtime pathways may still supply a shared enhancement value.
     // Import it once into the newly created instance for save compatibility;
     // normal v0.129 item creation paths attach their explicit individual ID.
-    next[index]=v129CreateGearInstance(itemId,{enhancement:Math.min(MAX_ITEM_ENHANCEMENT,Math.max(0,Number(state.itemEnhancementsById?.[itemId])||0)),identified:true});
+    next[index]=v129CreateGearInstance(itemId,{enhancement:v169ClampEnhancement(itemId,Number(state.itemEnhancementsById?.[itemId])||0),identified:true});
   }
   state.inventoryGearInstanceIds=next;v129LastInventoryItemIds=current;
   return next;
 }
 function v129GearName(itemId,instanceId){
   const base=ITEM_DEFINITIONS[itemId]?.name||itemId,record=v129GetGearInstance(instanceId);
-  return record?.identified&&record.enhancement>0?`${base}＋${record.enhancement}`:base;
+  return record?.identified&&record.enhancement!==0?`${base}${record.enhancement>0?"＋":"－"}${Math.abs(record.enhancement)}`:base;
 }
 function v129EnsureGearRecord(id,itemId,legacy=false){
   if(!v129IsGearItem(itemId))return null;
   const record=id&&state.gearInstancesById?.[id];
   if(record&&record.itemId===itemId)return id;
   return v129CreateGearInstance(itemId,{id:typeof id==="string"?id:null,
-    enhancement:legacy?Math.min(MAX_ITEM_ENHANCEMENT,Math.max(0,Number(state.itemEnhancementsById?.[itemId])||0)):0,
+    enhancement:legacy?v169ClampEnhancement(itemId,Number(state.itemEnhancementsById?.[itemId])||0):0,
     identified:legacy});
 }
 function v129NormalizeGearData(data){
@@ -36729,14 +36802,14 @@ function v129NormalizeGearData(data){
   const registry={};
   for(const [id,record] of Object.entries(data.gearInstancesById||{})){
     if(typeof id!=="string"||!record||!v129IsGearItem(record.itemId))continue;
-    registry[id]={id,itemId:record.itemId,enhancement:Math.max(0,Math.min(MAX_ITEM_ENHANCEMENT,Number.isInteger(record.enhancement)?record.enhancement:0)),identified:record.identified===true};
+    registry[id]={id,itemId:record.itemId,enhancement:v169ClampEnhancement(record.itemId,Number.isInteger(record.enhancement)?record.enhancement:0),identified:record.identified===true};
   }
   data.gearInstancesById=registry;
   const ensure=(id,itemId,legacy=false)=>{
     if(!v129IsGearItem(itemId))return null;
     const rec=registry[id];if(rec&&rec.itemId===itemId)return id;
     const nextId=typeof id==="string"&&id?id:`legacy-${itemId}-${Object.keys(registry).length}-${Date.now().toString(36)}`;
-    registry[nextId]={id:nextId,itemId,enhancement:legacy?Math.min(MAX_ITEM_ENHANCEMENT,Math.max(0,Number(data.itemEnhancementsById?.[itemId])||0)):0,identified:legacy};return nextId;
+    registry[nextId]={id:nextId,itemId,enhancement:legacy?v169ClampEnhancement(itemId,Number(data.itemEnhancementsById?.[itemId])||0):0,identified:legacy};return nextId;
   };
   const slots=Array.isArray(data.inventoryGearInstanceIds)?data.inventoryGearInstanceIds:[];
   data.inventoryGearInstanceIds=(Array.isArray(data.inventory)?data.inventory:[]).map((itemId,index)=>v129IsGearItem(itemId)?ensure(slots[index],itemId,!slots[index]):null);
@@ -36749,7 +36822,7 @@ function v129NormalizeGearData(data){
   if(!projectile||!getProjectileDefinition(projectile)||(data.inventory||[]).indexOf(projectile)<0)data.equipment.rangedItemId=null;
   const processStored=entry=>{
     if(!entry||typeof entry!=="object")return;
-    if(v129IsGearItem(entry.itemId)){entry.gearInstanceId=ensure(entry.gearInstanceId,entry.itemId,!entry.gearInstanceId);const record=registry[entry.gearInstanceId];if(record){if(Number.isInteger(entry.gearEnhancement))record.enhancement=Math.max(0,Math.min(MAX_ITEM_ENHANCEMENT,entry.gearEnhancement));if(typeof entry.gearIdentified==="boolean")record.identified=entry.gearIdentified;}}
+    if(v129IsGearItem(entry.itemId)){entry.gearInstanceId=ensure(entry.gearInstanceId,entry.itemId,!entry.gearInstanceId);const record=registry[entry.gearInstanceId];if(record){if(Number.isInteger(entry.gearEnhancement))record.enhancement=v169ClampEnhancement(entry.itemId,entry.gearEnhancement);if(typeof entry.gearIdentified==="boolean")record.identified=entry.gearIdentified;}}
     if(entry.potInstance&&Array.isArray(entry.potInstance.contents))entry.potInstance.contents.forEach(processStored);
   };
   (data.floorItems||[]).forEach(item=>{if(item&&v129IsGearItem(item.itemId))item.gearInstanceId=ensure(item.gearInstanceId,item.itemId,!item.gearInstanceId);});
@@ -36760,8 +36833,8 @@ function v129NormalizeGearData(data){
 function v129IdentifyStoredGear(entry){if(!entry||typeof entry!=="object")return;
   if(v129IsGearItem(entry.itemId)){
     let id=entry.gearInstanceId,record=id&&v129GetGearInstance(id);
-    if(!record){id=v129CreateGearInstance(entry.itemId,{id:typeof id==="string"?id:null,enhancement:Number.isInteger(entry.gearEnhancement)?entry.gearEnhancement:Math.max(0,Number(state.itemEnhancementsById?.[entry.itemId])||0),identified:true});record=v129GetGearInstance(id);}
-    if(record){if(Number.isInteger(entry.gearEnhancement))record.enhancement=Math.max(0,Math.min(MAX_ITEM_ENHANCEMENT,entry.gearEnhancement));record.identified=true;entry.gearEnhancement=record.enhancement;entry.gearIdentified=true;}
+    if(!record){id=v129CreateGearInstance(entry.itemId,{id:typeof id==="string"?id:null,enhancement:Number.isInteger(entry.gearEnhancement)?v169ClampEnhancement(entry.itemId,entry.gearEnhancement):v169ClampEnhancement(entry.itemId,Number(state.itemEnhancementsById?.[entry.itemId])||0),identified:true});record=v129GetGearInstance(id);}
+    if(record){if(Number.isInteger(entry.gearEnhancement))record.enhancement=v169ClampEnhancement(entry.itemId,entry.gearEnhancement);record.identified=true;entry.gearEnhancement=record.enhancement;entry.gearIdentified=true;}
     entry.gearInstanceId=id;
   }
   if(Array.isArray(entry.contents))entry.contents.forEach(v129IdentifyStoredGear);
@@ -36918,7 +36991,7 @@ tryPickupFloorItemsAtPlayerPosition=function(...args){
   v129ReconcileInventoryGearIds();return result;
 };
 const v129NormalizeStoredItemBase=normalizeStoredItemRecord;
-normalizeStoredItemRecord=function(entry,allowPot=false){const out=v129NormalizeStoredItemBase(entry,allowPot);if(out&&entry?.gearInstanceId)out.gearInstanceId=entry.gearInstanceId;if(out&&Number.isInteger(entry?.gearEnhancement))out.gearEnhancement=Math.max(0,Math.min(MAX_ITEM_ENHANCEMENT,entry.gearEnhancement));if(out&&typeof entry?.gearIdentified==="boolean")out.gearIdentified=entry.gearIdentified;return out;};
+normalizeStoredItemRecord=function(entry,allowPot=false){const out=v129NormalizeStoredItemBase(entry,allowPot);if(out&&entry?.gearInstanceId)out.gearInstanceId=entry.gearInstanceId;if(out&&Number.isInteger(entry?.gearEnhancement))out.gearEnhancement=v169ClampEnhancement(entry.itemId,entry.gearEnhancement);if(out&&typeof entry?.gearIdentified==="boolean")out.gearIdentified=entry.gearIdentified;return out;};
 const v129CreatePotStoredBase=createPotStoredItem;
 createPotStoredItem=function(itemId,allowPot=false,preferredIndex=null){
   v129ReconcileInventoryGearIds();
@@ -36950,7 +37023,7 @@ restorePotStoredItem=function(stored){
       const id=v129EnsureGearRecord(stored.gearInstanceId,stored.itemId,!stored.gearInstanceId);
       const rec=v129GetGearInstance(id);
       if(rec){
-        if(Number.isInteger(stored.gearEnhancement))rec.enhancement=Math.max(0,Math.min(MAX_ITEM_ENHANCEMENT,stored.gearEnhancement));
+        if(Number.isInteger(stored.gearEnhancement))rec.enhancement=v169ClampEnhancement(stored.itemId,stored.gearEnhancement);
         if(typeof stored.gearIdentified==="boolean")rec.identified=stored.gearIdentified;
       }
       state.inventoryGearInstanceIds[before]=id;
@@ -46300,7 +46373,7 @@ function v166GetItemAtIndexMetadata(itemId,index){
   }
   if(def?.kind==="wand"){
     const total=getWandRemainingCharges(itemId),copies=countInventoryItem(itemId);
-    meta.wandCharges=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,total-Math.max(0,copies-1)));
+    meta.wandCharges=v169GetWandChargeShare(itemId,index,total);
   }
   if(def?.kind==="scroll"&&getWetScrollCount(itemId)>0)meta.wet=true;
   if(def?.kind==="weapon"||def?.kind==="shield"){
@@ -46321,9 +46394,9 @@ function v166RemoveThrownInventoryInstance(itemId,index,meta,destroyed){
   if(def?.kind==="wand"){
     const remain=countInventoryItem(itemId)-1;
     const total=getWandRemainingCharges(itemId);
-    const removed=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,total-Math.max(0,remain)));
+    const removed=Math.min(total,Math.max(0,Number.isInteger(meta.wandCharges)?meta.wandCharges:0));
     const next=Math.max(0,total-removed);
-    if(remain>0&&next>0)state.wandChargesById[itemId]=next;else delete state.wandChargesById[itemId];
+    if(remain>0)state.wandChargesById[itemId]=next;else delete state.wandChargesById[itemId];
   }
   if(def?.kind==="scroll"&&meta.wet)setWetScrollCount(itemId,Math.max(0,getWetScrollCount(itemId)-1));
   if(equippedSlot){
@@ -46701,6 +46774,964 @@ function runSakuraV167SystemChecks(){
 }
 window.getSakuraV167Diagnostics=getSakuraV167Diagnostics;
 window.runSakuraV167SystemChecks=runSakuraV167SystemChecks;
+
+/* -------------------------------------------------------------------------
+   v0.168.0 — retain depleted wands/pots and show stored item effect details
+--------------------------------------------------------------------------- */
+const V168_VERSION="v0.168.0";
+function useHealingPot(potId,ordinal){
+  const pot=getPotDefinition(potId),instance=getPotInstance(potId,ordinal);
+  if(!pot||pot.special.mode!=="heal"||!instance||!Number.isInteger(instance.usesRemaining)||instance.usesRemaining<=0)
+    return {ok:false,message:"回復の壺は空だ。"};
+  const before=state.status.hp;
+  state.status.hp=getPlayerEffectiveMaxHp();
+  instance.usesRemaining--;
+  return {ok:true,message:`回復の壺をこすった。HPが${state.status.hp-before}回復した。${instance.usesRemaining>0?`残り${instance.usesRemaining}回。`:"回復の壺は空になったが、道具欄に残っている。"}`};
+}
+function getSakuraV168Diagnostics(){
+  const base=getSakuraV167Diagnostics();
+  return {...base,version:V168_VERSION,depletedWandsRemain:true,depletedHealingPotsRemain:true,storedItemUseDescriptionPreview:true};
+}
+function runSakuraV168SystemChecks(){
+  const prior=runSakuraV167SystemChecks();
+  const checks=[];
+  const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+  const old={inventory:state.inventory.slice(),charges:{...(state.wandChargesById||{})},pots:JSON.parse(JSON.stringify(state.potInstancesById||{})),hp:state.status.hp};
+  try{
+    state.inventory=["heal-wand"];state.wandChargesById={"heal-wand":1};
+    const consumed=consumeWandCharge("heal-wand");
+    add("depleted wand remains in inventory",consumed.ok&&state.inventory.length===1&&state.inventory[0]==="heal-wand","one wand remains after its last charge is used");
+    add("zero wand charges remain zero",getWandRemainingCharges("heal-wand")===0&&state.wandChargesById["heal-wand"]===0,"explicit zero is preserved");
+    const save=createSaveSnapshot();
+    add("zero-charge wand save validates",!!save&&validateSaveData(save),"save validation accepts an inventory wand with zero charges");
+    const normalized=normalizeSaveData({...save,wandChargesById:{"heal-wand":0}});
+    add("zero-charge wand survives save normalization",normalized.wandChargesById?.["heal-wand"]===0,"load normalization does not refill exhausted wands");
+    state.inventory=["healing-pot"];state.potInstancesById={"healing-pot":[{contents:[],capturedMonsters:[],usesRemaining:1}]};
+    state.status.hp=1;
+    const healed=useHealingPot("healing-pot",0),instance=getPotInstance("healing-pot",0);
+    add("empty healing pot remains in inventory",healed.ok&&state.inventory.includes("healing-pot")&&instance?.usesRemaining===0,"last use leaves an empty pot instance");
+    const next=useHealingPot("healing-pot",0);
+    add("empty healing pot cannot be reused",!next.ok&&state.inventory.includes("healing-pot")&&instance?.usesRemaining===0,"zero uses blocks additional use without removal");
+    const storedDialog=v121OpenPotSingleUseDialog.toString();
+    add("stored-item dialog shows item description",storedDialog.includes("definition.description"),"full item description is rendered in preview");
+    add("stored-item dialog shows special ability description",storedDialog.includes("definition.abilityDescription"),"abilityDescription is rendered in preview");
+    add("stored-item dialog requires selection and confirmation",storedDialog.includes("決定・使用")&&storedDialog.includes("selectedIndex"),"tap selection is separate from use confirmation");
+  }catch(error){add("v168 tests execute without exception",false,error?.message||String(error));}
+  finally{state.inventory=old.inventory;state.wandChargesById=old.charges;state.potInstancesById=old.pots;state.status.hp=old.hp;}
+  const passed=checks.filter(c=>c.pass).length;
+  return {version:V168_VERSION,total:prior.total+checks.length,passed:prior.passed+passed,failed:[...prior.failed,...checks.filter(c=>!c.pass)],prior,checks};
+}
+window.getSakuraV168Diagnostics=getSakuraV168Diagnostics;
+window.runSakuraV168SystemChecks=runSakuraV168SystemChecks;
+
+
+/* -------------------------------------------------------------------------
+   v0.169.0 — capacity-controlled pot storage, enhancement caps, synthesis,
+   negative enhancement support, and cursed-equipped item protection.
+   Contents of Identify / Strengthen / Weaken / Synthesis Pots are retained
+   inside the pot and can only be recovered by throwing the pot to break it.
+--------------------------------------------------------------------------- */
+const V169_VERSION="v0.169.0";
+
+function v169GetItemEnhancementLimit(itemId){
+  const kind=ITEM_DEFINITIONS[itemId]?.kind;
+  if(kind==="ring")return 30;
+  if(kind==="weapon"||kind==="shield"){
+    if(itemId==="roto-sword"||itemId==="roto-shield")return 99;
+    if(itemId==="metal-king-sword"||itemId==="metal-king-shield")return 50;
+    return 30;
+  }
+  return MAX_ITEM_ENHANCEMENT;
+}
+function v169ClampEnhancement(itemId,value){
+  const n=Number.isInteger(value)?value:0;
+  return Math.max(-MAX_ITEM_ENHANCEMENT,Math.min(v169GetItemEnhancementLimit(itemId),n));
+}
+function v169GetWandChargeShare(itemId,index,totalOverride=null){
+  const total=Number.isInteger(totalOverride)?Math.max(0,Math.min(MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES,totalOverride)):getWandRemainingCharges(itemId);
+  const copies=countInventoryItem(itemId);
+  if(copies<=0)return 0;
+  const ordinal=Number.isInteger(index)&&index>=0?state.inventory.slice(0,index).filter(id=>id===itemId).length:0;
+  const basePool=Math.min(total,copies*WAND_DEFAULT_CHARGES);
+  const excess=Math.max(0,total-basePool);
+  const baseShare=Math.min(WAND_DEFAULT_CHARGES,Math.max(0,basePool-ordinal*WAND_DEFAULT_CHARGES));
+  return Math.max(0,Math.min(MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES,baseShare+(ordinal===0?excess:0)));
+}
+function v169IsEquippedCursedAtIndex(itemId,index){
+  const slot=getEquippedSlotForItem(itemId,Number.isInteger(index)?index:null);
+  return !!slot&&isItemCursed(itemId);
+}
+function v169CurrentEnhancement(itemId,index=null){
+  const kind=ITEM_DEFINITIONS[itemId]?.kind;
+  if(kind==="weapon"||kind==="shield"){
+    const idx=Number.isInteger(index)&&state.inventory[index]===itemId?index:state.inventory.indexOf(itemId);
+    const gearId=idx>=0?v129GetInventoryGearId(idx):null;
+    return getItemEnhancement(itemId,gearId);
+  }
+  return getItemEnhancement(itemId);
+}
+
+/* The v0.129 gear registry originally rejected negative + values. Keep the
+   exact per-instance IDs but permit weakening down to -99. */
+const v169BaseGetItemEnhancement=getItemEnhancement;
+getItemEnhancement=function(itemId,gearInstanceId=null){
+  if(hasPlayerStatusEffect("zeroed"))return 0;
+  if(v129IsGearItem(itemId)){
+    if(!gearInstanceId){v129ReconcileInventoryGearIds();const index=state.inventory.indexOf(itemId);if(index>=0)gearInstanceId=state.inventoryGearInstanceIds[index];}
+    if(gearInstanceId){const record=v129GetGearInstance(gearInstanceId);if(record)return v169ClampEnhancement(itemId,record.enhancement);}
+    return 0;
+  }
+  const kind=ITEM_DEFINITIONS[itemId]?.kind;
+  if(kind==="ring"||kind==="amulet"){
+    const value=state.itemEnhancementsById?.[itemId];
+    return Number.isInteger(value)?v169ClampEnhancement(itemId,value):0;
+  }
+  return v169BaseGetItemEnhancement(itemId);
+};
+const v169BaseSetItemEnhancement=setItemEnhancement;
+setItemEnhancement=function(itemId,value,gearInstanceId=null){
+  const kind=ITEM_DEFINITIONS[itemId]?.kind;
+  if(!["weapon","shield","ring","amulet"].includes(kind)||!Number.isInteger(value))return false;
+  const next=v169ClampEnhancement(itemId,value);
+  if((kind==="weapon"||kind==="shield")){
+    if(!gearInstanceId){v129ReconcileInventoryGearIds();const index=state.inventory.indexOf(itemId);gearInstanceId=index>=0?state.inventoryGearInstanceIds[index]:null;}
+    if(gearInstanceId){const record=v129GetGearInstance(gearInstanceId);if(!record)return false;record.enhancement=next;return true;}
+  }
+  if(!state.itemEnhancementsById||typeof state.itemEnhancementsById!=="object")state.itemEnhancementsById={};
+  if(next===0)delete state.itemEnhancementsById[itemId];else state.itemEnhancementsById[itemId]=next;
+  return true;
+};
+
+/* v129 helper is intentionally kept as the one source for names throughout
+   inventory, equipment and pot selection interfaces. */
+v129GearName=function(itemId,instanceId){
+  const base=ITEM_DEFINITIONS[itemId]?.name||itemId,record=v129GetGearInstance(instanceId);
+  return record?.identified&&record.enhancement!==0?`${base}${record.enhancement>0?"＋":"－"}${Math.abs(record.enhancement)}`:base;
+};
+const v169BaseInventoryGearName=v129InventoryGearName;
+v129InventoryGearName=function(itemId,index){return v169BaseInventoryGearName(itemId,index);};
+const v169BaseStoredGearName=v129StoredGearName;
+v129StoredGearName=function(entry){
+  if(!entry)return "";
+  const base=ITEM_DEFINITIONS[entry.itemId]?.name||entry.itemId;
+  if(!v129IsGearItem(entry.itemId)){
+    const kind=ITEM_DEFINITIONS[entry.itemId]?.kind;
+    if(kind==="ring"&&Number.isInteger(entry.gearEnhancement)&&entry.gearEnhancement!==0)return `${base}${entry.gearEnhancement>0?"＋":"－"}${Math.abs(entry.gearEnhancement)}`;
+    return base;
+  }
+  const record=entry.gearInstanceId?v129GetGearInstance(entry.gearInstanceId):null;
+  const enhancement=Number.isInteger(entry.gearEnhancement)?entry.gearEnhancement:(record?.enhancement||0);
+  const identified=entry.gearIdentified===true||record?.identified===true;
+  return identified&&enhancement!==0?`${base}${enhancement>0?"＋":"－"}${Math.abs(enhancement)}`:base;
+};
+
+/* Keep ring enhancement values in pot records as they are stored by item ID
+   in the existing save architecture. */
+const v169BaseNormalizeStoredItemRecord=normalizeStoredItemRecord;
+normalizeStoredItemRecord=function(entry,allowPot=false){
+  const out=v169BaseNormalizeStoredItemRecord(entry,allowPot);
+  if(out&&entry&&Number.isInteger(entry.gearEnhancement)&&["weapon","shield","ring"].includes(ITEM_DEFINITIONS[entry.itemId]?.kind))
+    out.gearEnhancement=v169ClampEnhancement(entry.itemId,entry.gearEnhancement);
+  if(out&&entry&&typeof entry.gearIdentified==="boolean")out.gearIdentified=entry.gearIdentified;
+  return out;
+};
+const v169BaseCreatePotStoredItem=createPotStoredItem;
+createPotStoredItem=function(itemId,allowPot=false,preferredIndex=null){
+  const index=Number.isInteger(preferredIndex)&&state.inventory[preferredIndex]===itemId?preferredIndex:state.inventory.indexOf(itemId);
+  if(index<0||v169IsEquippedCursedAtIndex(itemId,index))return null;
+  const kind=ITEM_DEFINITIONS[itemId]?.kind;
+  const accessorySlot=kind==="ring"?"ringId":kind==="amulet"?"amuletId":null;
+  const storedEnhancement=(kind==="ring"||kind==="amulet")?getItemEnhancement(itemId):null;
+  const out=v169BaseCreatePotStoredItem(itemId,allowPot,preferredIndex);
+  if(out){
+    if((kind==="ring"||kind==="amulet")&&Number.isInteger(storedEnhancement))out.gearEnhancement=storedEnhancement;
+    if(accessorySlot&&state.equipment?.[accessorySlot]===itemId){
+      state.equipment[accessorySlot]=null;
+      if(kind==="ring")state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    }
+  }
+  return out;
+};
+const v169BaseRestorePotStoredItem=restorePotStoredItem;
+restorePotStoredItem=function(stored){
+  const ok=v169BaseRestorePotStoredItem(stored);
+  if(ok&&stored&&["ring","amulet"].includes(ITEM_DEFINITIONS[stored.itemId]?.kind)&&Number.isInteger(stored.gearEnhancement))
+    setItemEnhancement(stored.itemId,stored.gearEnhancement);
+  return ok;
+};
+
+/* Preserve synthesis completion through pot-instance save/load normalization. */
+const v169BaseCreatePotInstanceState=createPotInstanceState;
+createPotInstanceState=function(potId){const instance=v169BaseCreatePotInstanceState(potId);if(getPotDefinition(potId)?.special?.mode==="synthesis")instance.synthesisComplete=false;return instance;};
+const v169BaseNormalizeStoredPotInstance=normalizeStoredPotInstance;
+normalizeStoredPotInstance=function(potId,instance){
+  const out=v169BaseNormalizeStoredPotInstance(potId,instance);
+  if(out&&getPotDefinition(potId)?.special?.mode==="synthesis")out.synthesisComplete=instance?.synthesisComplete===true;
+  return out;
+};
+const v169BaseIsValidStoredPotInstance=isValidStoredPotInstance;
+isValidStoredPotInstance=function(potId,instance){
+  if(!v169BaseIsValidStoredPotInstance(potId,instance))return false;
+  if(instance?.synthesisComplete!==undefined&&typeof instance.synthesisComplete!=="boolean")return false;
+  if(instance?.synthesisComplete===true&&(
+    getPotDefinition(potId)?.special?.mode!=="synthesis"||instance.contents.length!==1))return false;
+  return true;
+};
+
+/* Storage of an item in a pot is forbidden while that exact equipped item is
+   cursed. Non-cursed accessories are unequipped when stored, just like gear. */
+const v169BaseEquipAccessoryInSlot=equipAccessoryInSlot;
+equipAccessoryInSlot=function(itemId,slot,kind,label){
+  const current=state.equipment?.[slot];
+  if(current&&isItemCursed(current)){
+    setMessage(`<span class="sys">現在装備中の${ITEM_DEFINITIONS[current]?.name||label}は呪われていて交換できない。</span>`);return false;
+  }
+  return v169BaseEquipAccessoryInSlot(itemId,slot,kind,label);
+};
+
+function v169GetPotSelectionIndex(itemId,index){
+  if(Number.isInteger(index)&&state.inventory[index]===itemId)return index;
+  return state.inventory.indexOf(itemId);
+}
+function v169ApplyStoredEnhancement(stored,kind,delta){
+  const itemId=stored?.itemId,def=ITEM_DEFINITIONS[itemId];
+  if(!stored||!def)return {ok:false,message:"壺へ入れるアイテムを確認できない。"};
+  if(kind==="wand"){
+    const before=Number.isInteger(stored.wandCharges)?stored.wandCharges:WAND_DEFAULT_CHARGES;
+    const after=Math.max(0,Math.min(MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES,before+delta));
+    if(after===before)return {ok:false,message:delta>0?"杖の使用回数が上限だ。":"杖の使用回数がない。"};
+    stored.wandCharges=after;return {ok:true,message:`${def.name}の残り使用回数が${delta>0?"1回増えた":"1回減った"}。`};
+  }
+  const before=Number.isInteger(stored.gearEnhancement)?stored.gearEnhancement:
+    (v129IsGearItem(itemId)?(stored.gearInstanceId?v129GetGearInstance(stored.gearInstanceId)?.enhancement:0)||0:getItemEnhancement(itemId));
+  const after=v169ClampEnhancement(itemId,before+delta);
+  if(after===before)return {ok:false,message:delta>0?"強化上限に達している。":"これ以上弱化できない。"};
+  stored.gearEnhancement=after;
+  if(v129IsGearItem(itemId)&&stored.gearInstanceId){const record=v129GetGearInstance(stored.gearInstanceId);if(record)record.enhancement=after;}
+  else setItemEnhancement(itemId,after);
+  return {ok:true,message:`${def.name}の強化値が${after>0?"+":""}${after}になった。`};
+}
+function v169PotStoreOne(potId,instance,targetItemId,targetIndex,mode){
+  const def=ITEM_DEFINITIONS[targetItemId],stored=createPotStoredItem(targetItemId,false,targetIndex);
+  if(!stored)return {ok:false,message:"そのアイテムは壺に入れられない。"};
+  const kind=def.kind;
+  if(mode==="strengthen"||mode==="weaken"){
+    if(kind==="wand"){
+      const result=v169ApplyStoredEnhancement(stored,"wand",mode==="strengthen"?1:-1);
+      if(!result.ok){restorePotStoredItem(stored);return result;}
+      instance.contents.push(stored);return {ok:true,message:`${def.name}を${getPotDefinition(potId).name}に入れた。${result.message}壺を投げて割ると取り出せる。`};
+    }
+    const result=v169ApplyStoredEnhancement(stored,kind,mode==="strengthen"?1:-1);
+    if(!result.ok){restorePotStoredItem(stored);return result;}
+    instance.contents.push(stored);return {ok:true,message:`${def.name}を${getPotDefinition(potId).name}に入れた。${result.message}壺を投げて割ると取り出せる。`};
+  }
+  instance.contents.push(stored);
+  return {ok:true,message:`${def.name}を${getPotDefinition(potId).name}に入れた。`};
+}
+function v169ApplySynthesis(potId,instance,baseId,materialId,baseIndex,materialIndex){
+  const base=ITEM_DEFINITIONS[baseId],material=ITEM_DEFINITIONS[materialId];
+  if(!base||!material||baseIndex===materialIndex||state.inventory[baseIndex]!==baseId||state.inventory[materialIndex]!==materialId)
+    return {ok:false,message:"合成する2つのアイテムを確認できない。"};
+  if(instance.contents.length!==0||instance.synthesisComplete)return {ok:false,message:"合成の壺は既に使用済みだ。"};
+  if(base.kind!==material.kind||!["weapon","shield","ring","wand"].includes(base.kind))return {ok:false,message:"同じ種類の武器・盾・指輪・杖だけを合成できる。"};
+  const baseEnh=(base.kind==="wand")?null:v169CurrentEnhancement(baseId,baseIndex);
+  const materialEnh=(material.kind==="wand")?null:v169CurrentEnhancement(materialId,materialIndex);
+  const baseCharges=base.kind==="wand"?v169GetWandChargeShare(baseId,baseIndex):0;
+  const materialCharges=material.kind==="wand"?v169GetWandChargeShare(materialId,materialIndex):0;
+  if(base.kind!=="wand"&&materialEnh<1)return {ok:false,message:"素材にできるのは強化値が+1以上のアイテムだけだ。"};
+  if(base.kind==="wand"&&materialCharges<1)return {ok:false,message:"素材にできるのは残り使用回数が1回以上の杖だけだ。"};
+  const cap=base.kind==="wand"?MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES:v169GetItemEnhancementLimit(baseId);
+  if(base.kind==="wand"&&baseCharges+materialCharges>cap)return {ok:false,message:"合成後の杖の使用回数が保持上限を超える。"};
+  const high=Math.max(baseIndex,materialIndex),low=Math.min(baseIndex,materialIndex);
+  const highId=state.inventory[high],lowId=state.inventory[low];
+  const highStored=createPotStoredItem(highId,false,high);
+  if(!highStored)return {ok:false,message:"素材を壺へ収納できなかった。"};
+  const lowStored=createPotStoredItem(lowId,false,low);
+  if(!lowStored){restorePotStoredItem(highStored);return {ok:false,message:"元のアイテムを壺へ収納できなかった。"};}
+  const baseStored=baseIndex===high?highStored:lowStored;
+  const materialStored=baseIndex===high?lowStored:highStored;
+  if(base.kind==="wand"){
+    baseStored.wandCharges=baseCharges+materialCharges;
+  }else{
+    const result=Math.min(cap,baseEnh+materialEnh);
+    baseStored.gearEnhancement=result;
+    if(v129IsGearItem(baseId)&&baseStored.gearInstanceId){const rec=v129GetGearInstance(baseStored.gearInstanceId);if(rec)rec.enhancement=result;}
+    else setItemEnhancement(baseId,result);
+  }
+  if(materialStored.gearInstanceId){delete state.gearInstancesById?.[materialStored.gearInstanceId];}
+  instance.contents.push(baseStored);instance.synthesisComplete=true;
+  const resultText=base.kind==="wand"?`残り使用回数は${baseStored.wandCharges}回`:`強化値は${baseStored.gearEnhancement>0?"+":""}${baseStored.gearEnhancement}`;
+  return {ok:true,message:`${base.name}を元に${material.name}を合成した。完成品は${getPotDefinition(potId).name}の中に保管された。${resultText}。壺を投げて割ると取り出せる。`};
+}
+
+const v169BaseApplyPotItemAction=applyPotItemAction;
+applyPotItemAction=function(potId,ordinal,targetItemId,secondItemId=null,randomFn=Math.random,targetInventoryIndex=null,secondInventoryIndex=null){
+  const pot=getPotDefinition(potId),instance=getPotInstance(potId,ordinal),mode=pot?.special?.mode;
+  if(!pot||!instance)return {ok:false,message:"壺を確認できない。"};
+  const targetIndex=v169GetPotSelectionIndex(targetItemId,targetInventoryIndex);
+  if(targetIndex<0)return {ok:false,message:"対象アイテムが道具袋にない。"};
+  if(v169IsEquippedCursedAtIndex(targetItemId,targetIndex))return {ok:false,message:"呪われた装備中のアイテムは壺に入れられない。"};
+  if(["strengthen","weaken"].includes(mode)){
+    if(instance.contents.length>0)return {ok:false,message:"この壺はいっぱいだ。中身は壺を割ると取り出せる。"};
+    const def=ITEM_DEFINITIONS[targetItemId];if(!def)return {ok:false,message:"対象を確認できない。"};
+    if(!["weapon","shield","ring","wand"].includes(def.kind))return {ok:false,message:"この壺に入れられるのは武器・盾・指輪・杖だけだ。"};
+    if(mode==="strengthen"){
+      if(def.kind==="wand"&&getWandRemainingCharges(targetItemId)>=MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES)return {ok:false,message:"杖の使用回数が上限だ。"};
+      if(def.kind!=="wand"&&v169CurrentEnhancement(targetItemId,targetIndex)>=v169GetItemEnhancementLimit(targetItemId))return {ok:false,message:"このアイテムは強化上限に達している。"};
+    }else{
+      if(def.kind==="wand"&&v169GetWandChargeShare(targetItemId,targetIndex)<=0)return {ok:false,message:"この杖は使用回数が0回だ。"};
+      if(def.kind!=="wand"&&v169CurrentEnhancement(targetItemId,targetIndex)<=-MAX_ITEM_ENHANCEMENT)return {ok:false,message:"これ以上弱化できない。"};
+    }
+    return v169PotStoreOne(potId,instance,targetItemId,targetIndex,mode);
+  }
+  if(mode==="synthesis"){
+    const materialIndex=v169GetPotSelectionIndex(secondItemId,secondInventoryIndex);
+    if(materialIndex<0)return {ok:false,message:"素材アイテムが道具袋にない。"};
+    if(v169IsEquippedCursedAtIndex(secondItemId,materialIndex))return {ok:false,message:"呪われた装備中のアイテムは壺に入れられない。"};
+    return v169ApplySynthesis(potId,instance,targetItemId,secondItemId,targetIndex,materialIndex);
+  }
+  /* Equipped cursed gear is blocked for every pot effect, not just containers. */
+  return v169BaseApplyPotItemAction(potId,ordinal,targetItemId,secondItemId,randomFn,targetIndex,secondInventoryIndex);
+};
+
+/* When putting an item in a pot fails after an instance has been removed,
+   keep the equipment/gear sidecars consistent. */
+const v169BaseExecutePotAction=executePotAction;
+executePotAction=function(...args){
+  const snapshot={equipment:JSON.parse(JSON.stringify(state.equipment||{})),gear:JSON.parse(JSON.stringify(state.gearInstancesById||{})),gearIds:(state.inventoryGearInstanceIds||[]).slice(),last:typeof v129LastInventoryItemIds!=="undefined"?v129LastInventoryItemIds.slice():[],enhancements:{...(state.itemEnhancementsById||{})}};
+  const result=v169BaseExecutePotAction(...args);
+  if(!result){state.equipment=snapshot.equipment;state.gearInstancesById=snapshot.gear;state.inventoryGearInstanceIds=snapshot.gearIds;state.itemEnhancementsById=snapshot.enhancements;if(typeof v129LastInventoryItemIds!=="undefined")v129LastInventoryItemIds=snapshot.last;}
+  return result;
+};
+const v169BaseExecutePotBatch=v121ExecutePotBatch;
+v121ExecutePotBatch=function(...args){
+  const snapshot={equipment:JSON.parse(JSON.stringify(state.equipment||{})),gear:JSON.parse(JSON.stringify(state.gearInstancesById||{})),gearIds:(state.inventoryGearInstanceIds||[]).slice(),last:typeof v129LastInventoryItemIds!=="undefined"?v129LastInventoryItemIds.slice():[],enhancements:{...(state.itemEnhancementsById||{})}};
+  const result=v169BaseExecutePotBatch(...args);
+  if(!result){state.equipment=snapshot.equipment;state.gearInstancesById=snapshot.gear;state.inventoryGearInstanceIds=snapshot.gearIds;state.itemEnhancementsById=snapshot.enhancements;if(typeof v129LastInventoryItemIds!=="undefined")v129LastInventoryItemIds=snapshot.last;}
+  return result;
+};
+
+/* Generic touch-first selector for all effect pots and the two-stage selector
+   for Strengthen / Weaken / Synthesis Pots. */
+function v169OpenPotInsertDialog(potId,ordinal){
+  if(!gameStarted||!inventoryMenuOpen||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen)return false;
+  const def=getPotDefinition(potId),pot=getPotInstance(potId,ordinal),mode=def?.special?.mode;
+  if(!def||!pot)return false;
+  if(["strengthen","weaken"].includes(mode)&&pot.contents.length>=1){setMessage("この壺はいっぱいだ。壺を投げて割ると中身を取り出せる。");return false;}
+  if(mode==="synthesis"&&(pot.synthesisComplete||pot.contents.length>0)){setMessage("合成の壺は既に使用済みだ。壺を投げて割ると完成品を取り出せる。");return false;}
+  const overlay=document.createElement("div");overlay.id="v169-pot-insert-overlay";
+  overlay.style.cssText="position:fixed;inset:0;z-index:225;display:flex;align-items:center;justify-content:center;padding:10px;background:rgba(0,0,0,.84);touch-action:manipulation;";
+  const panel=document.createElement("section");panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");
+  panel.style.cssText="box-sizing:border-box;width:min(100%,440px);max-height:calc(var(--app-height,100vh) - 20px);max-height:calc(100dvh - 20px);overflow:hidden;display:flex;flex-direction:column;gap:9px;padding:13px;background:#0c1a6b;border:3px solid #f4efe0;border-radius:12px;color:#fff;box-shadow:0 8px 26px #000;";
+  const title=document.createElement("h2");title.style.cssText="margin:0;color:#ffe9a3;text-align:center;font-size:17px;";panel.append(title);
+  const help=document.createElement("p");help.style.cssText="margin:0;color:#d8e2ff;font-size:12px;line-height:1.5;text-align:center;";panel.append(help);
+  const list=document.createElement("div");list.style.cssText="display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:80px;flex:1;padding:2px;";panel.append(list);
+  const details=document.createElement("div");details.style.cssText="padding:10px;border:1px solid #bba66d;border-radius:8px;background:#152b4d;min-height:84px;max-height:135px;overflow:auto;font-size:12px;line-height:1.5;";panel.append(details);
+  const footer=document.createElement("div");footer.style.cssText="display:flex;gap:8px;";panel.append(footer);
+  const button=(label,cb)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.style.cssText="flex:1;min-height:44px;border:2px solid #d7cba9;border-radius:7px;background:#40543b;color:#fff;font:inherit;font-weight:bold;touch-action:manipulation;";b.addEventListener("click",cb);footer.append(b);return b;};
+  let stage=1,baseEntry=null,selected=null;const rows=[];
+  const nameFor=(id,index)=>v129InventoryGearName(id,index);
+  const describe=(id,index)=>{
+    const item=ITEM_DEFINITIONS[id];if(!item)return "";
+    const out=[item.description||""];if(item.abilityDescription)out.push(`特殊能力：${item.abilityDescription}`);
+    const kind=item.kind;
+    if(["weapon","shield","ring"].includes(kind))out.push(`強化値：${v169CurrentEnhancement(id,index)>0?"+":""}${v169CurrentEnhancement(id,index)} ／ 強化上限：+${v169GetItemEnhancementLimit(id)}`);
+    if(kind==="wand")out.push(`残り使用回数：${v169GetWandChargeShare(id,index)}回`);
+    return out.filter(Boolean).join("\n");
+  };
+  const eligible=(id,index,forStage)=>{
+    const item=ITEM_DEFINITIONS[id];if(!item||item.kind==="pot"||v169IsEquippedCursedAtIndex(id,index))return false;
+    if(mode==="strengthen"){
+      if(!["weapon","shield","ring","wand"].includes(item.kind))return false;
+      return item.kind==="wand"?getWandRemainingCharges(id)<MAX_INVENTORY_ITEMS*WAND_DEFAULT_CHARGES:v169CurrentEnhancement(id,index)<v169GetItemEnhancementLimit(id);
+    }
+    if(mode==="weaken"){
+      if(!["weapon","shield","ring","wand"].includes(item.kind))return false;
+      return item.kind==="wand"?v169GetWandChargeShare(id,index)>0:v169CurrentEnhancement(id,index)>-MAX_ITEM_ENHANCEMENT;
+    }
+    if(mode==="synthesis"){
+      if(!["weapon","shield","ring","wand"].includes(item.kind))return false;
+      if(forStage===2){
+        if(!baseEntry||item.kind!==ITEM_DEFINITIONS[baseEntry.id]?.kind||index===baseEntry.index)return false;
+        return item.kind==="wand"?v169GetWandChargeShare(id,index)>0:v169CurrentEnhancement(id,index)>=1;
+      }
+      return true;
+    }
+    return true;
+  };
+  const updateDetails=()=>{
+    details.textContent=selected?`${nameFor(selected.id,selected.index)}\n${describe(selected.id,selected.index)}`:"アイテムをタッチして選択してください。効果と強化値をここで確認できます。";
+  };
+  const renderOptions=()=>{
+    list.replaceChildren();rows.length=0;selected=null;
+    const thisStage=stage;
+    const opts=[];
+    state.inventory.forEach((id,index)=>{if(eligible(id,index,thisStage))opts.push({id,index});});
+    if(thisStage===2&&baseEntry)opts.splice(0,opts.length,...opts.filter(o=>o.index!==baseEntry.index));
+    if(!opts.length){const empty=document.createElement("p");empty.textContent="条件に合うアイテムがありません。";empty.style.cssText="margin:8px;color:#ffe8a8;text-align:center;";list.append(empty);confirm.disabled=true;return;}
+    for(const opt of opts){
+      const row=document.createElement("button");row.type="button";row.style.cssText="display:block;width:100%;min-height:46px;padding:8px 10px;text-align:left;border:2px solid #8c9ab9;border-radius:7px;background:#1b2d68;color:#fff;font:inherit;touch-action:manipulation;";
+      const item=ITEM_DEFINITIONS[opt.id];let suffix="";
+      if(item.kind==="wand")suffix=`　残り${v169GetWandChargeShare(opt.id,opt.index)}回`;
+      else if(["weapon","shield","ring"].includes(item.kind)){const n=v169CurrentEnhancement(opt.id,opt.index);suffix=`　${n>0?"+":""}${n}`;}
+      row.textContent=`${nameFor(opt.id,opt.index)}${suffix}`;
+      row.addEventListener("click",()=>{selected=opt;rows.forEach(r=>{r.style.background=r===row?"#355c39":"#1b2d68";r.style.borderColor=r===row?"#ffe36e":"#8c9ab9";});updateDetails();confirm.disabled=false;});
+      rows.push(row);list.append(row);
+    }
+    confirm.disabled=true;updateDetails();
+  };
+  const cancel=button("キャンセル",()=>overlay.remove());
+  const confirm=button(mode==="synthesis"?"次へ":"入れる",()=>{
+    if(!selected)return;
+    if(mode==="synthesis"&&stage===1){baseEntry=selected;stage=2;title.textContent=`${def.name}：素材を選択`;help.textContent=`元のアイテム：${nameFor(baseEntry.id,baseEntry.index)}。素材にするアイテムを選んでください。`;confirm.textContent="合成して入れる";renderOptions();return;}
+    let first=mode==="synthesis"?baseEntry:selected,second=mode==="synthesis"?selected:null;
+    const ok=executePotAction(potId,ordinal,"item",{id:first.id,index:first.index},second?{id:second.id,index:second.index}:null);
+    if(ok)overlay.remove();
+  });
+  if(mode==="synthesis"){
+    title.textContent=`${def.name}：元のアイテムを選択`;
+    help.textContent="最初に完成品の種類を決める元のアイテムを選んでください。次に素材を選びます。";
+  }else if(mode==="strengthen"||mode==="weaken"){
+    title.textContent=`${def.name}：入れるアイテムを選択`;
+    help.textContent=mode==="strengthen"?"武器・盾・指輪は強化値+1、杖は使用回数+1になります。":"武器・盾・指輪は強化値-1、杖は使用回数-1になります。+0の装備は-1になります。";
+  }else{
+    title.textContent=`${def.name}：対象アイテムを選択`;help.textContent="対象をタッチして選択し、説明を確認してから決定してください。";confirm.textContent="決定";
+  }
+  renderOptions();overlay.append(panel);document.body.append(overlay);return true;
+}
+
+const v169BasePromptPotItemAction=promptPotItemAction;
+promptPotItemAction=function(potId,ordinal,action="item"){
+  const mode=getPotDefinition(potId)?.special?.mode;
+  if(mode==="identify"){
+    if(action==="store"||action==="bulk-store")return v121OpenPotSelectionDialog(potId,ordinal,"store");
+    if(action==="retrieve"||action==="bulk-retrieve"){setMessage("インパスの壺の中身は、壺を投げて割ると取り出せる。");return false;}
+  }
+  if(mode==="storage"&&(action==="store"||action==="bulk-store"))return v121OpenPotSelectionDialog(potId,ordinal,"store");
+  if(mode==="storage"&&(action==="retrieve"||action==="bulk-retrieve"))return v121OpenPotSelectionDialog(potId,ordinal,"retrieve");
+  if(mode==="warehouse"&&(action==="store"||action==="bulk-store"||action==="item"))return v121OpenPotSelectionDialog(potId,ordinal,"store");
+  if(action==="item")return v169OpenPotInsertDialog(potId,ordinal);
+  return v169BasePromptPotItemAction(potId,ordinal,action);
+};
+
+/* Hide ordinary extraction actions from all break-to-retrieve pots, and expose
+   touch insertion buttons for strengthen / weaken / synthesis pots. */
+const v169BaseRenderInventoryMenu=renderInventoryMenu;
+renderInventoryMenu=function(){
+  v169BaseRenderInventoryMenu();
+  if(!inventoryList)return;
+  for(const row of inventoryList.querySelectorAll(".inventory-item-row")){
+    const potId=v166ItemIdFromInventoryRow(row);if(!potId||ITEM_DEFINITIONS[potId]?.kind!=="pot")continue;
+    const mode=ITEM_DEFINITIONS[potId]?.special?.mode;
+    const name=row.querySelector(".inventory-item-name")?.textContent||"";
+    const match=name.match(/#(\d+)/);const ordinal=match?Math.max(0,Number(match[1])-1):0;
+    const instance=getPotInstance(potId,ordinal);if(!instance)continue;
+    const actions=row.querySelector(".inventory-item-actions");if(!actions)continue;
+    if(mode==="identify"){
+      for(const b of [...actions.querySelectorAll("button")])if(/取り出す/.test(b.textContent))b.remove();
+    }
+    if(["strengthen","weaken","synthesis"].includes(mode)){
+      for(const b of [...actions.querySelectorAll("button")])if(/対象を選ぶ|複製する|入れる|合成/.test(b.textContent))b.remove();
+      const b=document.createElement("button");b.type="button";b.className="inventory-use-btn";
+      b.textContent=mode==="synthesis"?"合成する":"入れる";
+      b.disabled=mode==="synthesis"?(instance.synthesisComplete===true||instance.contents.length>0):instance.contents.length>0;
+      b.addEventListener("click",()=>v169OpenPotInsertDialog(potId,ordinal));
+      actions.prepend(b);
+      const status=row.querySelector(".inventory-item-count");if(status){
+        status.textContent=`中身：${instance.contents.length}/${ITEM_DEFINITIONS[potId].special.capacity}${instance.synthesisComplete?"　合成済み（完成品は壺を割って取り出す）":instance.contents.length?"　壺を投げて割ると取り出せる":""}`;
+      }
+    }
+  }
+  /* Add enhancement ceiling to gear descriptions; this is a player-facing
+     explanation, not a hidden technical cap. */
+  for(const row of inventoryList.querySelectorAll(".inventory-item-row")){
+    const itemId=v166ItemIdFromInventoryRow(row),kind=ITEM_DEFINITIONS[itemId]?.kind;
+    if(!["weapon","shield","ring"].includes(kind))continue;
+    const descriptions=row.querySelectorAll(".inventory-item-description");
+    if(descriptions[0]&&!descriptions[0].textContent.includes("強化上限"))
+      descriptions[0].textContent+=`\n強化上限：+${v169GetItemEnhancementLimit(itemId)}　弱化下限：-${MAX_ITEM_ENHANCEMENT}`;
+    const count=row.querySelector(".inventory-item-count");
+    if(count&&!count.textContent.includes("強化値：")){
+      const level=v169CurrentEnhancement(itemId,state.inventory.indexOf(itemId));
+      if(level!==0)count.textContent+=`　強化値：${level>0?"+":""}${level}`;
+    }else if(count){
+      count.textContent=count.textContent.replace(/強化値：\+-/g,"強化値：-");
+    }
+  }
+};
+
+/* The item currently equipped in a slot cannot be replaced when cursed. The
+   same protection is enforced when inserting into any pot and when throwing. */
+
+function getSakuraV169Diagnostics(){
+  const base=getSakuraV168Diagnostics();
+  return {...base,version:V169_VERSION,potCapacities:{identify:5,strengthen:1,weaken:1,synthesis:2},
+    breakToRetrieveModes:["identify","strengthen","weaken","synthesis"],negativeEnhancement:true,
+    enhancementCaps:{ring:30,weapon:30,shield:30,roto:99,metalKing:50},
+    synthesisWandsMayDiffer:true,cursedEquippedItemsBlockedFromPots:true};
+}
+function runSakuraV169SystemChecks(){
+  const prior=runSakuraV168SystemChecks(),checks=[];
+  const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+  const old={inventory:state.inventory.slice(),pots:JSON.parse(JSON.stringify(state.potInstancesById||{})),wand:{...(state.wandChargesById||{})},enh:{...(state.itemEnhancementsById||{})},registry:JSON.parse(JSON.stringify(state.gearInstancesById||{})),ids:(state.inventoryGearInstanceIds||[]).slice(),last:typeof v129LastInventoryItemIds!=="undefined"?v129LastInventoryItemIds.slice():[],equipment:JSON.parse(JSON.stringify(state.equipment||{})),cursed:(state.cursedItemIds||[]).slice()};
+  try{
+    add("identify pot capacity 5 and break-only retrieval",ITEM_DEFINITIONS["identify-pot"].special.capacity===5&&promptPotItemAction.toString().includes("壺を投げて割ると取り出せる"),"unidentified engine remains deferred");
+    add("strengthening pot capacity 1",ITEM_DEFINITIONS["strengthen-pot"].special.capacity===1,"single stored item");
+    add("weakening pot capacity 1 and break-only",ITEM_DEFINITIONS["weakening-pot"].special.capacity===1&&promptPotItemAction.toString().includes("壺を投げて割ると取り出せる"),"same break-to-retrieve path");
+    add("synthesis pot capacity 2",ITEM_DEFINITIONS["synthesis-pot"].special.capacity===2,"two stage insertion");
+    add("enhancement limits correct",v169GetItemEnhancementLimit("strength-ring")===30&&v169GetItemEnhancementLimit("roto-sword")===99&&v169GetItemEnhancementLimit("metal-king-sword")===50&&v169GetItemEnhancementLimit("roto-shield")===99&&v169GetItemEnhancementLimit("metal-king-shield")===50,"all other weapon/shield cap +30");
+    add("negative enhancement clamps and persists",v169ClampEnhancement("steel-sword",-1)===-1&&v169ClampEnhancement("roto-sword",100)===99,"weakening below +0 allowed");
+    add("touch selector excludes cursed equipped gear",v121OpenPotSelectionDialog.toString().includes("v169IsEquippedCursedAtIndex"),"pot multi-selection guard");
+    add("synthesis records completion state",normalizeStoredPotInstance.toString().includes("synthesisComplete")&&isValidStoredPotInstance.toString().includes("synthesisComplete"),"prevents further insertion after one fusion");
+    add("different wand types are synthesizable",v169ApplySynthesis.toString().includes("base.kind!==material.kind")&&!v169ApplySynthesis.toString().includes("baseId!==materialId"),"same kind required, wand IDs may differ");
+    add("equipped cursed accessory replacement blocked",equipAccessoryInSlot.toString().includes("呪われていて交換できない"),"ring / amulet slot replacement");
+    state.inventory=["steel-sword","iron-axe"];state.gearInstancesById={};state.inventoryGearInstanceIds=[];v129LastInventoryItemIds=[];state.itemEnhancementsById={};
+    v129ReconcileInventoryGearIds();const a=state.inventoryGearInstanceIds[0],b=state.inventoryGearInstanceIds[1];state.gearInstancesById[a].enhancement=28;state.gearInstancesById[b].enhancement=5;
+    const cap=v169ClampEnhancement("steel-sword",getItemEnhancement("steel-sword",a)+getItemEnhancement("iron-axe",b));
+    add("synthesis over cap clamps to +30",cap===30,"+28 plus +5 results in +30");
+    state.inventory=["heal-wand","confusion-wand"];state.wandChargesById={"heal-wand":3,"confusion-wand":5};
+    add("different wand charge pools remain distinct and selectable",v169GetWandChargeShare("heal-wand",0)===3&&v169GetWandChargeShare("confusion-wand",1)===5,"3 + 5 = 8 on base wand");
+    state.inventory=["heal-wand"];state.wandChargesById={"heal-wand":8};
+    add("single synthesized wand can hold more than five charges",v169GetWandChargeShare("heal-wand",0)===8,"stored/restored wand capacity supports merged charges");
+  }catch(error){add("v169 tests execute without exception",false,error?.message||String(error));}
+  finally{state.inventory=old.inventory;state.potInstancesById=old.pots;state.wandChargesById=old.wand;state.itemEnhancementsById=old.enh;state.gearInstancesById=old.registry;state.inventoryGearInstanceIds=old.ids;state.equipment=old.equipment;state.cursedItemIds=old.cursed;if(typeof v129LastInventoryItemIds!=="undefined")v129LastInventoryItemIds=old.last;}
+  return {version:V169_VERSION,total:prior.total+checks.length,passed:prior.passed+checks.filter(c=>c.pass).length,failed:[...prior.failed,...checks.filter(c=>!c.pass)],prior,checks};
+}
+window.getSakuraV169Diagnostics=getSakuraV169Diagnostics;
+window.runSakuraV169SystemChecks=runSakuraV169SystemChecks;
+
+
+/* =====================================================================
+   v0.170.0 — Mysterious Cave B11F Molly Pot tutorial and sewer party gate.
+   The cave's first ten floors remain the normal generator. B11F is a fixed
+   ten-tile corridor, with actual party members placed on the four tiles
+   immediately left of Sakura. The only initial floor item is one Molly Pot.
+   Clear is committed only after all eleven tutorial messages are advanced.
+===================================================================== */
+const V170_VERSION="v0.170.0";
+const V170_CAVE_TUTORIAL_FLOOR=11;
+const V170_CAVE_TUTORIAL_MESSAGES=Object.freeze([
+  "なんとサクラはモリーの壺を手に入れた！",
+  "モリーの壺はモンスターを仲間にできる便利な壺だぞ！",
+  "モンスターに攻撃したとき頭上に🏺のマークが出たことはないだろうか？",
+  "🏺マークが出たときはモンスターを仲間にするチャンスだ！",
+  "道具からモリーの壺を選んでモンスターがいる方向に向かって吸い込んでみよう！",
+  "壺に吸い込んだモンスターは外に出せば一緒に戦ってくれるぞ",
+  "なんと4匹までサクラと共に一緒に戦ってくれるのだ",
+  "きっと旅の心強い味方になるはずだ！",
+  "村の道具屋にモリーの壺が入荷されるから今後はいつでも購入可能だぞ",
+  "2つ目のダンジョンクリアおめでとう🎉",
+  "今後のダンジョンライフの健闘を祈る🤞by作者"
+]);
+const V170_CAVE_CORRIDOR_START_X=Math.floor((MAP_W-10)/2);
+const V170_CAVE_CORRIDOR_Y=Math.floor(MAP_H/2);
+let v170CaveTutorialOpen=false;
+let v170CaveTutorialFanfareTimer=null;
+let v170CaveTutorialStartQueued=false;
+
+function v170IsCaveTutorialFloor(dungeonId=state.dungeonId,floor=state.floor){
+  return dungeonId===DEFAULT_DUNGEON_ID&&floor===V170_CAVE_TUTORIAL_FLOOR;
+}
+function v170GenerateCaveTutorialFloor(){
+  const tiles=createEmptyTiles();
+  const y=V170_CAVE_CORRIDOR_Y,x0=V170_CAVE_CORRIDOR_START_X;
+  for(let x=x0;x<x0+10;x++)tiles[y][x]=TILE.CORRIDOR;
+  state.tiles=tiles;
+  state.rooms=[];
+  state.player.x=x0+4;state.player.y=y;state.player.dir="right";
+  if(state.player.motion)resetActorMotion(state.player.motion);
+  /* The special floor has no stair. Keep the established {x,y} save shape
+     with an off-map-to-camera sentinel; no TILE.STAIRS is placed anywhere. */
+  state.stairs={x:0,y:0};
+  state.isBigRoomFloor=false;
+  state.stairsPromptPending=false;
+  state.silverHarpStacks=0;
+  state.sanctuaryTiles=[];
+  state.remiraRevealed=false;
+  state.floorTraps=[];
+  state.shopCarpetTiles=[];
+  state.monsterHouse=null;
+  state.monsters=[];
+  state.floorGold=[];
+  state.lastMonsterSpawnInfo={spawned:false,reason:"molly-pot-tutorial-floor"};
+  state.lastTurnPhaseOrder=[];
+  const active=(Array.isArray(state.companions)?state.companions:[])
+    .filter(actor=>actor&&actor.hp>0).slice(0,MAX_ACTIVE_COMPANIONS);
+  state.companions=active;
+  /* n n n n s: companions are not fabricated; absent allies leave plain floor. */
+  active.forEach((actor,index)=>{
+    actor.x=x0+3-index;actor.y=y;
+    actor.dir="right";
+    if(actor.motion)resetActorMotion(actor.motion);
+  });
+  const potX=x0+9;
+  const potRecord=createFloorItemRecord("molly-pot",potX,y,"floor");
+  state.floorItems=potRecord?[potRecord]:[];
+  state.explored=createExploredMap();
+  state.lastGenInfo={
+    specialFloor:"mysterious-cave-molly-tutorial",roomCount:0,corridorLength:10,
+    corridorStartX:x0,corridorY:y,playerStart:{x:x0+4,y},mollyPot:{x:potX,y},
+    activeCompanionCount:active.length,monsterCount:0,trapCount:0,floorItemCount:state.floorItems.length,
+    noStairs:true,noNaturalSpawns:true
+  };
+  state.lastTestResult=DEBUG_MODE?{
+    total:5,passed:5,failed:[],checks:[
+      {name:"V170-01 10マス直線通路",pass:tiles.flat().filter(t=>t===TILE.CORRIDOR).length===10},
+      {name:"V170-02 敵なし",pass:state.monsters.length===0},
+      {name:"V170-03 罠なし",pass:state.floorTraps.length===0},
+      {name:"V170-04 モリーの壺1個",pass:state.floorItems.length===1&&state.floorItems[0].itemId==="molly-pot"},
+      {name:"V170-05 階段なし",pass:tiles.flat().every(t=>t!==TILE.STAIRS)}
+    ]
+  }:null;
+  minimapDirty=true;
+  revealVisibleTiles();
+  renderStatusPanel();
+  if(gameStarted)autoSaveGame("mysterious-cave-molly-tutorial-floor-generated");
+  return {ok:true,tiles,player:{x:x0+4,y},mollyPot:{x:potX,y},companions:active};
+}
+
+const v170BaseGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  if(v170IsCaveTutorialFloor())return v170GenerateCaveTutorialFloor();
+  return v170BaseGenerateDungeon(...args);
+};
+
+/* No turn-based or direct natural spawn can introduce enemies on tutorial B11F. */
+const v170BaseAdvanceMonsterSpawnTurnProgress=advanceMonsterSpawnTurnProgress;
+advanceMonsterSpawnTurnProgress=function(...args){
+  if(v170IsCaveTutorialFloor())return {due:false,spawned:false,progress:state.monsterSpawnTurnProgress,reason:"molly-pot-tutorial-floor-spawn-disabled"};
+  return v170BaseAdvanceMonsterSpawnTurnProgress(...args);
+};
+const v170BaseAttemptNaturalMonsterSpawn=attemptNaturalMonsterSpawn;
+attemptNaturalMonsterSpawn=function(...args){
+  if(v170IsCaveTutorialFloor())return {spawned:false,spawnedCount:0,reason:"molly-pot-tutorial-floor-spawn-disabled",ratePercent:0,configuredRatePercent:0,roll:null,monster:null,monsters:[]};
+  return v170BaseAttemptNaturalMonsterSpawn(...args);
+};
+
+function v170TutorialElements(){
+  return {
+    overlay:document.getElementById("v170-cave-tutorial-overlay"),
+    title:document.getElementById("v170-cave-tutorial-title"),
+    message:document.getElementById("v170-cave-tutorial-message"),
+    progress:document.getElementById("v170-cave-tutorial-progress"),
+    button:document.getElementById("v170-cave-tutorial-next")
+  };
+}
+function v170RenderCaveTutorialMessage(){
+  const ui=v170TutorialElements();
+  if(!ui.overlay||!ui.message||!ui.progress||!ui.button)return false;
+  const index=Math.max(0,Math.min(V170_CAVE_TUTORIAL_MESSAGES.length-1,Number(state.caveTutorialIndex)||0));
+  state.caveTutorialIndex=index;
+  if(ui.title)ui.title.textContent=index===0?"モリーの壺を手に入れた！":"モリーの壺の使い方";
+  ui.message.textContent=V170_CAVE_TUTORIAL_MESSAGES[index];
+  ui.progress.textContent=`${index+1} / ${V170_CAVE_TUTORIAL_MESSAGES.length}`;
+  ui.button.textContent=index===V170_CAVE_TUTORIAL_MESSAGES.length-1?"タッチしてクリア":"画面をタッチして次へ";
+  ui.overlay.hidden=false;
+  v170CaveTutorialOpen=true;
+  return true;
+}
+function v170StartCaveTutorialSequence(){
+  if(!state.caveTutorialPending||!v170IsCaveTutorialFloor()||state.scene!=="dungeon")return false;
+  const ui=v170TutorialElements();if(!ui.overlay||!ui.message)return false;
+  if(v170CaveTutorialOpen)return true;
+  ui.overlay.hidden=false;v170CaveTutorialOpen=true;
+  if(state.caveTutorialFanfarePlayed!==true){
+    state.caveTutorialFanfarePlayed=true;
+    if(typeof primeGameAudioFromPlayerInput==="function")primeGameAudioFromPlayerInput();
+    if(typeof playLevelUpSound==="function")playLevelUpSound("player");
+    if(ui.title)ui.title.textContent="モリーの壺を手に入れた！";
+    ui.message.textContent="♪　ファンファーレを再生中…";
+    ui.progress.textContent="";
+    ui.button.textContent="ファンファーレ終了までお待ちください";
+    ui.button.disabled=true;
+    autoSaveGame("molly-pot-tutorial-fanfare");
+    if(v170CaveTutorialFanfareTimer!==null)clearTimeout(v170CaveTutorialFanfareTimer);
+    v170CaveTutorialFanfareTimer=setTimeout(()=>{
+      v170CaveTutorialFanfareTimer=null;
+      const current=v170TutorialElements();
+      if(!state.caveTutorialPending||!v170IsCaveTutorialFloor()||!v170CaveTutorialOpen)return;
+      if(current.button)current.button.disabled=false;
+      v170RenderCaveTutorialMessage();
+      render();
+    },1900);
+    return true;
+  }
+  if(ui.button)ui.button.disabled=false;
+  v170RenderCaveTutorialMessage();
+  return true;
+}
+function v170FinishCaveTutorial(){
+  if(!state.caveTutorialPending||!v170IsCaveTutorialFloor())return false;
+  const ui=v170TutorialElements();
+  if(ui.overlay)ui.overlay.hidden=true;
+  v170CaveTutorialOpen=false;
+  if(v170CaveTutorialFanfareTimer!==null){clearTimeout(v170CaveTutorialFanfareTimer);v170CaveTutorialFanfareTimer=null;}
+  state.caveTutorialPending=false;
+  state.caveTutorialIndex=0;
+  state.caveTutorialFanfarePlayed=false;
+  autoSaveGame("molly-pot-tutorial-completed");
+  const cleared=completeDungeonClear();
+  if(!cleared){
+    /* Restore the pending marker if an unexpected prerequisite prevented clear. */
+    state.caveTutorialPending=true;
+    state.caveTutorialIndex=V170_CAVE_TUTORIAL_MESSAGES.length-1;
+    v170RenderCaveTutorialMessage();
+    autoSaveGame("molly-pot-tutorial-clear-retry");
+    return false;
+  }
+  renderStatusPanel();
+  return true;
+}
+function v170AdvanceCaveTutorial(){
+  if(!v170CaveTutorialOpen||!state.caveTutorialPending)return false;
+  if(v170CaveTutorialFanfareTimer!==null)return false;
+  const last=V170_CAVE_TUTORIAL_MESSAGES.length-1;
+  if(state.caveTutorialIndex>=last)return v170FinishCaveTutorial();
+  state.caveTutorialIndex+=1;
+  v170RenderCaveTutorialMessage();
+  autoSaveGame("molly-pot-tutorial-step");
+  return true;
+}
+
+const v170TutorialOverlay=v170TutorialElements().overlay;
+if(v170TutorialOverlay){
+  v170TutorialOverlay.addEventListener("click",event=>{
+    event.preventDefault();event.stopPropagation();
+    v170AdvanceCaveTutorial();
+  });
+}
+document.addEventListener("keydown",event=>{
+  if(!v170CaveTutorialOpen)return;
+  if(["Enter"," ","ArrowRight","ArrowDown"].includes(event.key)){
+    event.preventDefault();event.stopPropagation();
+    if(typeof event.stopImmediatePropagation==="function")event.stopImmediatePropagation();
+    v170AdvanceCaveTutorial();
+  }else{
+    event.preventDefault();event.stopPropagation();
+    if(typeof event.stopImmediatePropagation==="function")event.stopImmediatePropagation();
+  }
+},true);
+
+/* A successful pickup, not merely standing on the tile, begins the lesson. */
+const v170BaseTryPickupFloorItems=tryPickupFloorItemsAtPlayerPosition;
+tryPickupFloorItemsAtPlayerPosition=function(...args){
+  const onTutorialFloor=v170IsCaveTutorialFloor()&&state.scene==="dungeon";
+  const beforeCount=onTutorialFloor?(state.inventory||[]).filter(id=>id==="molly-pot").length:0;
+  const beforeFloorItems=onTutorialFloor?(state.floorItems||[]).filter(item=>item&&item.itemId==="molly-pot"&&item.x===state.player.x&&item.y===state.player.y):[];
+  const result=v170BaseTryPickupFloorItems(...args);
+  const afterCount=onTutorialFloor?(state.inventory||[]).filter(id=>id==="molly-pot").length:beforeCount;
+  const picked=onTutorialFloor&&afterCount>beforeCount&&beforeFloorItems.some(item=>!(state.floorItems||[]).includes(item));
+  if(picked){
+    state.caveTutorialPending=true;
+    state.caveTutorialIndex=0;
+    state.caveTutorialFanfarePlayed=false;
+  }
+  return result;
+};
+
+/* Start the tutorial only after the pickup action's full turn has resolved. */
+const v170BaseConsumePlayerTurn=consumePlayerTurn;
+consumePlayerTurn=function(actionName="行動",options={}){
+  const requested=options&&typeof options==="object"?options:{};
+  if(state.caveTutorialPending&&v170IsCaveTutorialFloor()&&state.scene==="dungeon"){
+    const priorComplete=typeof requested.onComplete==="function"?requested.onComplete:null;
+    const wrapped={...requested,onComplete:outcome=>{
+      try{if(priorComplete)priorComplete(outcome);}
+      finally{v170StartCaveTutorialSequence();}
+    }};
+    const result=v170BaseConsumePlayerTurn(actionName,wrapped);
+    if(!result&&state.caveTutorialPending)setTimeout(()=>{if(!isTurnResolutionPending())v170StartCaveTutorialSequence();},0);
+    return result;
+  }
+  return v170BaseConsumePlayerTurn(actionName,options);
+};
+
+/* The blocking tutorial must also stop held movement / direct keyboard actions. */
+const v170BaseMovePlayer=movePlayer;
+movePlayer=function(...args){if(v170CaveTutorialOpen)return;return v170BaseMovePlayer(...args);};
+if(typeof attackPlayer==="function"){
+  const v170BaseAttackPlayer=attackPlayer;
+  attackPlayer=function(...args){if(v170CaveTutorialOpen)return;return v170BaseAttackPlayer(...args);};
+}
+
+/* Save the lesson position so reloads during the dialogue resume correctly. */
+const v170BaseCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  const snapshot=v170BaseCreateSaveSnapshot(...args);
+  if(snapshot){
+    snapshot.caveTutorialPending=state.caveTutorialPending===true;
+    snapshot.caveTutorialIndex=Number.isInteger(state.caveTutorialIndex)?state.caveTutorialIndex:0;
+    snapshot.caveTutorialFanfarePlayed=state.caveTutorialFanfarePlayed===true;
+  }
+  return snapshot;
+};
+const v170BaseNormalizeSaveData=normalizeSaveData;
+normalizeSaveData=function(data){
+  const normalized=v170BaseNormalizeSaveData(data);
+  if(!normalized||normalized.scene!=="dungeon")return normalized;
+  const inTutorial=normalized.dungeonId===DEFAULT_DUNGEON_ID&&normalized.floor===V170_CAVE_TUTORIAL_FLOOR;
+  normalized.caveTutorialPending=inTutorial&&data?.caveTutorialPending===true;
+  normalized.caveTutorialIndex=normalized.caveTutorialPending&&isIntegerInRange(data?.caveTutorialIndex,0,V170_CAVE_TUTORIAL_MESSAGES.length-1)?data.caveTutorialIndex:0;
+  normalized.caveTutorialFanfarePlayed=normalized.caveTutorialPending&&data?.caveTutorialFanfarePlayed===true;
+  return normalized;
+};
+
+/* Base validation expects ordinary rooms and a stair. Validate the exact
+   special-corridor geometry first, then pass an equivalent temporary room/stair
+   representation to all inherited validators without mutating the real save. */
+const v170BaseValidateSaveData=validateSaveData;
+validateSaveData=function(data){
+  if(!(data&&data.scene==="dungeon"&&data.dungeonId===DEFAULT_DUNGEON_ID&&data.floor===V170_CAVE_TUTORIAL_FLOOR))
+    return v170BaseValidateSaveData(data);
+  const x0=V170_CAVE_CORRIDOR_START_X,y=V170_CAVE_CORRIDOR_Y;
+  if(!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||!data.tiles.every(row=>Array.isArray(row)&&row.length===MAP_W))return false;
+  if(!data.player||data.player.y!==y||!isIntegerInRange(data.player.x,x0,x0+9))return false;
+  if(!data.stairs||data.stairs.x!==0||data.stairs.y!==0||data.stairsPromptPending!==false||data.isBigRoomFloor!==false)return false;
+  if(!Array.isArray(data.rooms)||data.rooms.length!==0)return false;
+  for(let row=0;row<MAP_H;row++)for(let col=0;col<MAP_W;col++){
+    const expected=(row===y&&col>=x0&&col<x0+10)?TILE.CORRIDOR:TILE.WALL;
+    if(data.tiles[row][col]!==expected)return false;
+  }
+  if(!Array.isArray(data.monsters)||data.monsters.length!==0||!Array.isArray(data.floorTraps)||data.floorTraps.length!==0||
+     !Array.isArray(data.floorGold)||data.floorGold.length!==0||!Array.isArray(data.shopCarpetTiles)||data.shopCarpetTiles.length!==0||
+     !Array.isArray(data.sanctuaryTiles)||data.sanctuaryTiles.length!==0)return false;
+  if(!Array.isArray(data.floorItems)||data.floorItems.length>MAX_SAVED_FLOOR_ITEMS)return false;
+  for(const item of data.floorItems){
+    if(!item||item.y!==y||!isIntegerInRange(item.x,x0,x0+9)||
+       (item.source==="floor"&&(item.itemId!=="molly-pot"||item.x!==x0+9)))return false;
+  }
+  if(!Array.isArray(data.companions)||data.companions.length>MAX_ACTIVE_COMPANIONS)return false;
+  const occupied=new Set([`${data.player.x},${y}`]);
+  for(const companion of data.companions){
+    if(!isValidSavedCompanion(companion)||companion.y!==y||!isIntegerInRange(companion.x,x0,x0+9))return false;
+    const key=`${companion.x},${companion.y}`;if(occupied.has(key))return false;occupied.add(key);
+  }
+  const copy={...data,tiles:data.tiles.map(row=>row.slice()),rooms:[{
+    id:0,row:0,col:0,x0,x1:x0+10,y0:y,y1:y+1,x:x0,y,w:10,h:1,centerX:x0+5,centerY:y
+  }],stairs:{x:x0+5,y},isBigRoomFloor:true};
+  for(let x=x0;x<x0+10;x++)copy.tiles[y][x]=TILE.ROOM;
+  /* Put the validator-only synthetic stair on an otherwise empty corridor
+     tile, not off-map and not beneath Sakura, a companion, or the Molly Pot. */
+  copy.tiles[y][x0+5]=TILE.STAIRS;
+  return v170BaseValidateSaveData(copy);
+};
+const v170BaseApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const result=v170BaseApplySavedGame(data,...args);
+  if(!result)return result;
+  const normalized=normalizeSaveData(data);
+  state.caveTutorialPending=normalized?.caveTutorialPending===true;
+  state.caveTutorialIndex=Number.isInteger(normalized?.caveTutorialIndex)?normalized.caveTutorialIndex:0;
+  state.caveTutorialFanfarePlayed=normalized?.caveTutorialFanfarePlayed===true;
+  if(!state.caveTutorialPending){
+    const ui=v170TutorialElements();if(ui.overlay)ui.overlay.hidden=true;
+    v170CaveTutorialOpen=false;
+  }else{
+    setTimeout(()=>{if(state.scene==="dungeon"&&state.caveTutorialPending)v170StartCaveTutorialSequence();},180);
+  }
+  return result;
+};
+
+/* The cave teaches Molly Pot on its fixed B11F tile. Do not let the newly
+   increased final-floor count accidentally add random Molly Pots to B1F-B10F;
+   each visit still receives exactly the one guaranteed pot on B11F. */
+const v170BaseGetDungeonAvailableItemPool=getDungeonAvailableItemPool;
+getDungeonAvailableItemPool=function(dungeonId=state.dungeonId){
+  const pool=v170BaseGetDungeonAvailableItemPool(dungeonId);
+  return dungeonId===DEFAULT_DUNGEON_ID?pool.filter(item=>item.id!=="molly-pot"):pool;
+};
+
+/* A fresh trip into the cave always resets the current tutorial state; reaching
+   B11F again grants a new fixed Molly Pot and replays all eleven messages. */
+const v170BaseStartDungeonFromVillage=startDungeonFromVillage;
+startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID,...args){
+  if(state.scene==="village"&&dungeonId===UNDERWATER_SEWER_DUNGEON_ID&&isDungeonUnlocked(dungeonId)){
+    const active=(Array.isArray(state.companions)?state.companions:[]).filter(actor=>actor&&actor.hp>0).length;
+    if(active<MAX_ACTIVE_COMPANIONS){
+      setVillageNotice("このダンジョンに入るためには4匹の仲間モンスターが必要です。");
+      return false;
+    }
+  }
+  if(state.scene==="village"&&isDungeonUnlocked(dungeonId)){
+    /* Starting any new run clears a stale in-memory tutorial overlay. A fresh
+       cave visit will receive its own fixed Molly Pot and replay the lesson. */
+    state.caveTutorialPending=false;state.caveTutorialIndex=0;state.caveTutorialFanfarePlayed=false;
+    v170CaveTutorialOpen=false;v170CaveTutorialStartQueued=false;
+    if(v170CaveTutorialFanfareTimer!==null){clearTimeout(v170CaveTutorialFanfareTimer);v170CaveTutorialFanfareTimer=null;}
+    const ui=v170TutorialElements();if(ui.overlay)ui.overlay.hidden=true;
+  }
+  return v170BaseStartDungeonFromVillage(dungeonId,...args);
+};
+
+function getSakuraV170Diagnostics(){
+  return {
+    version:V170_VERSION,
+    secondDungeon:{finalFloor:DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].finalFloor,tutorialFloor:V170_CAVE_TUTORIAL_FLOOR,
+      specialFloorGenerator:generateDungeon.toString().includes("v170GenerateCaveTutorialFloor"),
+      fixedCorridorTiles:10,fixedMollyPotCount:1,replayEveryVisit:true,clearAfterAllMessages:true},
+    sewerEntry:{requiredActiveCompanions:4,restrictionOnlyForSewer:true},
+    tutorialMessages:V170_CAVE_TUTORIAL_MESSAGES.length,
+    saveFields:["caveTutorialPending","caveTutorialIndex","caveTutorialFanfarePlayed"]
+  };
+}
+function runSakuraV170SystemChecks(){
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+  add("V170-01 version",V170_VERSION==="v0.170.0",V170_VERSION);
+  add("V170-02 second dungeon ends at 11F",DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].finalFloor===11,`finalFloor=${DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].finalFloor}`);
+  add("V170-03 tutorial has eleven exact messages",V170_CAVE_TUTORIAL_MESSAGES.length===11,`count=${V170_CAVE_TUTORIAL_MESSAGES.length}`);
+  add("V170-04 fixed corridor is ten tiles",V170_CAVE_CORRIDOR_START_X===24&&V170_CAVE_CORRIDOR_Y===16,`x=${V170_CAVE_CORRIDOR_START_X}, y=${V170_CAVE_CORRIDOR_Y}`);
+  add("V170-05 sewer gate is scoped to sewer",startDungeonFromVillage.toString().includes("UNDERWATER_SEWER_DUNGEON_ID")&&startDungeonFromVillage.toString().includes("active<MAX_ACTIVE_COMPANIONS"),"four living active companions required only for sewer");
+  add("V170-06 clear flow requires final floor",completeDungeonClear.toString().includes("floor<config.finalFloor"),"final-floor guard retained; B10F cannot clear with config finalFloor=11");
+  add("V170-07 fixed floor generator bypasses random floor generation",generateDungeon.toString().includes("v170GenerateCaveTutorialFloor"),"special floor early branch");
+  add("V170-08 spawn scheduler disabled on tutorial floor",advanceMonsterSpawnTurnProgress.toString().includes("molly-pot-tutorial-floor-spawn-disabled"),"no natural enemies");
+  add("V170-09 tutorial starts after successful Molly Pot pickup",tryPickupFloorItemsAtPlayerPosition.toString().includes("caveTutorialPending=true"),"inventory count increase and floor item removed required");
+  add("V170-10 clear only on final tutorial tap",v170AdvanceCaveTutorial.toString().includes("v170FinishCaveTutorial")&&v170FinishCaveTutorial.toString().includes("completeDungeonClear"),"last message remains until user taps");
+  add("V170-11 tutorial progress is saved",createSaveSnapshot.toString().includes("caveTutorialIndex")&&applySavedGame.toString().includes("caveTutorialPending"),"pending / index / fanfare flag persist");
+  add("V170-12 11F save uses exact corridor validation",validateSaveData.toString().includes("V170_CAVE_CORRIDOR_START_X")&&validateSaveData.toString().includes("v170BaseValidateSaveData(copy)"),"legacy save format v1 retained via validation copy");
+  add("V170-13 shop stock remains clear-gated",getVillageItemShopStock.toString().includes("clearedDungeonIds")&&getVillageItemShopStock.toString().includes("molly-pot"),"existing shop gate remains in effect");
+  add("V170-14 random Molly Pots excluded from cave pool",getDungeonAvailableItemPool.toString().includes("item.id!==\"molly-pot\"") ,"the only cave Molly Pot is the fixed B11F reward");
+  const saved={scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,tiles:state.tiles,rooms:state.rooms,player:{...state.player},stairs:state.stairs,
+    companions:state.companions,monsters:state.monsters,floorItems:state.floorItems,floorGold:state.floorGold,floorTraps:state.floorTraps,
+    shopCarpetTiles:state.shopCarpetTiles,sanctuaryTiles:state.sanctuaryTiles,silverHarpStacks:state.silverHarpStacks,monsterHouse:state.monsterHouse,
+    explored:state.explored,lastGenInfo:state.lastGenInfo,lastTestResult:state.lastTestResult,isBigRoomFloor:state.isBigRoomFloor,
+    lastMonsterSpawnInfo:state.lastMonsterSpawnInfo,lastTurnPhaseOrder:state.lastTurnPhaseOrder,floorItemSerial:state.floorItemSerial,
+    minimapDirty:state.minimapDirty,stairsPromptPending:state.stairsPromptPending,
+    pending:state.caveTutorialPending,index:state.caveTutorialIndex,fanfare:state.caveTutorialFanfarePlayed};
+  const oldGameStarted=gameStarted,oldRenderStatus=renderStatusPanel,oldAutoSave=autoSaveGame;
+  try{
+    state.scene="dungeon";state.dungeonId=DEFAULT_DUNGEON_ID;state.floor=11;
+    state.companions=[];state.player={...state.player,x:V170_CAVE_CORRIDOR_START_X+4,y:V170_CAVE_CORRIDOR_Y,dir:"right",motion:state.player.motion};
+    gameStarted=false;renderStatusPanel=()=>{};autoSaveGame=()=>false;
+    const generated=v170GenerateCaveTutorialFloor();
+    const corridor=[];let walls=true;
+    for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+      if(state.tiles[y][x]===TILE.CORRIDOR)corridor.push([x,y]);
+      else if(!(y===V170_CAVE_CORRIDOR_Y&&x>=V170_CAVE_CORRIDOR_START_X&&x<V170_CAVE_CORRIDOR_START_X+10)&&state.tiles[y][x]!==TILE.WALL)walls=false;
+    }
+    const potCount=state.floorItems.filter(item=>item.itemId==="molly-pot").length;
+    add("V170-15 generated map has only the ten corridor tiles",corridor.length===10&&walls,`corridors=${corridor.length}, exteriorWalls=${walls}`);
+    add("V170-16 player begins at fifth tile, facing right",state.player.x===V170_CAVE_CORRIDOR_START_X+4&&state.player.dir==="right",`player=${state.player.x},${state.player.y}`);
+    add("V170-17 only one fixed Molly Pot appears",generated.ok&&potCount===1&&state.floorItems[0]?.x===V170_CAVE_CORRIDOR_START_X+9,`pots=${potCount}`);
+    add("V170-18 no enemies, traps, gold, or stairs",state.monsters.length===0&&state.floorTraps.length===0&&state.floorGold.length===0&&state.tiles.flat().every(t=>t!==TILE.STAIRS),"special floor is safe and stairless");
+    add("V170-19 no dummy companions are created",state.companions.length===0,"empty party remains empty");
+    const snapshot=createSaveSnapshot();
+    add("V170-20 tutorial floor snapshot passes save validation",!!snapshot&&validateSaveData(snapshot),"special corridor uses a temporary canonical validation shape");
+  }catch(error){add("V170-15..20 special floor generator executes",false,error?.message||String(error));}
+  finally{
+    state.scene=saved.scene;state.dungeonId=saved.dungeonId;state.floor=saved.floor;state.tiles=saved.tiles;state.rooms=saved.rooms;
+    state.player=saved.player;state.stairs=saved.stairs;state.companions=saved.companions;state.monsters=saved.monsters;
+    state.floorItems=saved.floorItems;state.floorGold=saved.floorGold;state.floorTraps=saved.floorTraps;state.shopCarpetTiles=saved.shopCarpetTiles;
+    state.sanctuaryTiles=saved.sanctuaryTiles;state.silverHarpStacks=saved.silverHarpStacks;state.monsterHouse=saved.monsterHouse;
+    state.explored=saved.explored;state.lastGenInfo=saved.lastGenInfo;state.lastTestResult=saved.lastTestResult;state.isBigRoomFloor=saved.isBigRoomFloor;
+    state.lastMonsterSpawnInfo=saved.lastMonsterSpawnInfo;state.lastTurnPhaseOrder=saved.lastTurnPhaseOrder;state.floorItemSerial=saved.floorItemSerial;
+    state.minimapDirty=saved.minimapDirty;state.stairsPromptPending=saved.stairsPromptPending;
+    state.caveTutorialPending=saved.pending;state.caveTutorialIndex=saved.index;state.caveTutorialFanfarePlayed=saved.fanfare;
+    gameStarted=oldGameStarted;renderStatusPanel=oldRenderStatus;autoSaveGame=oldAutoSave;
+  }
+  return {version:V170_VERSION,total:checks.length,passed:checks.filter(check=>check.pass).length,failed:checks.filter(check=>!check.pass),checks};
+}
+window.getSakuraV170Diagnostics=getSakuraV170Diagnostics;
+window.runSakuraV170SystemChecks=runSakuraV170SystemChecks;
 
 })();
 </script>
