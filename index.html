@@ -1416,7 +1416,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.183.0";
+const VERSION = "v0.184.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -5020,7 +5020,6 @@ function resolveProjectileHit(definition,monster,options={}){
   const hitChance=getPlayerProjectileHitChance(monster,definition,options);
   const hit=options.forceHit===true?true:rollAttackHit(hitChance,randomFn)===true;
   if(!hit)return {hit:false,damage:0,defeated:false,message:`${monster.name||"魔物"}には当たらなかった。`};
-  triggerTraitSplit(monster,"physical");
   const before=monster.hp;
   let critical=false,damage=0,instantKill=false;
   if(special.instantKillOnHit===true){damage=before;v123SetHpAfterDamage(monster,0,damage);instantKill=true;}
@@ -5054,6 +5053,11 @@ function resolveProjectileHit(definition,monster,options={}){
     if(knockback.moved>0)effects.push(`${monster.name}を${knockback.moved}マス吹き飛ばした。`);
     if(knockback.collisionDamage>0)effects.push(`壁に衝突し追加で${knockback.collisionDamage}ダメージを受けた。`);
   }
+  // Normal physical splitting is checked only after every part of this
+  // projectile attack (including collision damage) has resolved. A lethal
+  // hit must defeat the original monster without creating a duplicate.
+  if(monster.hp>0&&state.monsters.includes(monster)&&triggerTraitSplit(monster,"physical"))
+    effects.push(`${monster.name}が分裂した！`);
   const defeated=monster.hp<=0;
   let defeatMessage="";
   if(defeated)defeatMessage=defeatMonsterFromProjectile(monster,definition.name);
@@ -8636,8 +8640,6 @@ function resolveSakuraAttackAgainstMonster(monster){
       continue;
     }
     anyHit=true;
-    const splitBeforeDamage=triggerTraitSplit(monster,"physical");
-    if(splitBeforeDamage)messages.push(`${monster.name}が分裂した！`);
     const critical=special.guaranteedCritical?true:(rollCriticalHit(getPlayerCriticalChance())===true);
     if(critical&&!anyCritical)playCombatOutcomeSound("critical");
     anyCritical=anyCritical||critical;
@@ -8660,6 +8662,8 @@ function resolveSakuraAttackAgainstMonster(monster){
       damage=getWholePointDamage((damageResult ? damageResult.damage : 0)*multiplier);
       v123SetHpAfterDamage(monster,Math.max(0,monster.hp-damage),damage);
     }
+    if(monster.hp>0&&state.monsters.includes(monster)&&triggerTraitSplit(monster,"physical"))
+      messages.push(`${monster.name}が分裂した！`);
     totalDamage+=damage;
     if(damage>0&&monster.hp>0&&state.monsters.includes(monster)&&typeof v121AfterMonsterDamage==="function"){
       const call=v121AfterMonsterDamage(monster,damage);
@@ -8779,7 +8783,7 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
     playCombatOutcomeSound("miss");
     return `${monster.name}の攻撃を${targetName}はかわした！`;
   }
-  const splitOccurred=targetIsOtherEnemy&&triggerTraitSplit(target,"physical");
+  let splitOccurred=false;
   if(targetIsPlayer && hasPlayerStatusEffect("iron")){
     startPlayerHitMotion(monster.x-targetXBeforeDamage,monster.y-targetYBeforeDamage,monster);
     return `${monster.name}の攻撃！ 鉄化したサクラにはダメージが通らない。`;
@@ -8821,6 +8825,8 @@ function resolveEnemyMonsterAttackSingle(monster,target=state.player,attackInfo=
     }
   }else{
     v123SetHpAfterDamage(target,Math.max(0,target.hp-damage),damage);
+    if(targetIsOtherEnemy&&target.hp>0&&state.monsters.includes(target))
+      splitOccurred=triggerTraitSplit(target,"physical");
     if(targetIsOtherEnemy&&target.hp<=0){
       playMonsterDefeatSound(target);
       state.monsters=state.monsters.filter(actor=>actor!==target);
@@ -8927,7 +8933,6 @@ function resolveCompanionMonsterAttackSingle(companion,target=null,options={}){
     return {acted:true,hit:false,defeated:false,damage:0,target,direction,
       message:`${companion.name || "仲間モンスター"}の攻撃は${target.name || "敵モンスター"}に当たらなかった！`};
   }
-  const splitBeforeDamage=state.monsters.includes(target)&&triggerTraitSplit(target,"physical");
   const critical=special.guaranteedCritical?true:rollCriticalHit(
     Math.min(1,calculateFriendlyCriticalChance(companion.luck)*(Number.isFinite(special.criticalChanceMultiplier)?special.criticalChanceMultiplier:1)))===true;
   if(critical)playCombatOutcomeSound("critical");
@@ -8943,6 +8948,7 @@ function resolveCompanionMonsterAttackSingle(companion,target=null,options={}){
     damage=getWholePointDamage((damageResult ? damageResult.damage : 0)*getWeaponDamageMultiplier(weapon,target));
     v123SetHpAfterDamage(target,Math.max(0,target.hp-damage),damage);
   }
+  const splitOccurred=target.hp>0&&state.monsters.includes(target)&&triggerTraitSplit(target,"physical");
   if(target.hp>0&&state.monsters.includes(target)&&updateMonsterRecruitmentMark(target,hpBeforeStrike,target.hp)){
     /* The eligibility marker is visible before the player's next turn. */
   }
@@ -8960,7 +8966,7 @@ function resolveCompanionMonsterAttackSingle(companion,target=null,options={}){
   const effects=applyWeaponStatusProc(weapon,target);
   const bonusDrop=tryWeaponSurvivorItemDrop(weapon,target);
   return {acted:true,hit:true,defeated:false,damage,critical,target,direction,
-    message:`${critical?"会心の一撃！ ":""}${companion.name || "仲間モンスター"}の攻撃！ ${target.name || "敵モンスター"}に${damage}ダメージ！${effects.length?` ${effects.join(" ")}`:""}${bonusDrop?` ${ITEM_DEFINITIONS[bonusDrop.itemId].name}が追加で落ちた！`:""}`};
+    message:`${critical?"会心の一撃！ ":""}${companion.name || "仲間モンスター"}の攻撃！ ${target.name || "敵モンスター"}に${damage}ダメージ！${splitOccurred?" 分裂した！":""}${effects.length?` ${effects.join(" ")}`:""}${bonusDrop?` ${ITEM_DEFINITIONS[bonusDrop.itemId].name}が追加で落ちた！`:""}`};
 }
 
 
@@ -9119,7 +9125,6 @@ function applyMonsterTraitDamage(target,damage,damageType="physical",sourceActor
   if(amount<=0||!target)return {damage:0,defeated:false,blocked:false,message:""};
   if(target!==state.player&&(damageType==="fire"||damageType==="ice"))
     triggerTraitSplit(target,damageType);
-  if(target!==state.player&&damageType==="physical")triggerTraitSplit(target,"physical");
   if(target!==state.player&&isMonsterElementImmune(target,damageType))
     return {damage:0,defeated:false,blocked:true,message:`${target.name||"モンスター"}は${damageType==="ice"?"氷":damageType==="explosion"?"爆発":"炎"}を無効化した。`};
   const chainEvents=damageType==="explosion"&&target!==sourceActor&&hasMonsterTrait(target,"ゆうばく")&&!target._traitExplosionTriggered
@@ -9145,8 +9150,11 @@ function applyMonsterTraitDamage(target,damage,damageType="physical",sourceActor
   }
   const before=target.hp;
   /* Elemental split was checked before immunity so a fatal / nulled hit can
-     still trigger the species reaction. */
+     still trigger the species reaction. The ordinary physical ぶんれつ trait
+     is different: it is checked only after damage, and only if the target lives. */
   v123SetHpAfterDamage(target,Math.max(0,target.hp-amount),amount);
+  if(damageType==="physical"&&target.hp>0&&state.monsters.includes(target)&&triggerTraitSplit(target,"physical"))
+    chainEvents.push(`${target.name||"モンスター"}が分裂した！`);
   let freezeMessage="";
   if(damageType==="ice"&&target.hp>0&&Math.random()<MONSTER_TRAIT_ACTION_DEFAULTS.breathFreezeChance&&
      applyMonsterStatusEffect(target,"freeze",MONSTER_TRAIT_ACTION_DEFAULTS.freezeDurationTurns)){
@@ -19797,6 +19805,41 @@ function runDungeonTests(){
     const pass=shadowTraitRemoved&&shadowDidNotSplit&&otherSpeciesStillSplits;
     results.push({name:"TEST-663 シャドーは旧セーブにぶんれつが残っていても分裂せず、他の分裂持ちは従来どおり分裂する",pass,
       detail:`shadowTraitRemoved=${shadowTraitRemoved}; shadowNoSplit=${shadowDidNotSplit}; otherSpeciesSplit=${otherSpeciesStillSplits}`});
+  }
+  // TEST-663A: an ordinary ぶんれつ monster does not split when a physical
+  // hit kills it, but still splits after a physical hit that leaves it alive.
+  // The dedicated physical split check covers fatal and surviving damage.
+  // Poison / ice / fire-specific split traits are intentionally unchanged.
+  {
+    const old={tiles:state.tiles,monsters:state.monsters,companions:state.companions,random:Math.random,minimapDirty};
+    const oldFns={playMonsterDefeatSound,getMonsterExperienceReward,rollMonsterDrop};
+    let fatalNoSplit=false,survivorSplits=false;
+    try{
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+      state.companions=[];Math.random=()=>0;
+      playMonsterDefeatSound=()=>{};
+      getMonsterExperienceReward=()=>0;
+      rollMonsterDrop=()=>null;
+      const fatal=createMonsterInstance("slime",10,10,{id:"test-normal-split-fatal",hp:1,traits:["ぶんれつ"]});
+      state.monsters=[fatal];
+      const fatalResult=applyMonsterTraitDamage(fatal,1,"physical",null,"致死攻撃テスト");
+      fatalNoSplit=!!fatalResult.defeated&&state.monsters.length===0;
+
+      const survivor=createMonsterInstance("slime",10,10,{id:"test-normal-split-survivor",traits:["ぶんれつ"]});
+      state.monsters=[survivor];
+      const survivorResult=applyMonsterTraitDamage(survivor,1,"physical",null,"生存攻撃テスト");
+      survivorSplits=!survivorResult.defeated&&state.monsters.length===2&&survivorResult.message.includes("分裂した");
+
+    }catch(_error){fatalNoSplit=survivorSplits=false;}
+    finally{
+      state.tiles=old.tiles;state.monsters=old.monsters;state.companions=old.companions;Math.random=old.random;minimapDirty=old.minimapDirty;
+      playMonsterDefeatSound=oldFns.playMonsterDefeatSound;
+      getMonsterExperienceReward=oldFns.getMonsterExperienceReward;
+      rollMonsterDrop=oldFns.rollMonsterDrop;
+    }
+    const pass=fatalNoSplit&&survivorSplits;
+    results.push({name:"TEST-663A ぶんれつ持ちは致死攻撃で分裂せず、生存する攻撃では従来どおり分裂する",pass,
+      detail:`fatalNoSplit=${fatalNoSplit}; survivorSplits=${survivorSplits}`});
   }
   // TEST-664: confirm the new asymmetric perception matrix directly.
   {
@@ -52445,6 +52488,24 @@ function v178NormalizeFloorItemTileOccupancy(){
 
 })();
 
+
+
+
+/* v0.184.0: lethal physical hits no longer activate the ordinary ぶんれつ trait. */
+(function installSakuraV184NormalSplitLethalGuard(){
+  const V184_VERSION="v0.184.0";
+  window.getSakuraV184Diagnostics=()=>({
+    version:V184_VERSION,
+    normalSplitRequiresSurvivingHp:true,
+    lethalPhysicalHitDoesNotSplit:true,
+    attackPaths:["player melee","projectile","enemy-vs-enemy melee","companion melee","generic physical trait damage"],
+    projectileCollisionDamageIncluded:true,
+    poisonIceFireSplitTraitsUnchanged:true,
+    saveFormatVersion:SAVE_FORMAT_VERSION,
+    portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  });
+  console.info("Sakura v0.184.0 lethal split guard installed",window.getSakuraV184Diagnostics());
+})();
 
 </script>
 
