@@ -1,6 +1,7 @@
 <!-- v0.165.0 cumulative update: monster base stats, status rules, floor cleanup, boost rates -->
 <!-- v0.162.0: add six monster spells and enemy-only Gachakokko / Iron Cook damage summons. -->
 <!-- v0.176.0 gameplay fixes: one-arrow recovery, strict Monster House validation, wall-pass attack gating, force-charge aura, and close companion train. -->
+<!-- v0.180.0: per-ring enhancement curves for life, critical, happiness, hunger retention, and trap avoidance. -->
 <!DOCTYPE html>
 <!-- v0.161.0: fix title overlay visibility after entering village / dungeon; preserve v0.159.0 layout and controls. -->
 
@@ -1414,7 +1415,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.179.0";
+const VERSION = "v0.180.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -2340,22 +2341,22 @@ const BOOMERANG_ITEM_DEFINITIONS=Object.freeze(Object.fromEntries(BOOMERANG_ITEM
    independent shared floor sprites. Numeric effects not specified by the
    owner are marked as prototype defaults in the ability text below. */
 const ACCESSORY_ITEM_CATALOG = Object.freeze([
-  Object.freeze({id:"life-ring",name:"命の指輪",kind:"ring",spawnWeight:2.0,minimumDungeonFinalFloor:6,description:"生命力を宿した美しい指輪。装備した者の身体に活力を与え、通常よりも多くの傷に耐えられるようになる。",special:{maxHpBonus:5},abilityDescription:"装備中、最大HPが5上昇する。"}),
+  Object.freeze({id:"life-ring",name:"命の指輪",kind:"ring",spawnWeight:2.0,minimumDungeonFinalFloor:6,description:"生命力を宿した美しい指輪。装備した者の身体に活力を与え、通常よりも多くの傷に耐えられるようになる。",special:{maxHpBonus:5,maxHpBonusPerEnhancement:5},abilityDescription:"装備中、最大HPが5上昇する。強化値が1増えるごとに最大HPがさらに5上昇する。＋30では最大HPが155上昇する。"}),
   Object.freeze({id:"treasure-ring",name:"おたからの指輪",kind:"ring",spawnWeight:0.5,minimumDungeonFinalFloor:41,description:"財宝を呼び寄せる不思議な魔力が宿った指輪。装備していると、倒した魔物が普段よりも多くの道具を落とすようになる。",special:{monsterItemDropMultiplier:1.2},abilityDescription:"モンスターのアイテムドロップ率が通常の1.2倍になる。"}),
-  Object.freeze({id:"critical-ring",name:"会心の指輪",kind:"ring",spawnWeight:1.0,minimumDungeonFinalFloor:21,description:"激しい闘争心を呼び覚ます魔力が込められた指輪。装備した者は集中力が高まり、敵の急所を見抜く感覚が鋭くなる。",special:{criticalChanceBonus:0.05,criticalChancePerEnhancement:0.01},abilityDescription:"会心率が5ポイント上昇する（基本値・暫定）。強化値による追加上昇は強化システム実装後に接続する。"}),
+  Object.freeze({id:"critical-ring",name:"会心の指輪",kind:"ring",spawnWeight:1.0,minimumDungeonFinalFloor:21,description:"激しい闘争心を呼び覚ます魔力が込められた指輪。装備した者は集中力が高まり、敵の急所を見抜く感覚が鋭くなる。",special:{criticalChanceBonus:0.05,criticalChancePerEnhancement:0.002},abilityDescription:"会心率が5ポイント上昇し、強化値が1増えるごとにさらに0.2ポイント上昇する。＋30で会心率補正は合計11ポイント。"}),
   Object.freeze({id:"recovery-ring",name:"回復の指輪",kind:"ring",spawnWeight:0.5,minimumDungeonFinalFloor:31,description:"生命の精霊の加護を受けた神秘的な指輪。装備していると身体の自然治癒能力が高まり、傷が通常よりも早く回復する。",special:{naturalHpRegenMultiplier:1.5},abilityDescription:"HPの自然回復量が1.5倍になる（倍率は暫定）。"}),
   Object.freeze({id:"hunter-ring",name:"狩人の指輪",kind:"ring",spawnWeight:0.8,minimumDungeonFinalFloor:31,description:"熟練の狩人が愛用したという指輪。装備した者の集中力を高め、離れた場所にいる獲物を正確に狙えるようにする。",special:{thrownHitChanceMultiplier:1.2},abilityDescription:"投げたアイテムの命中率を1.2倍にする。矢などの飛び道具は専用処理追加後に接続する。"}),
   Object.freeze({id:"fusion-ring",name:"合体の指輪",kind:"ring",spawnWeight:0.4,minimumDungeonFinalFloor:41,description:"仲間との絆を深める不思議な指輪。身に着けた者と一体になった仲間モンスターの疲労を軽減する力を持つ。",special:{fusionFatigueRate:0.9},abilityDescription:"モンスターと合体している間、疲れの上昇量が通常の0.9倍になる。仲間合体システムは未実装。"}),
   Object.freeze({id:"pretty-ring",name:"きれいな指輪",kind:"ring",spawnWeight:8.0,minimumDungeonFinalFloor:1,description:"美しい宝石が埋め込まれた装飾用の指輪。魔力は宿っていないが、細工の美しさと希少性から高い価値を持つ。",special:{sellValueMultiplier:5},abilityDescription:"戦闘・探索能力への効果はない。売却価格を高く設定するための換金用指輪（価格倍率は暫定、店は未実装）。"}),
   Object.freeze({id:"luck-ring",name:"幸運の指輪",kind:"ring",spawnWeight:1.2,minimumDungeonFinalFloor:21,description:"幸運の女神の加護を受けたとされる指輪。身に着けると不思議と運に恵まれ、さまざまな幸運を引き寄せる。",special:{luckBonus:3},abilityDescription:"装備中、うんのよさが3上昇する。"}),
-  Object.freeze({id:"happiness-ring",name:"しあわせの指輪",kind:"ring",spawnWeight:0.2,minimumDungeonFinalFloor:61,description:"幸福をもたらすという伝説の指輪。装備した者が傷を負うたびに、その苦難を経験へと変える不思議な力を秘めている。",special:{damageToExperienceRate:0.10},abilityDescription:"敵から受けたダメージの10%分を経験値として獲得する。端数は蓄積する。"}),
+  Object.freeze({id:"happiness-ring",name:"しあわせの指輪",kind:"ring",spawnWeight:0.2,minimumDungeonFinalFloor:61,description:"幸福をもたらすという伝説の指輪。装備した者が傷を負うたびに、その苦難を経験へと変える不思議な力を秘めている。",special:{damageToExperienceRate:0.10,damageToExperienceRatePerEnhancement:0.10},abilityDescription:"敵から受けたダメージの10%分を経験値として獲得し、強化値が1増えるごとに変換率が10ポイント上昇する。＋30では被ダメージの310%を経験値化する。端数は蓄積する。"}),
   Object.freeze({id:"speed-ring",name:"すばやさの指輪",kind:"ring",spawnWeight:2.0,minimumDungeonFinalFloor:6,description:"風の精霊の力が宿った軽やかな指輪。装備した者の身体を軽くし、敵の攻撃を素早く見切る能力を高める。",special:{evasionBonus:3},abilityDescription:"装備中、かいひが3上昇する。"}),
   Object.freeze({id:"strength-ring",name:"ちからの指輪",kind:"ring",spawnWeight:2.0,minimumDungeonFinalFloor:6,description:"力の精霊の加護を受けた頑丈な指輪。装備した者の腕力を高め、通常よりも強い攻撃を繰り出せるようになる。",special:{strengthBonus:3},abilityDescription:"装備中、ちからが3上昇する。"}),
   Object.freeze({id:"hungry-ring",name:"ハラペコの指輪",kind:"ring",spawnWeight:5.0,minimumDungeonFinalFloor:1,description:"食欲を刺激する不思議な魔力を秘めた指輪。装備していると通常よりも早く空腹を感じるようになる。",special:{hungerLossMultiplier:1.1},abilityDescription:"満腹度の減少速度が通常の1.1倍になる（20ターンを18ターンへ丸める暫定処理）。"}),
-  Object.freeze({id:"hunger-retention-ring",name:"ハラモチの指輪",kind:"ring",spawnWeight:1.5,minimumDungeonFinalFloor:11,description:"空腹を遠ざける不思議な魔力が宿った指輪。装備していると満腹感が長続きし、食料の消費を抑えることができる。",special:{hungerLossMultiplier:0.8},abilityDescription:"満腹度の減少速度が通常の0.8倍になる（20ターンを25ターンへ変更）。"}),
+  Object.freeze({id:"hunger-retention-ring",name:"ハラモチの指輪",kind:"ring",spawnWeight:1.5,minimumDungeonFinalFloor:11,description:"空腹を遠ざける不思議な魔力が宿った指輪。装備していると満腹感が長続きし、食料の消費を抑えることができる。",special:{hungerLossMultiplier:0.8,hungerLossMultiplierPerEnhancement:-0.02},abilityDescription:"満腹度の減少速度が通常の0.8倍になり、強化値が1増えるごとに倍率が0.02ずつ低下する（0.80→0.78→0.76）。＋30では0.20倍。"}),
   Object.freeze({id:"defense-ring",name:"まもりの指輪",kind:"ring",spawnWeight:2.0,minimumDungeonFinalFloor:6,description:"守護の精霊の加護を受けた指輪。装備した者の身体を不思議な力が包み込み、敵からの攻撃に耐える力を高める。",special:{defenseBonus:3},abilityDescription:"装備中、まもりが3上昇する。"}),
   Object.freeze({id:"accuracy-ring",name:"命中の指輪",kind:"ring",spawnWeight:1.0,minimumDungeonFinalFloor:21,description:"正確な狙いを定める魔力が宿った指輪。装備した者の集中力を高め、敵の動きを正確に捉えられるようにする。",special:{meleeHitChanceMultiplier:1.2},abilityDescription:"通常攻撃の命中率が通常の1.2倍になる。"}),
-  Object.freeze({id:"trap-avoidance-ring",name:"ワナよけの指輪",kind:"ring",spawnWeight:0.8,minimumDungeonFinalFloor:31,description:"危険を察知する不思議な魔力が宿った指輪。装備していると周囲の危険を感じ取り、ワナにかかる可能性を低下させる。",special:{trapActivationMultiplier:0.8},abilityDescription:"罠の自動配置は停止中。手動配置された罠の発動率を通常の0.8倍にする。"}),
+  Object.freeze({id:"trap-avoidance-ring",name:"ワナよけの指輪",kind:"ring",spawnWeight:0.8,minimumDungeonFinalFloor:31,description:"危険を察知する不思議な指輪。装備していると周囲の危険を感じ取り、ワナにかかる可能性を低下させる。",special:{trapActivationMultiplier:0.8,trapActivationMultiplierPerEnhancement:-0.02},abilityDescription:"罠の自動配置は停止中。設置された罠の発動率が通常の0.8倍になり、強化値が1増えるごとに倍率が0.02ずつ低下する（0.80→0.78→0.76）。＋30では0.20倍。"}),
   Object.freeze({id:"impas-amulet",name:"インパスのお守り",kind:"amulet",spawnWeight:0.3,minimumDungeonFinalFloor:51,description:"真実を見抜く不思議な力を持ったお守り。身に着けていると、拾った道具に隠された正体が明らかになる。",special:{autoIdentifyOnPickup:true},abilityDescription:"拾った未識別アイテムを自動識別する。未識別システムは未実装。"}),
   Object.freeze({id:"long-throw-amulet",name:"遠投のお守り",kind:"amulet",spawnWeight:0.8,minimumDungeonFinalFloor:31,description:"遠くまで物を飛ばす不思議な力が宿ったお守り。装備して物を投げると、障害物や魔物を突き抜けて一直線に飛んでいく。",special:{piercingThrow:true,unlimitedThrowRange:true},abilityDescription:"投げたアイテムが壁やモンスターを貫通する。遠投の専用弾道・回収処理は未実装。"}),
   Object.freeze({id:"golden-amulet",name:"黄金のお守り",kind:"amulet",spawnWeight:0.1,minimumDungeonFinalFloor:101,description:"黄金の輝きを放つ伝説のお守り。神聖な魔力によって守られており、あらゆる邪悪な力から持ち主を守る。",special:{allBadStatusImmune:true,clearBadStatusOnEquip:true},abilityDescription:"混乱・睡眠・マヒ・毒・封印・呪いなど、悪い状態異常を無効化し、装備時に解除する。"}),
@@ -5834,8 +5835,19 @@ function getEquippedRingSpecial(key,equipment=state.equipment){
   const ring=getEquippedRingDefinition(equipment);
   const value=(ring?.special||{})[key];
   if(!Number.isFinite(value)||!ring)return value;
-  const level=getItemEnhancement(ring.id);
+  // Resolve the exact equipped ring instance. Duplicate copies can have different + values.
+  const instanceId=equipment?.ringId===ring.id?equipment?.ringInstanceId:null;
+  const level=getItemEnhancement(ring.id,instanceId||null);
   if(!level)return value;
+  // Explicit per-enhancement rates take precedence over the legacy generic rule.
+  // criticalChanceBonus is paired with the historically named criticalChancePerEnhancement field.
+  const rateKey=key==="criticalChanceBonus"?"criticalChancePerEnhancement":`${key}PerEnhancement`;
+  const rate=(ring.special||{})[rateKey];
+  if(Number.isFinite(rate)){
+    // Normalize decimal multipliers so 0.80 - 30 * 0.02 is exactly 0.2.
+    const adjusted=Number((value+level*rate).toFixed(10));
+    return /Multiplier$/.test(key)?Math.max(0,adjusted):adjusted;
+  }
   return /Multiplier$/.test(key)?value+level*0.05:value+level;
 }
 function getEquippedAmuletSpecial(key,equipment=state.equipment){
@@ -51417,6 +51429,61 @@ function v178NormalizeFloorItemTileOccupancy(){
     @media(max-width:420px){#village-blacksmith-panel .village-item-row button{font-size:11px;padding:7px 6px;}}
   `;
   document.head.appendChild(style);
+  // v0.180.0: ring enhancement growth follows the per-ring rates in the catalog.
+  const V180_VERSION="v0.180.0";
+  window.getSakuraV180Diagnostics=()=>({
+    version:V180_VERSION,
+    ringEnhancementRules:{lifeHpPerPlus:5,criticalChancePerPlus:0.2,happinessExperiencePercentPerPlus:10,hungerRetentionMultiplierPerPlus:-0.02,trapAvoidanceMultiplierPerPlus:-0.02}
+  });
+  window.runSakuraV180RingEnhancementChecks=function(){
+    const checks=[];
+    const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const saved={
+      inventory:state.inventory.slice(),inventoryIds:(state.inventoryItemInstanceIds||[]).slice(),
+      itemInstances:v179Clone(state.itemInstancesById),gearInstances:v179Clone(state.gearInstancesById),
+      gearIds:(state.inventoryGearInstanceIds||[]).slice(),equipment:v179Clone(state.equipment),
+      lastGearItems:typeof v129LastInventoryItemIds!=="undefined"?v129LastInventoryItemIds.slice():[]
+    };
+    const oldActiveIndex=v179ActiveInventoryIndex,oldActiveInstanceId=v179ActiveInventoryInstanceId;
+    try{
+      state.inventory=["life-ring","critical-ring","happiness-ring","hunger-retention-ring","trap-avoidance-ring"];
+      state.inventoryItemInstanceIds=[];v179EnsureInventoryInstances();
+      v179ActiveInventoryIndex=null;v179ActiveInventoryInstanceId=null;
+      const equipAt=(index,level)=>{
+        const itemId=state.inventory[index],instanceId=v179ItemInstanceIdAt(index);
+        if(!setItemEnhancement(itemId,level,instanceId))throw new Error(`強化値設定失敗: ${itemId}`);
+        state.equipment={...state.equipment,ringId:itemId,ringInstanceId:instanceId};
+        return {itemId,instanceId};
+      };
+      let selected=equipAt(0,30);
+      add("命の指輪は＋30で最大HPを155増加させる",getEquippedRingSpecial("maxHpBonus")===155,`bonus=${getEquippedRingSpecial("maxHpBonus")}`);
+      equipAt(1,1);const criticalPlus1=getEquippedRingSpecial("criticalChanceBonus");
+      equipAt(1,30);const criticalPlus30=getEquippedRingSpecial("criticalChanceBonus");
+      add("会心の指輪は強化値1ごとに0.2ポイント上昇し、＋30で合計11ポイント",Math.abs(criticalPlus1-0.052)<1e-12&&Math.abs(criticalPlus30-0.11)<1e-12,`+1=${criticalPlus1}; +30=${criticalPlus30}`);
+      selected=equipAt(2,30);
+      add("しあわせの指輪は＋30で被ダメージの310%を経験値化する",Math.abs(getEquippedRingSpecial("damageToExperienceRate")-3.1)<1e-12,`rate=${getEquippedRingSpecial("damageToExperienceRate")}`);
+      selected=equipAt(3,1);
+      const hungerPlus1=getEquippedRingSpecial("hungerLossMultiplier");
+      equipAt(3,2);const hungerPlus2=getEquippedRingSpecial("hungerLossMultiplier");
+      equipAt(3,30);const hungerPlus30=getEquippedRingSpecial("hungerLossMultiplier");
+      add("ハラモチの指輪は＋1ごとに0.02ずつ低下する",Math.abs(hungerPlus1-0.78)<1e-12&&Math.abs(hungerPlus2-0.76)<1e-12&&Math.abs(hungerPlus30-0.2)<1e-12,`+1=${hungerPlus1}; +2=${hungerPlus2}; +30=${hungerPlus30}`);
+      add("ハラモチの指輪＋30は空腹減少間隔を100ターンにする",getPlayerHungerTurnInterval("移動")===100,`interval=${getPlayerHungerTurnInterval("移動")}`);
+      equipAt(4,1);const trapPlus1=getEquippedRingSpecial("trapActivationMultiplier");
+      equipAt(4,2);const trapPlus2=getEquippedRingSpecial("trapActivationMultiplier");
+      equipAt(4,30);const trapPlus30=getPlayerTrapActivationMultiplier();
+      add("ワナよけの指輪は＋1ごとに0.02ずつ低下する",Math.abs(trapPlus1-0.78)<1e-12&&Math.abs(trapPlus2-0.76)<1e-12&&Math.abs(trapPlus30-0.2)<1e-12,`+1=${trapPlus1}; +2=${trapPlus2}; +30=${trapPlus30}`);
+      add("既存の強化上限30を維持する",v169GetItemEnhancementLimit("life-ring")===30);
+    }catch(error){add("指輪強化検査が例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{
+      state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.inventoryIds;
+      state.itemInstancesById=saved.itemInstances;state.gearInstancesById=saved.gearInstances;
+      state.inventoryGearInstanceIds=saved.gearIds;state.equipment=saved.equipment;
+      if(typeof v129LastInventoryItemIds!=="undefined")v129LastInventoryItemIds=saved.lastGearItems;
+      v179ReconcileGearSidecar();v179ActiveInventoryIndex=oldActiveIndex;v179ActiveInventoryInstanceId=oldActiveInstanceId;
+    }
+    return {version:V180_VERSION,total:checks.length,passed:checks.filter(item=>item.pass).length,failed:checks.filter(item=>!item.pass),checks};
+  };
+
   updateVillageDungeonAvailability();
   v179EnsureInventoryInstances();
   if(DEBUG_MODE)console.info("Sakura v0.179.0 individual item / blacksmith layer installed",window.getSakuraV179Diagnostics());
