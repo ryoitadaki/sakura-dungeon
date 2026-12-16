@@ -1,6 +1,7 @@
 <!-- v0.165.0 cumulative update: monster base stats, status rules, floor cleanup, boost rates -->
 <!-- v0.162.0: add six monster spells and enemy-only Gachakokko / Iron Cook damage summons. -->
 <!-- v0.176.0 gameplay fixes: one-arrow recovery, strict Monster House validation, wall-pass attack gating, force-charge aura, and close companion train. -->
+<!-- v0.181.0: original 150.9-second Sakura Festival arrangement, registered in the BGM theater. -->
 <!-- v0.180.0: per-ring enhancement curves for life, critical, happiness, hunger retention, and trap avoidance. -->
 <!DOCTYPE html>
 <!-- v0.161.0: fix title overlay visibility after entering village / dungeon; preserve v0.159.0 layout and controls. -->
@@ -1248,7 +1249,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       <label class="bgm-theater-category-label" for="bgm-theater-category">カテゴリー</label>
       <select id="bgm-theater-category" class="bgm-theater-category">
         <option value="all">すべての曲</option>
-        <option value="テーマ">サクラのテーマ</option>
+        <option value="テーマ">サクラのテーマ・アレンジ</option>
         <option value="ダンジョン">ダンジョン</option>
         <option value="ショップ・イベント">ショップ・イベント</option>
       </select>
@@ -1415,7 +1416,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.180.0";
+const VERSION = "v0.181.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -37520,6 +37521,8 @@ v129ReconcileInventoryGearIds();updateProjectileUseButton();
 ===================================================================== */
 const BGM_THEATER_TRACKS=Object.freeze([
   {id:"sakura-theme",title:"サクラのテーマ",category:"テーマ",kind:"title",oggUrl:SAKURA_THEME_OGG_URL,mp3Url:SAKURA_THEME_MP3_URL,baseGain:0.25,durationSeconds:119.88},
+  /* v0.181.0: 150.9-second matsuri arrangement of the original Sakura theme. Theater-only registration; village / dungeon auto-BGM routing is unchanged. */
+  {id:"sakura-festival",title:"サクラフェスティバル",category:"テーマ",kind:"external",oggUrl:"assets/audio/sakura-festival.ogg",mp3Url:"assets/audio/sakura-festival.mp3",baseGain:0.25,durationSeconds:150.9},
   {id:"novis-forest",title:"ノビスの森",category:"ダンジョン",kind:"dungeon",musicId:NOVIS_FOREST_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[NOVIS_FOREST_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[NOVIS_FOREST_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
   {id:"mysterious-cave",title:"不気味な洞窟",category:"ダンジョン",kind:"dungeon",musicId:DEFAULT_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[DEFAULT_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[DEFAULT_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
   {id:"underwater-sewer",title:"ウルオッター地下水道",category:"ダンジョン",kind:"dungeon",musicId:UNDERWATER_SEWER_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[UNDERWATER_SEWER_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[UNDERWATER_SEWER_DUNGEON_ID],baseGain:0.25,durationSeconds:120},
@@ -51482,6 +51485,26 @@ function v178NormalizeFloorItemTileOccupancy(){
       v179ReconcileGearSidecar();v179ActiveInventoryIndex=oldActiveIndex;v179ActiveInventoryInstanceId=oldActiveInstanceId;
     }
     return {version:V180_VERSION,total:checks.length,passed:checks.filter(item=>item.pass).length,failed:checks.filter(item=>!item.pass),checks};
+  };
+
+  // v0.181.0: expose a compact registration diagnostic for the new soundtrack.
+  const V181_VERSION="v0.181.0";
+  const V181_FESTIVAL_TRACK_ID="sakura-festival";
+  window.getSakuraV181Diagnostics=()=>{
+    const track=BGM_THEATER_TRACKS.find(item=>item.id===V181_FESTIVAL_TRACK_ID)||null;
+    return {version:V181_VERSION,festivalTrack:track?{id:track.id,title:track.title,category:track.category,kind:track.kind,
+      oggUrl:track.oggUrl,mp3Url:track.mp3Url,durationSeconds:track.durationSeconds,baseGain:track.baseGain}:null};
+  };
+  window.runSakuraV181MusicChecks=function(){
+    const track=BGM_THEATER_TRACKS.find(item=>item.id===V181_FESTIVAL_TRACK_ID)||null;
+    const checks=[
+      {name:"サクラフェスティバルがBGMシアターに1件だけ登録されている",pass:BGM_THEATER_TRACKS.filter(item=>item.id===V181_FESTIVAL_TRACK_ID).length===1},
+      {name:"テーマカテゴリーから選択できる",pass:!!track&&track.category==="テーマ"&&!!bgmTheaterCategory&&[...bgmTheaterCategory.options].some(option=>option.value==="テーマ")},
+      {name:"OGG / MP3両形式の音源パスを登録している",pass:!!track&&track.kind==="external"&&track.oggUrl==="assets/audio/sakura-festival.ogg"&&track.mp3Url==="assets/audio/sakura-festival.mp3"},
+      {name:"楽曲長が2～3分の範囲に収まっている",pass:!!track&&track.durationSeconds>=120&&track.durationSeconds<=180&&Math.abs(track.durationSeconds-150.9)<0.02},
+      {name:"既存のサクラのテーマ・ダンジョンBGM登録を保持している",pass:BGM_THEATER_TRACKS.some(item=>item.id==="sakura-theme"&&item.kind==="title")&&BGM_THEATER_TRACKS.some(item=>item.id==="novis-forest")&&BGM_THEATER_TRACKS.some(item=>item.id==="underwater-sewer")}
+    ];
+    return {version:V181_VERSION,total:checks.length,passed:checks.filter(item=>item.pass).length,failed:checks.filter(item=>!item.pass),checks};
   };
 
   updateVillageDungeonAvailability();
