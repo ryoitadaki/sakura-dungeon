@@ -1416,7 +1416,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.182.0";
+const VERSION = "v0.183.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -3648,10 +3648,11 @@ function applyScrollItemEffect(itemId){
   }
   return {ok:false,message:'この巻物の効果はまだ登録されていない。'};
 }
-function placeSanctuaryScroll(itemId){
+function placeSanctuaryScroll(itemId,selectedInventoryIndex=null){
   if(!gameStarted||!inventoryMenuOpen||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen||state.runEscaped)return false;
   if(consumeBlockedPlayerActionIfNeeded())return false;
-  const index=state.inventory.indexOf(itemId);
+  const index=Number.isInteger(selectedInventoryIndex)&&state.inventory[selectedInventoryIndex]===itemId
+    ?selectedInventoryIndex:state.inventory.indexOf(itemId);
   if(index<0||itemId!=='sanctuary-scroll'||getWetScrollCount(itemId)>=countInventoryItem(itemId))return false;
   if(state.tiles?.[state.player.y]?.[state.player.x]===TILE.STAIRS){setMessage('<span class="sys">階段の上には聖域を設置できない。</span>');return false;}
   if(isSanctuaryAt(state.player.x,state.player.y)){
@@ -50199,6 +50200,12 @@ function v178NormalizeFloorItemTileOccupancy(){
       ?v179ItemInstanceIdAt(index):null;
     try{return fn();}finally{v179ActiveInventoryIndex=previous;v179ActiveInventoryInstanceId=previousId;}
   }
+  // v0.183.0: allow later additive adapters to run a legacy item action
+  // against one exact item instance without exposing the internal registry.
+  window.withSakuraV179InventoryInstance=(index,fn)=>{
+    if(typeof fn!=="function")return false;
+    return v179SetActive(index,fn);
+  };
 
   // Migrate type-wide legacy status once to individual records. New changes
   // are saved on the exact item instance from this point onward.
@@ -51059,6 +51066,8 @@ function v178NormalizeFloorItemTileOccupancy(){
         potInstance=instances[potOrdinal]||createPotInstanceState(itemId);
       }
       const row=document.createElement("div");row.className="inventory-item-row";
+      row.dataset.sakuraInventoryIndex=String(index);
+      row.dataset.sakuraItemId=itemId;
       const info=document.createElement("div");
       const name=document.createElement("div");name.className="inventory-item-name";
       const actions=document.createElement("div");actions.className="inventory-item-actions";
@@ -52056,6 +52065,382 @@ function v178NormalizeFloorItemTileOccupancy(){
     return {version:V182_VERSION,total:checks.length,passed:checks.filter(x=>x.pass).length,failed:checks.filter(x=>!x.pass),checks};
   };
   console.info("Sakura v0.182.0 extra dungeons installed",window.getSakuraV182Diagnostics());
+})();
+
+
+/* ========================================================================
+   v0.183.0 ITEM ACTION REGRESSION RESTORATION
+   - Restore the universal non-projectile throw action after the v179 renderer.
+   - Restore 保存の壺 bulk-store / bulk-retrieve / in-pot use controls.
+   - Restore special-pot action restrictions and player-facing item notes.
+   - Preserve the exact item-instance record when using an item from a pot.
+   - Restore legacy shop-invoice and equipment comparison information.
+   ======================================================================== */
+(function installSakuraV183ItemOperationRestoration(){
+  "use strict";
+  const V183_VERSION="v0.183.0";
+  let storedPotUseContext=null;
+  const clone=value=>{
+    try{return JSON.parse(JSON.stringify(value));}
+    catch(error){return value&&typeof value==="object"?{...value}:value;}
+  };
+
+  // When a stored item is temporarily presented to the normal item pipeline,
+  // replace the fresh temporary ID with the exact ID captured when it entered
+  // the pot. This preserves blessing, curse, wetness, wand charges, favorites,
+  // and future per-item fields through the use/return operation.
+  function attachStoredInstanceToTemporaryInventoryTail(itemId,stored){
+    const index=state.inventory.length-1;
+    if(index<0||state.inventory[index]!==itemId)return -1;
+    const kind=ITEM_DEFINITIONS[itemId]?.kind;
+    if(kind==="arrow")return index; // arrows remain one type-wide stack by design.
+    // Ensure a temporary slot has a v179 sidecar ID even if an older array
+    // replacement left the instance-ID list one operation behind.
+    if(typeof window.withSakuraV179InventoryInstance==="function")
+      window.withSakuraV179InventoryInstance(index,()=>{});
+    // Older saves may contain pot entries created before v179 attached an
+    // itemInstanceId. In that case keep the fresh ID allocated for the
+    // temporary bag slot and migrate the legacy per-entry flags into it.
+    const storedId=typeof stored?.itemInstanceId==="string"&&stored.itemInstanceId?stored.itemInstanceId:null;
+    const tempId=storedId||state.inventoryItemInstanceIds?.[index]||null;
+    if(!tempId)return index;
+    const source=stored.itemInstance&&typeof stored.itemInstance==="object"
+      ?stored.itemInstance:(state.itemInstancesById?.[tempId]||null);
+    const instanceId=tempId;
+    if(!state.itemInstancesById||typeof state.itemInstancesById!=="object")state.itemInstancesById={};
+    const existing=state.itemInstancesById[tempId]||{};
+    state.itemInstancesById[tempId]={
+      ...existing,...(source?clone(source):{}),
+      id:tempId,itemId,
+      blessed:source?.blessed===true||stored?.blessed===true,
+      cursed:source?.cursed===true||stored?.cursed===true,
+      rustproof:source?.rustproof===true||stored?.rustproof===true,
+      favorite:source?.favorite===true||stored?.favorite===true,
+      identified:source?.identified===true||stored?.identified===true,
+      wet:typeof stored?.wet==="boolean"?stored.wet:source?.wet===true,
+      wandCharges:kind==="wand"&&Number.isInteger(stored?.wandCharges)
+        ?Math.max(0,stored.wandCharges)
+        :(Number.isInteger(source?.wandCharges)?Math.max(0,source.wandCharges):existing.wandCharges??null),
+      ...(Number.isInteger(stored?.gearEnhancement)?{enhancement:stored.gearEnhancement}:{}),
+      ...(Number.isInteger(stored?.charges)?{charges:stored.charges}:{})
+    };
+    if(Array.isArray(state.inventoryItemInstanceIds))state.inventoryItemInstanceIds[index]=tempId;
+    if(storedPotUseContext)storedPotUseContext.instanceId=tempId;
+    // The original instance may have been moved out of the current bag, so
+    // ensure that the ID is now visibly aligned with the temporary slot.
+    return index;
+  }
+
+  const v183BaseUseStoredPotItem=v117UseStoredPotItem;
+  v117UseStoredPotItem=function(potId,ordinal,index,...args){
+    const pot=getPotInstance(potId,ordinal);
+    const stored=pot?.contents?.[index]?clone(pot.contents[index]):null;
+    const beforeContentsLength=Array.isArray(pot?.contents)?pot.contents.length:0;
+    const previous=storedPotUseContext;
+    storedPotUseContext=stored?{potId,ordinal,itemId:stored.itemId,stored,instanceId:stored.itemInstanceId||null}:previous;
+    let result=false;
+    try{
+      result=v183BaseUseStoredPotItem(potId,ordinal,index,...args);
+      const resolvedInstanceId=storedPotUseContext?.instanceId||stored?.itemInstanceId||null;
+      if(result&&resolvedInstanceId){
+        const currentPot=getPotInstance(potId,ordinal);
+        let retained=currentPot?.contents?.find(entry=>entry?.itemInstanceId===resolvedInstanceId)||null;
+        // Upgrade legacy pot entries which predate itemInstanceId: the old
+        // use path reinserts the selected entry at its original ordinal.
+        if(!retained&&!stored?.itemInstanceId&&currentPot?.contents?.length===beforeContentsLength){
+          // A legacy entry is only the same object if the original slot was
+          // reinserted (content count unchanged). Do not tag the next duplicate
+          // after a consumed entry was removed.
+          const candidate=currentPot?.contents?.[index];
+          if(candidate?.itemId===stored.itemId){candidate.itemInstanceId=resolvedInstanceId;retained=candidate;}
+        }
+        const record=state.itemInstancesById?.[resolvedInstanceId];
+        if(retained&&record){
+          retained.itemInstanceId=resolvedInstanceId;
+          retained.itemInstance=clone(record);
+          if(ITEM_DEFINITIONS[stored.itemId]?.kind==="wand")retained.wandCharges=record.wandCharges;
+        }
+        const stillStored=!!retained;
+        const stillOnFloor=(state.floorItems||[]).some(entry=>entry?.itemInstanceId===resolvedInstanceId);
+        const stillInBag=(state.inventoryItemInstanceIds||[]).includes(resolvedInstanceId);
+        if(!stillStored&&!stillOnFloor&&!stillInBag){
+          if(state.itemInstancesById)delete state.itemInstancesById[resolvedInstanceId];
+          if(state.gearInstancesById)delete state.gearInstancesById[resolvedInstanceId];
+        }
+      }
+      return result;
+    }finally{storedPotUseContext=previous;}
+  };
+
+  const v183BaseUseInventoryItem=useInventoryItem;
+  useInventoryItem=function(itemId,selectedIndex=null){
+    if(storedPotUseContext&&storedPotUseContext.itemId===itemId){
+      const index=attachStoredInstanceToTemporaryInventoryTail(itemId,storedPotUseContext.stored);
+      if(index>=0)selectedIndex=index;
+    }
+    return v183BaseUseInventoryItem(itemId,selectedIndex);
+  };
+
+  const v183BaseUseProjectileItem=useProjectileItem;
+  useProjectileItem=function(itemId,...args){
+    if(storedPotUseContext&&storedPotUseContext.itemId===itemId){
+      const index=attachStoredInstanceToTemporaryInventoryTail(itemId,storedPotUseContext.stored);
+      if(index>=0&&typeof window.withSakuraV179InventoryInstance==="function")
+        return window.withSakuraV179InventoryInstance(index,()=>v183BaseUseProjectileItem(itemId,...args));
+    }
+    return v183BaseUseProjectileItem(itemId,...args);
+  };
+
+  // v117 compares the type-wide wand total before/after a stored use. v179
+  // tracks charges per instance, so mirror the one consumed charge into that
+  // legacy aggregate only during this temporary pot-use transaction.
+  const v183BasePlaceSanctuaryScroll=placeSanctuaryScroll;
+  placeSanctuaryScroll=function(itemId,...args){
+    if(storedPotUseContext&&storedPotUseContext.itemId===itemId&&itemId==="sanctuary-scroll"){
+      const index=attachStoredInstanceToTemporaryInventoryTail(itemId,storedPotUseContext.stored);
+      if(index>=0&&typeof window.withSakuraV179InventoryInstance==="function")
+        return window.withSakuraV179InventoryInstance(index,()=>v183BasePlaceSanctuaryScroll(itemId,index,...args));
+    }
+    return v183BasePlaceSanctuaryScroll(itemId,...args);
+  };
+
+  const v183BaseConsumeWandCharge=consumeWandCharge;
+  consumeWandCharge=function(itemId,...args){
+    const result=v183BaseConsumeWandCharge(itemId,...args);
+    if(result?.ok&&storedPotUseContext?.itemId===itemId&&ITEM_DEFINITIONS[itemId]?.kind==="wand"){
+      const total=Number(state.wandChargesById?.[itemId])||0;
+      if(!state.wandChargesById)state.wandChargesById={};
+      state.wandChargesById[itemId]=Math.max(0,total-1);
+    }
+    return result;
+  };
+
+  const v183BaseRenderInventoryMenu=renderInventoryMenu;
+  renderInventoryMenu=function(...args){
+    const result=v183BaseRenderInventoryMenu(...args);
+    if(!inventoryList)return result;
+    const rows=[...inventoryList.querySelectorAll(":scope > .inventory-item-row")];
+    const invoiceTotals=new Map();
+    for(const entry of state.gargoyleShopPurchaseItems||[]){
+      if(!entry||typeof entry.itemId!=="string")continue;
+      const total=invoiceTotals.get(entry.itemId)||{count:0,total:0};
+      total.count++;total.total+=Number(entry.price)||0;invoiceTotals.set(entry.itemId,total);
+    }
+    const invoiceShown=new Set();
+
+    for(const row of rows){
+      const itemId=row.dataset.sakuraItemId;
+      const index=Number(row.dataset.sakuraInventoryIndex);
+      const definition=ITEM_DEFINITIONS[itemId];
+      const actions=row.querySelector(".inventory-item-actions");
+      if(!definition||!actions||!Number.isInteger(index)||state.inventory[index]!==itemId)continue;
+      const kind=definition.kind;
+
+      // Restore the corrected player-facing descriptions which were previously
+      // applied by the v166 renderer but bypassed by the later v179 renderer.
+      const corrected=V166_ITEM_TEXT[itemId];
+      const descriptions=row.querySelectorAll(".inventory-item-description");
+      if(corrected&&descriptions[0])descriptions[0].textContent=corrected[0];
+      if(corrected&&corrected[1]&&descriptions[1])descriptions[1].textContent=`特殊能力：${corrected[1]}`;
+
+      // Restore the enhancement ceiling / weakening-floor information from
+      // the v169 UI without disclosing an unidentified enhancement value.
+      if(["weapon","shield","ring"].includes(kind)&&descriptions[0]&&!descriptions[0].textContent.includes("強化上限")){
+        descriptions[0].textContent+=`\n強化上限：+${v169GetItemEnhancementLimit(itemId)}　弱化下限：-${MAX_ITEM_ENHANCEMENT}`;
+      }
+
+      if(kind==="weapon"||kind==="shield"){
+        const recordId=state.inventoryItemInstanceIds?.[index];
+        const record=recordId?state.itemInstancesById?.[recordId]:null;
+        const count=row.querySelector(".inventory-item-count");
+        if(count&&!count.dataset.v183ComparisonAdded){
+          const currentPower=kind==="weapon"?getPlayerAttackPower():getPlayerDefensePower();
+          const baseValue=kind==="weapon"?definition.attackPower:definition.defensePower;
+          if(record?.identified){
+            const candidate=kind==="weapon"
+              ?calculateAttackPower(getPlayerEffectiveStat("strength"),baseValue+(state.equipment.weaponStrength||0)+(record.enhancement||0))
+              :calculateSakuraDefensePower(getPlayerEffectiveStat("defense"),baseValue+(state.equipment.shieldStrength||0)+(record.enhancement||0)+(getEquippedWeaponDefinition()?.special?.defenseBonus||0));
+            const delta=candidate-currentPower;
+            count.textContent+=`　装備時の能力差：${delta>=0?"＋":""}${delta}`;
+          }else{
+            const candidate=kind==="weapon"
+              ?calculateAttackPower(getPlayerEffectiveStat("strength"),baseValue+(state.equipment.weaponStrength||0))
+              :calculateSakuraDefensePower(getPlayerEffectiveStat("defense"),baseValue+(state.equipment.shieldStrength||0)+(getEquippedWeaponDefinition()?.special?.defenseBonus||0));
+            const delta=candidate-currentPower;
+            count.textContent+=`　基本値で装備した場合：${delta>=0?"＋":""}${delta}（強化値未識別）`;
+          }
+          count.dataset.v183ComparisonAdded="1";
+        }
+      }
+
+      // Restore the v110 unpaid shop-stock notice. Only the first matching
+      // copy receives the aggregate line, avoiding duplicate totals per unit.
+      if(invoiceTotals.has(itemId)&&!invoiceShown.has(itemId)){
+        const total=invoiceTotals.get(itemId),line=document.createElement("div");
+        line.className="inventory-item-count";
+        line.textContent=`店頭未精算：${total.count}個／合計${total.total.toLocaleString("ja-JP")}G（${definition.name}）`;
+        row.querySelector(".inventory-item-description")?.after(line);
+        invoiceShown.add(itemId);
+      }
+
+      if(kind==="pot"){
+        let ordinal=0;
+        for(let i=0;i<index;i++)if(state.inventory[i]===itemId)ordinal++;
+        const pot=getPotInstance(itemId,ordinal);
+        const mode=definition.special?.mode;
+        const status=row.querySelector(".inventory-item-count");
+        const addPotButton=(label,handler,disabled=false)=>{
+          const button=document.createElement("button");button.type="button";button.className="inventory-use-btn";
+          button.textContent=label;button.disabled=!!disabled;button.addEventListener("click",handler);
+          const drop=Array.from(actions.querySelectorAll("button")).find(b=>b.textContent.trim()==="置く");
+          actions.insertBefore(button,drop||null);return button;
+        };
+        if(pot&&mode==="storage"){
+          for(const button of [...actions.querySelectorAll("button")])
+            if(["入れる","取り出す","まとめて入れる","まとめて取り出す","中身を使う"].includes(button.textContent.trim()))button.remove();
+          const capacity=Number.isInteger(definition.special.capacity)?definition.special.capacity:POT_DEFAULT_CAPACITY;
+          const available=state.inventory.some((id,i)=>i!==index&&id!==itemId&&!getPotDefinition(id));
+          addPotButton("まとめて入れる",()=>promptPotItemAction(itemId,ordinal,"bulk-store"),!available||pot.contents.length>=capacity);
+          addPotButton("まとめて取り出す",()=>promptPotItemAction(itemId,ordinal,"bulk-retrieve"),!pot.contents.length);
+          if(itemId==="storage-pot")addPotButton("中身を使う",()=>promptPotItemAction(itemId,ordinal,"use-stored"),!pot.contents.length);
+          if(status&&pot.contents.some(entry=>ITEM_DEFINITIONS[entry.itemId]?.kind==="arrow")){
+            const arrowSummary=pot.contents.filter(entry=>ITEM_DEFINITIONS[entry.itemId]?.kind==="arrow")
+              .map(entry=>`${ITEM_DEFINITIONS[entry.itemId].name}${entry.arrowCount||1}本`).join("、");
+            if(!status.textContent.includes("矢："))status.textContent+=`　矢：${arrowSummary}`;
+          }
+        }else if(pot&&mode==="identify"){
+          for(const button of [...actions.querySelectorAll("button")])
+            if(["入れる","取り出す","まとめて入れる","まとめて取り出す"].includes(button.textContent.trim()))button.remove();
+          const capacity=capacityForPot(definition);
+          const available=state.inventory.some((id,i)=>i!==index&&id!==itemId&&!getPotDefinition(id));
+          addPotButton("まとめて入れる",()=>promptPotItemAction(itemId,ordinal,"store"),!available||pot.contents.length>=capacity);
+          if(status)status.textContent=`中身：${pot.contents.length}/${capacity}　${pot.contents.length?"中身は壺を投げて割ると取り出せる":"アイテムを入れられる"}`;
+        }else if(pot&&mode==="warehouse"){
+          for(const button of [...actions.querySelectorAll("button")])
+            if(["倉庫へ預ける","まとめて預ける"].includes(button.textContent.trim()))button.remove();
+          const available=state.inventory.some((id,i)=>i!==index&&id!==itemId&&!getPotDefinition(id));
+          addPotButton("まとめて預ける",()=>promptPotItemAction(itemId,ordinal,"store"),!available||state.warehouseItems.length>=POT_WAREHOUSE_CAPACITY);
+        }else if(pot&&["strengthen","weaken","synthesis"].includes(mode)){
+          for(const button of [...actions.querySelectorAll("button")])
+            if(["対象を選ぶ","入れる","複製する","合成する"].includes(button.textContent.trim()))button.remove();
+          const completed=pot.synthesisComplete===true;
+          const capacity=capacityForPot(definition);
+          const disabled=mode==="synthesis"?(completed||pot.contents.length>=capacity):pot.contents.length>=capacity;
+          addPotButton(mode==="synthesis"?"合成する":"入れる",()=>v169OpenPotInsertDialog(itemId,ordinal),disabled);
+          if(status)status.textContent=`中身：${pot.contents.length}/${definition.special.capacity||POT_DEFAULT_CAPACITY}${completed?"　合成済み（完成品は壺を割って取り出す）":pot.contents.length?"　壺を投げて割ると取り出せる":""}`;
+        }
+      }
+
+      // v166 originally exposed throwing for every non-arrow / non-boomerang
+      // inventory item. The v179 renderer replaced that wrapper, so reattach
+      // the action with this row's exact inventory index and item identity.
+      if(kind!=="arrow"&&kind!=="boomerang"){
+        for(const button of [...actions.querySelectorAll("button")])
+          if(button.textContent.trim()==="投げる")button.remove();
+        const throwButton=document.createElement("button");throwButton.type="button";
+        throwButton.className="inventory-use-btn inventory-throw-btn";throwButton.textContent="投げる";
+        const equippedSlot=getEquippedSlotForItem(itemId,index);
+        throwButton.disabled=state.scene!=="dungeon"||(!!equippedSlot&&isItemCursed(itemId,index));
+        throwButton.addEventListener("click",()=>throwInventoryItem(itemId,index));
+        const drop=Array.from(actions.querySelectorAll("button")).find(button=>button.textContent.trim()==="置く");
+        actions.insertBefore(throwButton,drop||null);
+      }
+    }
+    if(typeof updateProjectileUseButton==="function")updateProjectileUseButton();
+    return result;
+  };
+
+  function capacityForPot(definition){
+    return Number.isInteger(definition?.special?.capacity)?definition.special.capacity:POT_DEFAULT_CAPACITY;
+  }
+
+  window.getSakuraV183Diagnostics=()=>({
+    version:V183_VERSION,
+    universalThrowRestored:true,
+    storagePotActions:["まとめて入れる","まとめて取り出す","中身を使う"],
+    specialPotModes:["identify","strengthen","weaken","synthesis"],
+    storedInstanceMetadataPreserved:true,
+    shopInvoiceNoticeRestored:true,
+    equipmentComparisonRestored:true
+  });
+
+  window.runSakuraV183ItemOperationChecks=function(){
+    const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const keys=["inventory","inventoryItemInstanceIds","inventoryGearInstanceIds","gearInstancesById","itemInstancesById","potInstancesById","warehouseItems","scene","tiles","player","equipment","status","gold","gargoyleShopPurchaseItems","wandChargesById","wetScrollCountsById","blessedItemIds","cursedItemIds"];
+    const references={};for(const key of keys)references[key]=state[key];
+    const deepRestore={itemInstancesById:clone(state.itemInstancesById),gearInstancesById:clone(state.gearInstancesById)};
+    const oldFlags={gameStarted,inventoryMenuOpen};
+    try{
+      state.scene="dungeon";gameStarted=true;inventoryMenuOpen=true;
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+      state.player={...(state.player||{}),x:Math.floor(MAP_W/2),y:Math.floor(MAP_H/2),dir:"down",motion:createActorMotionState("player",performance.now())};
+      state.equipment={...(state.equipment||{}),weaponId:null,shieldId:null,ringId:null,amuletId:null,weaponInstanceId:null,shieldInstanceId:null,ringInstanceId:null,amuletInstanceId:null};
+      state.gargoyleShopPurchaseItems=[];
+      state.warehouseItems=[];state.inventory=["storage-pot","medicinal-herb","medicinal-herb","heal-wand","identify-pot","strengthen-pot","synthesis-pot","steel-sword","iron-arrow","wood-boomerang"];
+      state.potInstancesById={
+        "storage-pot":[createPotInstanceState("storage-pot")],
+        "identify-pot":[createPotInstanceState("identify-pot")],
+        "strengthen-pot":[createPotInstanceState("strengthen-pot")],
+        "synthesis-pot":[createPotInstanceState("synthesis-pot")]
+      };
+      const storedId="v183-stored-test-instance",storedRecord={id:storedId,itemId:"medicinal-herb",enhancement:0,identified:true,blessed:true,cursed:false,rustproof:false,favorite:false,wandCharges:null,wet:false,charges:null};
+      state.itemInstancesById[storedId]=clone(storedRecord);
+      state.potInstancesById["storage-pot"][0].contents=[{itemId:"medicinal-herb",itemInstanceId:storedId,itemInstance:clone(storedRecord),wandCharges:null}];
+      state.potInstancesById["strengthen-pot"][0].contents=[{itemId:"medicinal-herb"}];
+      state.potInstancesById["synthesis-pot"][0].contents=[{itemId:"medicinal-herb"}];
+      renderInventoryMenu();
+      const rows=[...inventoryList.querySelectorAll(":scope > .inventory-item-row[data-sakura-inventory-index]")];
+      const expectedThrows=state.inventory.filter(id=>!["arrow","boomerang"].includes(ITEM_DEFINITIONS[id]?.kind)).length;
+      const actualThrows=rows.filter(row=>{
+        const id=row.dataset.sakuraItemId;return ITEM_DEFINITIONS[id]?.kind!=="arrow"&&ITEM_DEFINITIONS[id]?.kind!=="boomerang"&&
+          [...row.querySelectorAll("button")].some(button=>button.textContent.trim()==="投げる");
+      }).length;
+      add("全ての非矢・非ブーメラン個体に投げるボタンがある",actualThrows===expectedThrows,`actual=${actualThrows}; expected=${expectedThrows}`);
+      const storageRow=rows.find(row=>row.dataset.sakuraItemId==="storage-pot");
+      const storageLabels=[...(storageRow?.querySelectorAll("button")||[])].map(button=>button.textContent.trim());
+      add("保存の壺に一括収納・一括取り出し・中身を使うが表示される",["まとめて入れる","まとめて取り出す","中身を使う"].every(label=>storageLabels.includes(label)),storageLabels.join(" / "));
+      const identifyRow=rows.find(row=>row.dataset.sakuraItemId==="identify-pot");
+      const identifyLabels=[...(identifyRow?.querySelectorAll("button")||[])].map(button=>button.textContent.trim());
+      add("インパスの壺に通常の取り出しボタンを表示しない",!identifyLabels.includes("取り出す")&&!identifyLabels.includes("まとめて取り出す"),identifyLabels.join(" / "));
+      const strengthenRow=rows.find(row=>row.dataset.sakuraItemId==="strengthen-pot");
+      const synthesisRow=rows.find(row=>row.dataset.sakuraItemId==="synthesis-pot");
+      const strengthenButton=[...(strengthenRow?.querySelectorAll("button")||[])].find(button=>button.textContent.trim()==="入れる");
+      const synthesisButton=[...(synthesisRow?.querySelectorAll("button")||[])].find(button=>button.textContent.trim()==="合成する");
+      add("強化の壺は中身がある場合に追加投入を禁止する",!!strengthenButton&&strengthenButton.disabled);
+      add("合成の壺は1個目の収納後も2個目を投入できる",!!synthesisButton&&!synthesisButton.disabled);
+      state.potInstancesById["synthesis-pot"][0].contents.push({itemId:"medicinal-herb"});
+      renderInventoryMenu();
+      const synthesisFullRow=[...inventoryList.querySelectorAll(":scope > .inventory-item-row[data-sakura-item-id='synthesis-pot']")][0];
+      const synthesisFullButton=[...(synthesisFullRow?.querySelectorAll("button")||[])].find(button=>button.textContent.trim()==="合成する");
+      add("合成の壺は容量2個に達した後は追加投入を禁止する",!!synthesisFullButton&&synthesisFullButton.disabled);
+
+      // Exercise the exact-ID bridge without consuming or advancing a turn.
+      const beforeBag=state.inventory.slice(),beforeIds=(state.inventoryItemInstanceIds||[]).slice();
+      state.inventory.push("medicinal-herb");
+      const tempIndex=state.inventory.length-1;
+      const attached=attachStoredInstanceToTemporaryInventoryTail("medicinal-herb",{itemId:"medicinal-herb",itemInstanceId:storedId,itemInstance:clone(storedRecord)});
+      add("壺から一時的に出したアイテムへ元の個体IDと祝福状態を引き継ぐ",attached===tempIndex&&state.inventoryItemInstanceIds[tempIndex]===storedId&&state.itemInstancesById[storedId]?.blessed===true,`index=${attached}; id=${state.inventoryItemInstanceIds[tempIndex]}`);
+      state.inventory=beforeBag;state.inventoryItemInstanceIds=beforeIds;
+      state.inventory.push("medicinal-herb");
+      const legacyIndex=state.inventory.length-1;
+      const migrated=attachStoredInstanceToTemporaryInventoryTail("medicinal-herb",{itemId:"medicinal-herb",blessed:true,cursed:false,wet:false});
+      const legacyId=state.inventoryItemInstanceIds?.[legacyIndex];
+      add("旧壺内アイテムに個体IDを補完し、祝福状態を個体情報へ移行する",migrated===legacyIndex&&!!legacyId&&state.itemInstancesById?.[legacyId]?.blessed===true,`id=${legacyId||"none"}`);
+      state.inventory=beforeBag;state.inventoryItemInstanceIds=beforeIds;
+      renderInventoryMenu();
+    }catch(error){add("道具操作回帰検査が例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{
+      for(const key of keys)state[key]=references[key];
+      state.itemInstancesById=deepRestore.itemInstancesById;
+      state.gearInstancesById=deepRestore.gearInstancesById;
+      gameStarted=oldFlags.gameStarted;inventoryMenuOpen=oldFlags.inventoryMenuOpen;
+      renderInventoryMenu();updateInventoryToggleButton();
+    }
+    return {version:V183_VERSION,total:checks.length,passed:checks.filter(x=>x.pass).length,
+      failed:checks.filter(x=>!x.pass),checks};
+  };
+
+  console.info("Sakura v0.183.0 item operation restorations installed",window.getSakuraV183Diagnostics());
 })();
 
 })();
