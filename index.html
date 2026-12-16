@@ -1416,7 +1416,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.181.0";
+const VERSION = "v0.182.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -1724,13 +1724,11 @@ function getDragonQuestMonsterArchiveEntriesForFloor(floor,options={}){
    This lets future archive species receive their authored EXP without making
    them active spawn candidates or requiring runtime presentation data. */
 function getMonsterExperienceReward(monster){
-  if(!monster || typeof monster!="object") return 0;
+  if(!monster || typeof monster!=="object") return 0;
   if(Number.isSafeInteger(monster.expReward) && monster.expReward>=0) return monster.expReward;
   let archiveEntry=typeof monster.speciesId==="string"
     ? getDragonQuestMonsterArchiveEntry(monster.speciesId) : null;
-  if(!archiveEntry && typeof monster.name==="string"){
-    archiveEntry=getDragonQuestMonsterArchiveEntry(monster.name);
-  }
+  if(!archiveEntry && typeof monster.name==="string")archiveEntry=getDragonQuestMonsterArchiveEntry(monster.name);
   return archiveEntry && Number.isSafeInteger(archiveEntry.expReward) && archiveEntry.expReward>=0
     ? archiveEntry.expReward : 0;
 }
@@ -2014,6 +2012,8 @@ const MISTY_VALLEY_DUNGEON_ID = "misty-valley";
 const MELAMELA_VOLCANO_DUNGEON_ID = "melamela-volcano";
 const HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID = "hira-hira-snow-glacier-cave";
 const MYSTIC_TOWER_DUNGEON_ID = "mystic-tower-dark-ruins";
+const SAKURA_FESTIVAL_DUNGEON_ID = "sakura-festival";
+const SAKURA_FESTIVAL_INFINITY_DUNGEON_ID = "sakura-festival-infinity";
 const ICE_GUARDIAN_BOSS_ID = "ice-guardian";
 const SEWER_WATERWAY_CONVERSION_CHANCE = 0.5;
 const SEWER_CRYSTAL_TILES_PER_FLOOR = 1;
@@ -2078,6 +2078,28 @@ const DUNGEON_CONFIGS = Object.freeze({
     crystalTilesPerFloor:10,waterwayConversionChance:0.10,airFloorChance:0.10,
     bossFloor:46,bossId:"light-guardian",bossPending:false,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
+  }),
+  /* Extra dungeons are registered for runtime/save validation, but excluded from
+     the seven-dungeon linear progression by getOrderedDungeonConfigs(). */
+  [SAKURA_FESTIVAL_DUNGEON_ID]:Object.freeze({
+    id:SAKURA_FESTIVAL_DUNGEON_ID,name:"サクラフェスティバル",isExtraDungeon:true,progressionOrder:3,
+    finalFloor:100,direction:"up",musicId:"sakura-festival",monsterSpawnRatePercent:100,
+    monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
+    boostMonsters:true,boostRatesPercent:Object.freeze({yellow:15,red:3,rainbow:1.5}),
+    crystalTilesPerFloor:10,gargoyleShopChancePercent:30,
+    enemyHpMultiplier:0.8,experienceMultiplier:2,dropRateMultiplier:2,recruitmentRateMultiplier:2,
+    monsterHouseForbidden:true,monsterIdentificationForbidden:true,noWaterAirFloors:true,
+    restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
+  }),
+  [SAKURA_FESTIVAL_INFINITY_DUNGEON_ID]:Object.freeze({
+    id:SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,name:"サクラフェスティバル∞",isExtraDungeon:true,progressionOrder:3,
+    finalFloor:999,direction:"up",musicId:"sakura-festival",monsterSpawnRatePercent:100,
+    monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
+    boostMonsters:true,boostRatesPercent:Object.freeze({yellow:25,red:5,rainbow:2.5}),
+    crystalTilesPerFloor:10,gargoyleShopChancePercent:30,
+    enemyHpMultiplier:0.8,experienceMultiplier:4,dropRateMultiplier:4,recruitmentRateMultiplier:3,
+    monsterHouseForbidden:true,monsterIdentificationForbidden:true,noWaterAirFloors:true,
+    restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   })
 });
 
@@ -2085,7 +2107,8 @@ const DUNGEON_CONFIGS = Object.freeze({
    always available; every later dungeon requires the immediately previous
    registered dungeon to have been cleared at least once. */
 function getOrderedDungeonConfigs(){
-  return Object.values(DUNGEON_CONFIGS).slice().sort((a,b)=>(a.progressionOrder||0)-(b.progressionOrder||0));
+  return Object.values(DUNGEON_CONFIGS).filter(config=>config&&config.isExtraDungeon!==true)
+    .slice().sort((a,b)=>(a.progressionOrder||0)-(b.progressionOrder||0));
 }
 function normalizeClearedDungeonIds(ids){
   if(!Array.isArray(ids))return [];
@@ -3763,8 +3786,10 @@ function rollMonsterDrop(monster,randomFn=Math.random,options={}){
   const goldMultiplier=Number.isFinite(special.monsterGoldDropMultiplier)?special.monsterGoldDropMultiplier:1;
   const ringItemMultiplier=Number.isFinite(getEquippedRingSpecial("monsterItemDropMultiplier"))?getEquippedRingSpecial("monsterItemDropMultiplier"):1;
   const itemMultiplier=(Number.isFinite(special.monsterItemDropMultiplier)?special.monsterItemDropMultiplier:1)*ringItemMultiplier;
-  const goldThreshold=(MONSTER_GOLD_DROP_RATE_PERCENT/100)*goldMultiplier;
-  const itemThreshold=(MONSTER_ITEM_DROP_RATE_PERCENT/100)*itemMultiplier;
+  const extraDropMultiplier=getDungeonConfig(options.dungeonId||state.dungeonId)?.isExtraDungeon===true
+    ?Math.max(1,Number(getDungeonConfig(options.dungeonId||state.dungeonId).dropRateMultiplier)||1):1;
+  const goldThreshold=(MONSTER_GOLD_DROP_RATE_PERCENT/100)*goldMultiplier*extraDropMultiplier;
+  const itemThreshold=(MONSTER_ITEM_DROP_RATE_PERCENT/100)*itemMultiplier*extraDropMultiplier;
   const outcomeRoll=randomFn();
   if(!Number.isFinite(outcomeRoll) || outcomeRoll<0 || outcomeRoll>=1) return null;
   if(outcomeRoll<goldThreshold){
@@ -16704,7 +16729,7 @@ function runDungeonTests(){
     const musicButton=document.getElementById("title-bgm-btn");
     const oggHeader=typeof SAKURA_THEME_OGG_URL==="string"&&SAKURA_THEME_OGG_URL.endsWith("sakura-theme.ogg");
     const mp3Present=typeof SAKURA_THEME_MP3_URL==="string"&&SAKURA_THEME_MP3_URL.endsWith("sakura-theme.mp3")&&
-      Object.keys(DUNGEON_THEME_MP3_URLS).length===7;
+      Object.keys(DUNGEON_THEME_MP3_URLS).length===8;
     const audioApi=typeof startTitleTheme==="function"&&typeof stopTitleTheme==="function"&&
       typeof toggleTitleTheme==="function"&&SAKURA_THEME_DURATION_SECONDS>=119&&SAKURA_THEME_DURATION_SECONDS<=121;
     const stopOnEntry=typeof startGame==="function"&&startGame.toString().includes("stopTitleTheme()");
@@ -17049,8 +17074,8 @@ function runDungeonTests(){
   // TEST-492: all five dungeon themes resolve to external Ogg/MP3 assets and retain looping playback.
   {
     const validAssetPath=(value,ext)=>typeof value==="string"&&value.startsWith("assets/audio/")&&value.endsWith(ext);
-    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===7&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
-    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===7&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
+    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===8&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
+    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===8&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
     const nativeLoop=createExternalMp3Audio.toString().includes("audio.loop=true")&&createExternalMp3Audio.toString().includes("audio.src=sourceUrl");
     const fetchDecode=typeof v115DecodeExternalMusic==="function"&&v115DecodeExternalMusic.toString().includes("response.arrayBuffer()");
     const ok=oggOk&&mp3Ok&&nativeLoop&&fetchDecode&&typeof startDungeonTheme==="function"&&typeof stopDungeonTheme==="function"&&startDungeonTheme.toString().includes("source.loop=true");
@@ -18657,7 +18682,7 @@ function runDungeonTests(){
     const stopWrapper=stopDungeonTheme.toString(),stopDelegate=typeof v110LegacyStopDungeonTheme==="function"?v110LegacyStopDungeonTheme.toString():"";
     const nativeRoute=wrapper.includes("v110LegacyStartDungeonTheme(fromUserGesture)")&&delegate.includes("startNativeDungeonThemeAudio(musicId)");
     const pauseRoute=stopWrapper.includes("v110LegacyStopDungeonTheme()")&&stopDelegate.includes("dungeonThemeNativeAudio.pause()")&&stopDelegate.includes("dungeonThemeNativeAudio.currentTime=0");
-    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===7&&nativeRoute&&
+    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===8&&nativeRoute&&
       startNativeDungeonThemeAudio.toString().includes("DUNGEON_THEME_MP3_URLS[musicId]")&&
       startNativeDungeonThemeAudio.toString().includes("createExternalMp3Audio(sourceUrl")&&pauseRoute;
     results.push({name:"TEST-604 7ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
@@ -29128,7 +29153,8 @@ const DUNGEON_THEME_OGG_URLS=Object.freeze({
   [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.ogg",
   [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.ogg",
   [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.ogg",
-  "mystic-tower":"assets/audio/mystic-tower.ogg"
+  "mystic-tower":"assets/audio/mystic-tower.ogg",
+  "sakura-festival":"assets/audio/sakura-festival.ogg"
 });
 
 /*
@@ -29144,7 +29170,8 @@ const DUNGEON_THEME_MP3_URLS=Object.freeze({
   [MISTY_VALLEY_DUNGEON_ID]:"assets/audio/misty-valley.mp3",
   [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.mp3",
   [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.mp3",
-  "mystic-tower":"assets/audio/mystic-tower.mp3"
+  "mystic-tower":"assets/audio/mystic-tower.mp3",
+  "sakura-festival":"assets/audio/sakura-festival.mp3"
 });
 let sakuraThemeAudioBuffer=null;
 let sakuraThemeDecodePromise=null;
@@ -29284,7 +29311,7 @@ function getSakuraMusicDiagnostics(){
     title:{native:isNativeMusicPlaying(sakuraThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(sakuraThemeNativeAudio),webAudio:!!sakuraThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",requested:sakuraThemeRequested},
     dungeon:{native:isNativeMusicPlaying(dungeonThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(dungeonThemeNativeAudio),webAudio:!!dungeonThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",musicId:dungeonThemeCurrentId||null},
     audioContextState:gameAudioContext?.state||"unavailable",
-    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===7
+    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===8
   };
 }
 window.getSakuraMusicDiagnostics=getSakuraMusicDiagnostics;
@@ -31866,16 +31893,19 @@ function v110GetShopRectFromTiles(){
 }
 function v110CanDungeonHaveGargoyleShop(dungeonId=state.dungeonId){
   const config=DUNGEON_CONFIGS[dungeonId];
-  return !!config&&Number.isInteger(config.progressionOrder)&&config.progressionOrder>=3;
+  return !!config&&(config.isExtraDungeon===true||Number.isInteger(config.progressionOrder)&&config.progressionOrder>=3);
 }
 function v110SetupGargoyleShopCarpet(tiles,player,companions,stairs){
   state.shopCarpetTiles=[];state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;
   state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];state.thiefActive=false;
   state.thiefSpawnProgress=0;state.shopMusicMode=null;state.shopExitPending=false;state.gargoyleShopWarpExit=null;
   if(!v110CanDungeonHaveGargoyleShop()||!Array.isArray(tiles))return false;
-  /* The 15% check is performed once for every generated floor, regardless of
-     whether a suitable room is ultimately found. */
-  if(Math.random()>=V110_GARGOYLE_SHOP_CHANCE)return false;
+  /* The configured check is performed once for every generated floor,
+     regardless of whether a suitable room is ultimately found. */
+  const configuredChance=Number.isFinite(getDungeonConfig(state.dungeonId)?.gargoyleShopChancePercent)
+    ?Math.max(0,Math.min(100,getDungeonConfig(state.dungeonId).gargoyleShopChancePercent))/100
+    :V110_GARGOYLE_SHOP_CHANCE;
+  if(Math.random()>=configuredChance)return false;
   const candidates=[];
   for(let y=1;y<=MAP_H-6;y++)for(let x=1;x<=MAP_W-6;x++){
     let allRoom=true;
@@ -34007,13 +34037,21 @@ createMonsterInstance=function(speciesId,x,y,options={}){
   const monster=v117CreateMonsterInstance(speciesId,x,y,options);
   if(!monster)return monster;
   const config=getDungeonConfig(state.dungeonId);
+  const isEnemy=state.scene==="dungeon"&&monster.hostile!==false&&monster.isShopkeeper!==true&&monster.faction!=="companion";
+  const enemyHpMultiplier=config.isExtraDungeon===true&&Number.isFinite(config.enemyHpMultiplier)
+    ?Math.max(0,Math.min(1,config.enemyHpMultiplier)):1;
+  if(isEnemy&&enemyHpMultiplier!==1){
+    monster.maxHp=Math.max(1,Math.floor(monster.maxHp*enemyHpMultiplier));
+    monster.hp=Math.max(1,Math.min(monster.maxHp,Math.floor(monster.hp*enemyHpMultiplier)));
+    monster.extraDungeonHpMultiplier=enemyHpMultiplier;
+  }
   let boostType=typeof options.boostType==="string"?options.boostType:null;
-  const canRoll=state.scene==="dungeon"&&config.boostMonsters===true&&config.progressionOrder>=4&&
-    monster.hostile!==false&&monster.isShopkeeper!==true&&monster.faction!=="companion";
+  const canRoll=state.scene==="dungeon"&&config.boostMonsters===true&&
+    (config.isExtraDungeon===true||config.progressionOrder>=4)&&isEnemy;
   if(!boostType&&canRoll)boostType=v143RollBoostTypeForDungeon(state.dungeonId,Math.random());
   const rule=V117_BOOST_RULES[boostType];
-  const canApplyBoost=monster.hostile!==false&&monster.faction!=="companion"&&monster.isShopkeeper!==true&&
-    state.scene==="dungeon"&&config.boostMonsters===true&&config.progressionOrder>=4;
+  const canApplyBoost=isEnemy&&state.scene==="dungeon"&&config.boostMonsters===true&&
+    (config.isExtraDungeon===true||config.progressionOrder>=4);
   if(rule&&canApplyBoost){
     const originalHp=monster.maxHp;
     monster.maxHp=Math.max(1,Math.floor(monster.maxHp*rule.hp));
@@ -34049,12 +34087,15 @@ const v117ValidateEnemyMonsterRecord=validateEnemyMonsterRecord;
 validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.player){
   if(!monster?.boostType)return v117ValidateEnemyMonsterRecord(monster,tiles,player);
   const rule=V117_BOOST_RULES[monster.boostType],species=MONSTER_SPECIES[monster.speciesId],config=getDungeonConfig(state.dungeonId);
-  if(!rule||!species||monster.hostile===false||monster.faction==="companion"||config.boostMonsters!==true||config.progressionOrder<4)return false;
-  const base={...monster,maxHp:species.maxHp,strength:species.strength,defense:species.defense,evasion:species.evasion,luck:species.luck,
-    expReward:species.expReward,hp:Math.min(species.maxHp,Math.max(1,Math.ceil(monster.hp/rule.hp))),recruitmentRate:species.recruitmentRate};
+  if(!rule||!species||monster.hostile===false||monster.faction==="companion"||config.boostMonsters!==true||
+     !(config.isExtraDungeon===true||config.progressionOrder>=4))return false;
+  const enemyHpMultiplier=config.isExtraDungeon===true&&Number.isFinite(config.enemyHpMultiplier)?config.enemyHpMultiplier:1;
+  const expectedBaseHp=Math.max(1,Math.floor(species.maxHp*enemyHpMultiplier));
+  const base={...monster,maxHp:expectedBaseHp,strength:species.strength,defense:species.defense,evasion:species.evasion,luck:species.luck,
+    expReward:species.expReward,hp:Math.min(expectedBaseHp,Math.max(1,Math.ceil(monster.hp/rule.hp))),recruitmentRate:species.recruitmentRate};
   delete base.boostType;
   if(!v117ValidateEnemyMonsterRecord(base,tiles,player))return false;
-  return monster.maxHp===Math.floor(species.maxHp*rule.hp)&&
+  return monster.maxHp===Math.floor(expectedBaseHp*rule.hp)&&
     monster.strength===Math.floor(species.strength*rule.stats)&&monster.defense===Math.floor(species.defense*rule.stats)&&
     monster.evasion===Math.floor(species.evasion*rule.stats)&&monster.luck===Math.floor(species.luck*rule.stats)&&
     monster.expReward===Math.floor(species.expReward*rule.exp)&&isIntegerInRange(monster.hp,1,monster.maxHp);
@@ -38885,8 +38926,16 @@ function applyConfiguredDungeonTerrainGeneration(tiles,dungeonId=state.dungeonId
 }
 function v143RollBoostTypeForDungeon(dungeonId,roll){
   const config=DUNGEON_CONFIGS[dungeonId];
-  if(!config||config.boostMonsters!==true||config.progressionOrder<4||!Number.isFinite(roll)||roll<0||roll>=1)return null;
-  if(roll<0.05)return "yellow";if(roll<0.06)return "red";if(roll<0.065)return "rainbow";return null;
+  if(!config||config.boostMonsters!==true||
+     !(config.isExtraDungeon===true||config.progressionOrder>=4)||!Number.isFinite(roll)||roll<0||roll>=1)return null;
+  const configured=config.boostRatesPercent;
+  const yellow=Number.isFinite(configured?.yellow)?Math.max(0,configured.yellow)/100:0.05;
+  const red=Number.isFinite(configured?.red)?Math.max(0,configured.red)/100:0.01;
+  const rainbow=Number.isFinite(configured?.rainbow)?Math.max(0,configured.rainbow)/100:0.005;
+  if(roll<yellow)return "yellow";
+  if(roll<yellow+red)return "red";
+  if(roll<yellow+red+rainbow)return "rainbow";
+  return null;
 }
 /* Preserve v117's boost formulas, changing only the eligible dungeon/rates. */
 function v143ShouldSuppressGargoyleShop(dungeonId=state.dungeonId,floor=state.floor){return dungeonId===MELAMELA_VOLCANO_DUNGEON_ID&&floor===29;}
@@ -51513,7 +51562,505 @@ function v178NormalizeFloorItemTileOccupancy(){
 })();
 
 
+/* =====================================================================
+   v0.182.0 — Extra dungeons: Sakura Festival / Sakura Festival Infinity
+   These are separate bonus dungeons and do not join the seven-dungeon
+   progression. All bonuses are applied through existing common combat,
+   spawn, capture and persistence paths.
+===================================================================== */
+(()=>{
+  "use strict";
+  const V182_VERSION="v0.182.0";
+  const V182_EXTRA_IDS=Object.freeze([SAKURA_FESTIVAL_DUNGEON_ID,SAKURA_FESTIVAL_INFINITY_DUNGEON_ID]);
+  const V182_ENTRY_FEES=Object.freeze({
+    [SAKURA_FESTIVAL_DUNGEON_ID]:50000,
+    [SAKURA_FESTIVAL_INFINITY_DUNGEON_ID]:100000
+  });
+  const v182Config=id=>DUNGEON_CONFIGS[id]||null;
+  const v182IsExtra=id=>v182Config(id)?.isExtraDungeon===true;
+  const v182EntryFee=id=>V182_ENTRY_FEES[id]||0;
+  const v182IsEnemyActor=actor=>!!actor&&actor.hostile!==false&&actor.faction!=="companion"&&actor.isShopkeeper!==true&&actor.isBoss!==true;
+
+  // Keep Monster Houses and unidentified enemy presentation disabled even if
+  // the common progression-order rules are changed by a later dungeon patch.
+  const v182LegacyHouseEligibility=v142IsMonsterHouseDungeonEligible;
+  v142IsMonsterHouseDungeonEligible=function(dungeonId=state.dungeonId){
+    const config=DUNGEON_CONFIGS[dungeonId];
+    if(config?.monsterHouseForbidden===true)return false;
+    return !!config&&Number.isInteger(config.progressionOrder)&&
+      config.progressionOrder>=V142_MONSTER_HOUSE_FIRST_DUNGEON_ORDER;
+  };
+  const v182LegacyIdentificationDungeon=v151IsMonsterIdentificationDungeon;
+  v151IsMonsterIdentificationDungeon=function(dungeonId=state.dungeonId){
+    if(v182Config(dungeonId)?.monsterIdentificationForbidden===true)return false;
+    return v182LegacyIdentificationDungeon(dungeonId);
+  };
+  const v182LegacyTerrainGeneration=applyConfiguredDungeonTerrainGeneration;
+  applyConfiguredDungeonTerrainGeneration=function(tiles,dungeonId=state.dungeonId,randomFn=Math.random){
+    if(v182Config(dungeonId)?.noWaterAirFloors===true)
+      return {converted:false,terrain:null,conversionCount:0,roll:null,extraDungeonTerrainBlocked:true};
+    return v182LegacyTerrainGeneration(tiles,dungeonId,randomFn);
+  };
+
+  // The default split handler treats species HP as unmodified. Reapply the
+  // extra-dungeon enemy HP coefficient after it has computed a split child,
+  // preserving the parent's damage ratio and the child's independent boost.
+  const v182LegacyApplySplitBoost=v117ApplyIndependentSplitBoost;
+  v117ApplyIndependentSplitBoost=function(clone,parent,startsAtFullHp=false){
+    const ratio=Number.isFinite(parent?.maxHp)&&parent.maxHp>0
+      ?Math.max(0,Math.min(1,parent.hp/parent.maxHp)):1;
+    const result=v182LegacyApplySplitBoost(clone,parent,startsAtFullHp);
+    const config=v182Config(state.dungeonId);
+    if(result&&state.scene==="dungeon"&&config&&v182IsEnemyActor(clone)){
+      const species=MONSTER_SPECIES[clone.speciesId];
+      const hpMultiplier=Number.isFinite(config.enemyHpMultiplier)?config.enemyHpMultiplier:1;
+      if(species&&hpMultiplier!==1){
+        const unboostedMax=Math.max(1,Math.floor(species.maxHp*hpMultiplier));
+        const boost=V117_BOOST_RULES[clone.boostType]?.hp||1;
+        const adjustedMax=Math.max(1,Math.floor(unboostedMax*boost));
+        clone.maxHp=adjustedMax;
+        clone.hp=startsAtFullHp?adjustedMax:Math.max(1,Math.min(adjustedMax,Math.floor(ratio*adjustedMax)));
+        clone.extraDungeonHpMultiplier=hpMultiplier;
+        if(clone.boostType)clone.boostBaseMaxHp=unboostedMax;
+      }
+    }
+    return result;
+  };
+
+  // Extra experience multiplies the final enemy reward, after any boost-type
+  // experience modifier already represented on the actor.
+  const v182LegacyExperienceReward=getMonsterExperienceReward;
+  getMonsterExperienceReward=function(monster){
+    const reward=v182LegacyExperienceReward(monster);
+    if(state.scene!=="dungeon")return reward;
+    const multiplier=Number(v182Config(state.dungeonId)?.experienceMultiplier)||1;
+    return Math.max(0,Math.floor(reward*multiplier));
+  };
+
+  // Boost recruitment first (existing behavior), then apply the extra-dungeon
+  // recruitment multiplier to that final percentage. A zero rate stays zero.
+  const v182LegacyRecruitmentChance=calculateMonsterRecruitmentChancePercent;
+  calculateMonsterRecruitmentChancePercent=function(monster,playerLevel=state.status.level){
+    const chance=v182LegacyRecruitmentChance(monster,playerLevel);
+    if(state.scene!=="dungeon"||monster?.isBoss===true||monster?.hostile===false)return chance;
+    const multiplier=Number(v182Config(state.dungeonId)?.recruitmentRateMultiplier)||1;
+    return Math.max(0,Math.min(100,chance*multiplier));
+  };
+
+  // When a festival enemy is successfully captured, the 0.8 enemy-only HP
+  // penalty is removed. Boosted actors still pass through v117's existing
+  // normalization, which restores their species' ordinary stats as well.
+  const v182LegacyCaptureMonsterWithPot=captureMonsterWithPot;
+  captureMonsterWithPot=function(potId,ordinal,randomFn=Math.random){
+    const target=findPotCaptureTarget(getPotDefinition(potId)?.special?.captureRange||0);
+    const monster=target?.monster;
+    const config=v182Config(state.dungeonId);
+    if(!monster||state.scene!=="dungeon"||!config||!v182IsEnemyActor(monster))
+      return v182LegacyCaptureMonsterWithPot(potId,ordinal,randomFn);
+    const species=MONSTER_SPECIES[monster.speciesId];
+    if(!species||!Number.isFinite(config.enemyHpMultiplier)||config.enemyHpMultiplier===1)
+      return v182LegacyCaptureMonsterWithPot(potId,ordinal,randomFn);
+    const saved={hp:monster.hp,maxHp:monster.maxHp,extraDungeonHpMultiplier:monster.extraDungeonHpMultiplier};
+    monster.maxHp=species.maxHp;
+    monster.hp=species.maxHp;
+    delete monster.extraDungeonHpMultiplier;
+    const result=v182LegacyCaptureMonsterWithPot(potId,ordinal,randomFn);
+    if(state.monsters.includes(monster)){
+      monster.hp=saved.hp;monster.maxHp=saved.maxHp;
+      if(saved.extraDungeonHpMultiplier!==undefined)monster.extraDungeonHpMultiplier=saved.extraDungeonHpMultiplier;
+    }
+    return result;
+  };
+
+  // Save validation must know which dungeon's runtime enemy HP convention is
+  // being checked. The record marker also permits direct validation calls.
+  const v182LegacyEnemyValidator=validateEnemyMonsterRecord;
+  let v182ValidatingNormalizedEnemy=false;
+  validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.player){
+    // Delegate normalized records through the complete pre-v182 validator
+    // chain; the guard prevents this extra-dungeon adapter from re-entering.
+    if(v182ValidatingNormalizedEnemy)return v182LegacyEnemyValidator(monster,tiles,player);
+    const marker=monster?.extraDungeonHpMultiplier;
+    const config=v182Config(state.dungeonId);
+    const multiplier=Number.isFinite(marker)?marker:(config?.enemyHpMultiplier||1);
+    if(multiplier!==1&&monster&&v182IsEnemyActor(monster)){
+      const species=MONSTER_SPECIES[monster.speciesId];
+      if(!species)return false;
+      if(monster.boostType){
+        const rule=V117_BOOST_RULES[monster.boostType];
+        if(!rule||config?.boostMonsters!==true||
+          monster.maxHp!==Math.max(1,Math.floor(Math.max(1,Math.floor(species.maxHp*multiplier))*rule.hp))||
+          !isIntegerInRange(monster.hp,1,monster.maxHp)||monster.level!==species.level||
+          monster.strength!==Math.floor(species.strength*rule.stats)||monster.defense!==Math.floor(species.defense*rule.stats)||
+          monster.evasion!==Math.floor(species.evasion*rule.stats)||monster.luck!==Math.floor(species.luck*rule.stats)||
+          monster.expReward!==Math.floor(species.expReward*rule.exp)||monster.recruitmentRate!==species.recruitmentRate)return false;
+        const normalized={...monster,level:species.level,maxHp:species.maxHp,hp:species.maxHp,
+          strength:species.strength,defense:species.defense,evasion:species.evasion,luck:species.luck,
+          expReward:species.expReward,recruitmentRate:species.recruitmentRate};
+        delete normalized.boostType;delete normalized.boostBaseMaxHp;delete normalized.extraDungeonHpMultiplier;
+        v182ValidatingNormalizedEnemy=true;
+        try{return v182LegacyEnemyValidator(normalized,tiles,player);}
+        finally{v182ValidatingNormalizedEnemy=false;}
+      }
+      const expectedMax=Math.max(1,Math.floor(species.maxHp*multiplier));
+      if(monster.maxHp!==expectedMax||!isIntegerInRange(monster.hp,1,expectedMax))return false;
+      const normalized={...monster,maxHp:species.maxHp,hp:Math.max(1,Math.min(species.maxHp,Math.ceil(monster.hp/multiplier)))};
+      delete normalized.extraDungeonHpMultiplier;
+      v182ValidatingNormalizedEnemy=true;
+      try{return v182LegacyEnemyValidator(normalized,tiles,player);}
+      finally{v182ValidatingNormalizedEnemy=false;}
+    }
+    return v182LegacyEnemyValidator(monster,tiles,player);
+  };
+  // Portable backup / autosave validation supplies the target dungeon through
+  // data.dungeonId; temporarily expose it to the legacy monster validator.
+  const v182LegacyApplySavedGame=applySavedGame;
+  applySavedGame=function(data,...args){
+    const result=v182LegacyApplySavedGame(data,...args);
+    if(result&&data?.scene==="dungeon"&&v182IsExtra(data.dungeonId)&&Array.isArray(data.monsters)){
+      const savedById=new Map(data.monsters.filter(monster=>monster&&typeof monster.id==="string").map(monster=>[monster.id,monster]));
+      for(const actor of state.monsters||[]){
+        const saved=savedById.get(actor.id);
+        if(!saved||!v182IsEnemyActor(actor))continue;
+        // Restore the exact in-save HP and boost-adjusted combat values, rather
+        // than allowing the spawn initializer to apply the dungeon modifier twice.
+        for(const key of ["hp","maxHp","strength","defense","evasion","luck","expReward","recruitmentRate"]){
+          if(Number.isSafeInteger(saved[key]))actor[key]=saved[key];
+        }
+        if(saved.boostType)actor.boostType=saved.boostType;else delete actor.boostType;
+        actor.extraDungeonHpMultiplier=Number(v182Config(data.dungeonId)?.enemyHpMultiplier)||0.8;
+      }
+    }
+    return result;
+  };
+
+  const v182LegacyValidateSaveData=validateSaveData;
+  validateSaveData=function(data){
+    // Delegate all existing schema checks unchanged, including identifiedMonsterSpeciesIds,
+    // partyOverflowConfusion, V170_CAVE_CORRIDOR_START_X and v170BaseValidateSaveData(copy).
+    if(!data||data.scene!=="dungeon"||typeof data.dungeonId!=="string")return v182LegacyValidateSaveData(data);
+    const previous=state.dungeonId;
+    state.dungeonId=data.dungeonId;
+    try{return v182LegacyValidateSaveData(data);}
+    finally{state.dungeonId=previous;}
+  };
+
+  // A distinct menu block appears beneath the seven numbered dungeons. Each
+  // card lists the exceptional boosts before a player is asked to pay entry.
+  let v182ExtraSection=document.getElementById("v182-extra-dungeon-section");
+  if(villageDungeonPanel&&!v182ExtraSection){
+    v182ExtraSection=document.createElement("section");
+    v182ExtraSection.id="v182-extra-dungeon-section";
+    v182ExtraSection.className="v182-extra-section";
+    v182ExtraSection.innerHTML=`
+      <div class="v182-extra-heading"><span class="v182-extra-kicker">BONUS ADVENTURE</span><h2>エクストラダンジョン</h2>
+        <p>通常の7つのダンジョンとは別枠の特別な冒険です。ゲーム開始直後から挑戦できます。</p></div>
+      <div class="v182-extra-grid">
+        <article class="v182-extra-card" data-extra-dungeon="${SAKURA_FESTIVAL_DUNGEON_ID}">
+          <h3>🌸 サクラフェスティバル</h3><p class="v182-extra-subtitle">登りダンジョン・全100階</p>
+          <p class="v182-extra-fee">入場料 <strong>50,000G</strong></p>
+          <ul>
+            <li>敵モンスターHP <strong>0.8倍</strong></li><li>獲得経験値 <strong>2倍</strong></li>
+            <li>アイテム・ゴールドドロップ率 <strong>2倍</strong></li>
+            <li>モンスター勧誘率 <strong>2倍</strong></li>
+            <li>ブースト出現率 3倍：黄15%・赤3%・虹1.5%</li>
+            <li>ショップ出現率 <strong>30%</strong>／水晶あり</li>
+          </ul>
+          <p class="v182-extra-note">ボス・モンスターハウス・未識別モンスターなし。水路・空中フロアなし。通路の視界良好。</p>
+          <button type="button" class="v182-extra-enter-btn" data-enter-extra="${SAKURA_FESTIVAL_DUNGEON_ID}">挑戦する（50,000G）</button>
+        </article>
+        <article class="v182-extra-card v182-extra-infinity" data-extra-dungeon="${SAKURA_FESTIVAL_INFINITY_DUNGEON_ID}">
+          <h3>🌸 サクラフェスティバル∞</h3><p class="v182-extra-subtitle">登りダンジョン・全999階</p>
+          <p class="v182-extra-fee">入場料 <strong>100,000G</strong></p>
+          <ul>
+            <li>敵モンスターHP <strong>0.8倍</strong></li><li>獲得経験値 <strong>4倍</strong></li>
+            <li>アイテム・ゴールドドロップ率 <strong>4倍</strong></li>
+            <li>モンスター勧誘率 <strong>3倍</strong></li>
+            <li>ブースト出現率 5倍：黄25%・赤5%・虹2.5%</li>
+            <li>ショップ出現率 <strong>30%</strong>／水晶あり</li>
+          </ul>
+          <p class="v182-extra-note">ボス・モンスターハウス・未識別モンスターなし。水路・空中フロアなし。通路の視界良好。</p>
+          <button type="button" class="v182-extra-enter-btn" data-enter-extra="${SAKURA_FESTIVAL_INFINITY_DUNGEON_ID}">挑戦する（100,000G）</button>
+        </article>
+      </div>
+    `;
+    villageDungeonPanel.appendChild(v182ExtraSection);
+    v182ExtraSection.querySelectorAll("[data-enter-extra]").forEach(button=>{
+      button.addEventListener("click",()=>startDungeonFromVillage(button.dataset.enterExtra));
+    });
+  }
+
+  // Explicit Yes / No entry dialog. The wallet is state.gold only; warehouse
+  // gold is deliberately never consulted by the affordability check.
+  let v182EntryDialog=document.getElementById("v182-extra-entry-dialog");
+  if(!v182EntryDialog){
+    v182EntryDialog=document.createElement("div");
+    v182EntryDialog.id="v182-extra-entry-dialog";
+    v182EntryDialog.hidden=true;
+    v182EntryDialog.setAttribute("role","presentation");
+    v182EntryDialog.innerHTML=`<div class="v182-entry-panel" role="dialog" aria-modal="true" aria-labelledby="v182-entry-question">
+      <h2 id="v182-entry-title">エクストラダンジョンへの挑戦</h2>
+      <p id="v182-entry-question"></p><p id="v182-entry-detail">入場料はサクラが現在持っている所持金から支払います。倉庫のお金は使用できません。</p>
+      <div class="v182-entry-actions"><button type="button" id="v182-entry-yes">はい</button><button type="button" id="v182-entry-no">いいえ</button></div>
+    </div>`;
+    document.body.appendChild(v182EntryDialog);
+  }
+  let v182PendingEntryId=null;
+  let v182AuthorizedEntryId=null;
+  function v182OpenEntryDialog(dungeonId){
+    const config=v182Config(dungeonId),fee=v182EntryFee(dungeonId);
+    if(!config||!fee||state.scene!=="village")return false;
+    v182PendingEntryId=dungeonId;
+    const question=document.getElementById("v182-entry-question");
+    if(question)question.textContent=`入場料に${fee.toLocaleString("ja-JP")}Gがかかりますが入場しますか？`;
+    const title=document.getElementById("v182-entry-title");
+    if(title)title.textContent=`「${config.name}」へ入場しますか？`;
+    v182EntryDialog.hidden=false;
+    document.getElementById("v182-entry-yes")?.focus();
+    return true;
+  }
+  function v182CloseEntryDialog(){
+    if(v182EntryDialog)v182EntryDialog.hidden=true;
+    v182PendingEntryId=null;
+  }
+  const v182LegacyStartDungeonFromVillage=startDungeonFromVillage;
+  startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID){
+    // Preserve existing transition contract: stopTitleTheme(), generateDungeon(),
+    // autoSaveGame("dungeon-entry"), state.dungeonId=dungeonId; and the sewer-only
+    // UNDERWATER_SEWER_DUNGEON_ID active<MAX_ACTIVE_COMPANIONS restriction remain in the base launcher.
+    // The carried party continues through state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS).
+    if(!v182IsExtra(dungeonId))return v182LegacyStartDungeonFromVillage(dungeonId);
+    const fee=v182EntryFee(dungeonId);
+    if(v182AuthorizedEntryId!==dungeonId){v182OpenEntryDialog(dungeonId);return false;}
+    v182AuthorizedEntryId=null;
+    if(state.scene!=="village")return false;
+    if(!Number.isSafeInteger(state.gold)||state.gold<fee){
+      setVillageNotice("入場料が足りないので入れません");
+      renderVillageOverview();
+      return false;
+    }
+    state.gold-=fee;
+    let started=false;
+    try{started=v182LegacyStartDungeonFromVillage(dungeonId)===true;}
+    catch(error){
+      state.gold+=fee;
+      renderVillageOverview();
+      setVillageNotice("入場処理に失敗しました。入場料は返金しました。");
+      saveVillageGame("extra-dungeon-entry-refund",false);
+      console.error("エクストラダンジョンの入場処理に失敗しました。",error);
+      return false;
+    }
+    if(!started){
+      state.gold+=fee;
+      renderVillageOverview();
+      setVillageNotice("入場できませんでした。入場料は返金しました。");
+      saveVillageGame("extra-dungeon-entry-refund",false);
+      return false;
+    }
+    return true;
+  };
+  document.getElementById("v182-entry-yes")?.addEventListener("click",()=>{
+    const id=v182PendingEntryId;
+    if(!id)return;
+    v182CloseEntryDialog();
+    v182AuthorizedEntryId=id;
+    startDungeonFromVillage(id);
+  });
+  document.getElementById("v182-entry-no")?.addEventListener("click",()=>{
+    v182CloseEntryDialog();
+    setVillageNotice("エクストラダンジョンへの入場をキャンセルしました。");
+  });
+  v182EntryDialog.addEventListener("click",event=>{
+    if(event.target===v182EntryDialog){v182CloseEntryDialog();setVillageNotice("エクストラダンジョンへの入場をキャンセルしました。");}
+  });
+
+  // Original new park environment: cherry trees, blossoms, paper lanterns,
+  // grassy clearings and festival stone paths. Crystals retain their existing
+  // dedicated renderer and stairs retain an unmistakable goal marker.
+  function v182DrawFestivalWall(ctx,sx,sy,size,mapX,mapY){
+    const x=sx*size,y=sy*size,seed=tileHash(mapX*17+23,mapY*29+7);
+    ctx.save();
+    ctx.fillStyle="#102b25";ctx.fillRect(x,y-size*.16,size,size*1.16);
+    const canopy=ctx.createLinearGradient(x,y-size*.18,x+size,y+size*.8);
+    canopy.addColorStop(0,"#315b42");canopy.addColorStop(.48,"#234c3b");canopy.addColorStop(1,"#142f29");
+    ctx.fillStyle=canopy;ctx.fillRect(x+size*.025,y-size*.12,size*.95,size*1.08);
+    // A shaded trunk and a low branch break up the blossom canopy.
+    ctx.fillStyle="#523729";ctx.fillRect(x+size*(.43+seed*.1),y+size*.34,size*.13,size*.72);
+    ctx.strokeStyle="#654536";ctx.lineWidth=Math.max(1,size*.075);ctx.lineCap="round";
+    ctx.beginPath();ctx.moveTo(x+size*.50,y+size*.55);ctx.quadraticCurveTo(x+size*.22,y+size*.35,x+size*.13,y+size*.20);
+    ctx.moveTo(x+size*.51,y+size*.48);ctx.quadraticCurveTo(x+size*.77,y+size*.25,x+size*.91,y+size*.18);ctx.stroke();
+    const clusters=[[-.04,.12,.30],[.22,.05,.30],[.48,.01,.28],[.74,.09,.30],[.91,.23,.24],[.16,.34,.24],[.69,.34,.23]];
+    for(let i=0;i<clusters.length;i++){
+      const [cx,cy,r]=clusters[i],dx=(tileHash(mapX+i*5,mapY-i*3)-.5)*.05;
+      ctx.fillStyle=["#d86f9b","#f2a5bd","#f7c6d4","#b9507c"][i%4];
+      ctx.beginPath();ctx.arc(x+size*(cx+dx),y+size*cy,size*r,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="rgba(255,235,241,.58)";
+      for(let k=0;k<3;k++){
+        const a=(k/3)*Math.PI*2+.25;
+        ctx.beginPath();ctx.arc(x+size*(cx+dx)+Math.cos(a)*size*r*.46,y+size*cy+Math.sin(a)*size*r*.46,size*r*.18,0,Math.PI*2);ctx.fill();
+      }
+    }
+    if(seed>.48){
+      const lx=x+size*(.14+seed*.58),ly=y+size*.66;
+      ctx.strokeStyle="#513627";ctx.lineWidth=Math.max(1,size*.018);ctx.beginPath();ctx.moveTo(lx,ly-size*.23);ctx.lineTo(lx,ly);ctx.stroke();
+      ctx.fillStyle="#e5a84c";ctx.fillRect(lx-size*.075,ly-size*.24,size*.15,size*.16);
+      ctx.fillStyle="rgba(255,220,133,.35)";ctx.fillRect(lx-size*.11,ly-size*.27,size*.22,size*.22);
+    }
+    ctx.restore();
+  }
+  function v182DrawFestivalFloor(ctx,sx,sy,size,mapX,mapY,tileType){
+    if(tileType===TILE.CRYSTAL){v182LegacyDrawFloor(ctx,sx,sy,size,mapX,mapY,tileType);return;}
+    const x=sx*size,y=sy*size,seed=tileHash(mapX*31+9,mapY*13+41);
+    ctx.save();
+    if(tileType===TILE.CORRIDOR){
+      ctx.fillStyle="#59443c";ctx.fillRect(x,y,size,size);
+      const grad=ctx.createLinearGradient(x,y,x+size,y+size);
+      grad.addColorStop(0,"#e2c6a5");grad.addColorStop(.55,"#cda989");grad.addColorStop(1,"#9b795f");
+      ctx.fillStyle=grad;ctx.fillRect(x+size*.06,y+size*.06,size*.88,size*.88);
+      ctx.strokeStyle="rgba(87,58,48,.60)";ctx.lineWidth=Math.max(1,size*.025);ctx.strokeRect(x+size*.08,y+size*.08,size*.84,size*.84);
+      ctx.strokeStyle="rgba(255,242,219,.28)";ctx.beginPath();ctx.moveTo(x+size*.18,y+size*.22);ctx.lineTo(x+size*.82,y+size*.22);ctx.moveTo(x+size*.18,y+size*.78);ctx.lineTo(x+size*.82,y+size*.78);ctx.stroke();
+    }else{
+      ctx.fillStyle="#284c36";ctx.fillRect(x,y,size,size);
+      const grass=ctx.createLinearGradient(x,y,x+size,y+size);
+      grass.addColorStop(0,"#91aa68");grass.addColorStop(.5,"#6f965c");grass.addColorStop(1,"#4e764d");
+      ctx.fillStyle=grass;ctx.fillRect(x+size*.035,y+size*.035,size*.93,size*.93);
+      ctx.strokeStyle="rgba(30,69,43,.45)";ctx.lineWidth=Math.max(1,size*.02);ctx.strokeRect(x+size*.035,y+size*.035,size*.93,size*.93);
+      if(tileType===TILE.STAIRS){
+        ctx.fillStyle="#75442d";ctx.fillRect(x+size*.20,y+size*.18,size*.60,size*.18);
+        ctx.fillStyle="#b52f55";ctx.fillRect(x+size*.25,y+size*.22,size*.50,size*.58);
+        ctx.fillStyle="#f0ca70";ctx.fillRect(x+size*.18,y+size*.18,size*.64,size*.07);
+        ctx.fillRect(x+size*.27,y+size*.75,size*.46,size*.07);
+        ctx.fillStyle="#fff0bd";ctx.fillRect(x+size*.44,y+size*.34,size*.12,size*.42);
+        ctx.strokeStyle="#6d3b2a";ctx.lineWidth=Math.max(1,size*.035);ctx.strokeRect(x+size*.25,y+size*.22,size*.50,size*.58);
+      }else{
+        // Fine grass blades and petals are deterministic per map coordinate.
+        ctx.strokeStyle="rgba(224,244,184,.38)";ctx.lineWidth=Math.max(.6,size*.012);
+        ctx.beginPath();ctx.moveTo(x+size*.18,y+size*.64);ctx.lineTo(x+size*.21,y+size*.53);ctx.moveTo(x+size*.76,y+size*.38);ctx.lineTo(x+size*.79,y+size*.27);ctx.stroke();
+      }
+    }
+    if(tileType!==TILE.STAIRS){
+      for(let i=0;i<3;i++){
+        const px=x+size*(.16+((seed+i*.271)%1)*.68),py=y+size*(.16+((tileHash(mapX+i+7,mapY-i*2)+.17)%1)*.68);
+        ctx.fillStyle=i===0?"#f8d2dc":i===1?"#e98eae":"#fff0e9";
+        ctx.beginPath();ctx.ellipse(px,py,size*.045,size*.026,(seed+i)*2,0,Math.PI*2);ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+  const v182LegacyDrawWall=drawWallTile;
+  const v182LegacyDrawFloor=drawFloorTile;
+  drawWallTile=function(ctx,sx,sy,size,mapX,mapY){
+    if(v182IsExtra(state.dungeonId)){v182DrawFestivalWall(ctx,sx,sy,size,mapX,mapY);return;}
+    return v182LegacyDrawWall(ctx,sx,sy,size,mapX,mapY);
+  };
+  drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType){
+    if(v182IsExtra(state.dungeonId)){v182DrawFestivalFloor(ctx,sx,sy,size,mapX,mapY,tileType);return;}
+    return v182LegacyDrawFloor(ctx,sx,sy,size,mapX,mapY,tileType);
+  };
+  const v182LegacyMinimapTileColor=minimapTileColor;
+  minimapTileColor=function(tileType){
+    if(v182IsExtra(state.dungeonId)){
+      if(tileType===TILE.WALL)return "rgba(37,79,53,0.94)";
+      if(tileType===TILE.ROOM)return "rgba(127,164,94,0.94)";
+      if(tileType===TILE.CORRIDOR)return "rgba(207,174,143,0.96)";
+      if(tileType===TILE.STAIRS)return "rgba(255,222,139,0.99)";
+      if(tileType===TILE.CRYSTAL)return "rgba(151,245,247,0.99)";
+    }
+    return v182LegacyMinimapTileColor(tileType);
+  };
+
+  // Compact, responsive festival treatment without touching the established
+  // village or game canvas layouts.
+  const style=document.createElement("style");
+  style.id="v182-extra-dungeon-layer-styles";
+  style.textContent=`
+    #v182-extra-dungeon-section{margin-top:20px;padding:14px;border:2px solid #c56f9a;border-radius:10px;background:linear-gradient(145deg,rgba(58,41,53,.96),rgba(23,39,34,.98));box-shadow:inset 0 0 0 2px rgba(255,220,235,.06);}
+    #v182-extra-dungeon-section .v182-extra-heading{text-align:center;margin-bottom:12px;}
+    #v182-extra-dungeon-section .v182-extra-kicker{color:#ffc3d7;font-size:10px;font-weight:900;letter-spacing:.22em;}
+    #v182-extra-dungeon-section h2{margin:4px 0 6px;color:#ffd5e4;font-size:19px;}
+    #v182-extra-dungeon-section .v182-extra-heading p{margin:0;color:#e4d8d8;font-size:12px;line-height:1.6;}
+    #v182-extra-dungeon-section .v182-extra-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}
+    #v182-extra-dungeon-section .v182-extra-card{min-width:0;padding:12px;border:1px solid #9d6d7d;border-radius:7px;background:rgba(11,24,20,.72);color:#f4e9df;}
+    #v182-extra-dungeon-section .v182-extra-card h3{margin:0 0 4px;color:#ffe0eb;font-size:15px;line-height:1.35;}
+    #v182-extra-dungeon-section .v182-extra-subtitle{margin:0 0 7px;color:#d9c6a5;font-size:11px;}
+    #v182-extra-dungeon-section .v182-extra-fee{margin:7px 0;padding:6px 8px;border-radius:4px;background:rgba(221,163,90,.12);color:#ffdf9f;font-size:12px;}
+    #v182-extra-dungeon-section .v182-extra-fee strong{font-size:16px;color:#ffe8ae;}
+    #v182-extra-dungeon-section ul{margin:8px 0;padding-left:18px;color:#eee5dc;font-size:11px;line-height:1.65;}
+    #v182-extra-dungeon-section li strong{color:#ffdc9b;}
+    #v182-extra-dungeon-section .v182-extra-note{margin:7px 0 10px;color:#d2d9cc;font-size:10px;line-height:1.55;}
+    #v182-extra-dungeon-section .v182-extra-enter-btn{width:100%;min-height:46px;padding:8px;border:2px solid #e5b4c5;border-radius:5px;background:linear-gradient(#a44f70,#632b45);color:#fff6ed;font:inherit;font-size:12px;font-weight:900;touch-action:manipulation;}
+    #v182-extra-dungeon-section .v182-extra-infinity{border-color:#d2ae64;background:linear-gradient(150deg,rgba(43,39,49,.9),rgba(16,31,26,.9));}
+    #v182-extra-dungeon-section .v182-extra-infinity h3{color:#ffe7ac;}
+    #v182-extra-dungeon-section .v182-extra-infinity .v182-extra-enter-btn{border-color:#e3ca80;background:linear-gradient(#8e6c35,#51401f);}
+    #v182-extra-entry-dialog{position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(5,9,14,.84);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);touch-action:manipulation;}
+    #v182-extra-entry-dialog[hidden]{display:none!important;}
+    #v182-extra-entry-dialog .v182-entry-panel{width:min(100%,420px);padding:22px 18px;border:3px solid #d6ae70;border-radius:10px;background:linear-gradient(150deg,#293a31,#161f1b);box-shadow:0 15px 50px #000b;color:#fff2de;text-align:center;}
+    #v182-extra-entry-dialog .v182-entry-panel h2{margin:0 0 12px;color:#ffe4a7;font-size:19px;}
+    #v182-extra-entry-dialog #v182-entry-question{margin:0 0 10px;font-size:17px;font-weight:900;line-height:1.65;}
+    #v182-extra-entry-dialog #v182-entry-detail{margin:0 0 16px;color:#d9dfd4;font-size:11px;line-height:1.6;}
+    #v182-extra-entry-dialog .v182-entry-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;}
+    #v182-extra-entry-dialog .v182-entry-actions button{min-height:48px;border:2px solid #d7c18c;border-radius:5px;background:linear-gradient(#8b6036,#56391f);color:#fff3dc;font:inherit;font-size:15px;font-weight:900;touch-action:manipulation;}
+    #v182-extra-entry-dialog #v182-entry-no{background:linear-gradient(#475049,#252d28);border-color:#96a08d;}
+    @media(max-width:540px){#v182-extra-dungeon-section{padding:11px 9px;}#v182-extra-dungeon-section .v182-extra-grid{grid-template-columns:1fr;}#v182-extra-dungeon-section .v182-extra-card{padding:11px;}#v182-extra-dungeon-section .v182-extra-card h3{font-size:16px;}#v182-extra-dungeon-section ul{font-size:12px;}#v182-extra-dungeon-section .v182-extra-note{font-size:11px;}}
+  `;
+  document.head.appendChild(style);
+
+  window.getSakuraV182Diagnostics=()=>({
+    version:V182_VERSION,extraDungeons:V182_EXTRA_IDS.map(id=>({id,name:v182Config(id)?.name,finalFloor:v182Config(id)?.finalFloor,
+      entryFee:v182EntryFee(id),musicId:v182Config(id)?.musicId,spawnRate:v182Config(id)?.monsterSpawnRatePercent,
+      boostRates:v182Config(id)?.boostRatesPercent,experienceMultiplier:v182Config(id)?.experienceMultiplier,
+      dropRateMultiplier:v182Config(id)?.dropRateMultiplier,recruitmentRateMultiplier:v182Config(id)?.recruitmentRateMultiplier})),
+    normalProgressionCount:getOrderedDungeonConfigs().length,
+    extraSectionPresent:!!document.getElementById("v182-extra-dungeon-section"),entryDialogPresent:!!document.getElementById("v182-extra-entry-dialog")
+  });
+  window.runSakuraV182ExtraDungeonChecks=function(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const saved={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene,gold:state.gold,warehouseGold:state.warehouseGold,notice:villageNotice?.textContent||""};
+    try{
+      const festival=v182Config(SAKURA_FESTIVAL_DUNGEON_ID),infinity=v182Config(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID);
+      add("2つのエクストラダンジョンが登録されている",!!festival&&!!infinity);
+      add("通常7ダンジョンの進行順から独立している",getOrderedDungeonConfigs().length===7&&!getOrderedDungeonConfigs().some(x=>v182IsExtra(x.id))&&V182_EXTRA_IDS.every(isDungeonUnlocked));
+      add("階層・登り方向・出現率100%",festival.finalFloor===100&&infinity.finalFloor===999&&festival.direction==="up"&&infinity.direction==="up"&&festival.monsterSpawnRatePercent===100&&infinity.monsterSpawnRatePercent===100);
+      add("祭りBGMを両ダンジョンで共有",festival.musicId==="sakura-festival"&&infinity.musicId==="sakura-festival"&&!!DUNGEON_THEME_OGG_URLS["sakura-festival"]&&!!DUNGEON_THEME_MP3_URLS["sakura-festival"]);
+      add("ブースト率が指定どおり",festival.boostRatesPercent.yellow===15&&festival.boostRatesPercent.red===3&&festival.boostRatesPercent.rainbow===1.5&&infinity.boostRatesPercent.yellow===25&&infinity.boostRatesPercent.red===5&&infinity.boostRatesPercent.rainbow===2.5);
+      add("経験値・ドロップ・勧誘倍率が指定どおり",festival.experienceMultiplier===2&&festival.dropRateMultiplier===2&&festival.recruitmentRateMultiplier===2&&infinity.experienceMultiplier===4&&infinity.dropRateMultiplier===4&&infinity.recruitmentRateMultiplier===3);
+      add("HP補正・ショップ・水晶・制限が指定どおり",festival.enemyHpMultiplier===.8&&infinity.enemyHpMultiplier===.8&&festival.gargoyleShopChancePercent===30&&infinity.gargoyleShopChancePercent===30&&festival.crystalTilesPerFloor===10&&infinity.crystalTilesPerFloor===10&&V182_EXTRA_IDS.every(id=>v182Config(id).monsterHouseForbidden&&v182Config(id).monsterIdentificationForbidden&&v182Config(id).noWaterAirFloors));
+      state.scene="dungeon";
+      for(const id of V182_EXTRA_IDS){state.dungeonId=id;state.floor=1;add(`${v182Config(id).name}の自然出現率100%`,getCurrentDungeonMonsterSpawnRatePercent()===100);}
+      add("ブーストモンスターの段階別抽選率が正しい",v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_DUNGEON_ID,.149)==="yellow"&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_DUNGEON_ID,.150001)==="red"&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_DUNGEON_ID,.180001)==="rainbow"&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_DUNGEON_ID,.195001)===null&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,.249)==="yellow"&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,.250001)==="red"&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,.300001)==="rainbow"&&v143RollBoostTypeForDungeon(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,.325001)===null);
+      const savedRandom=Math.random;let hpEnemy=null,hpCompanion=null,hpBoosted=null;
+      try{
+        Math.random=()=>.99;state.dungeonId=SAKURA_FESTIVAL_DUNGEON_ID;
+        const species=MONSTER_SPECIES.slime;
+        hpEnemy=createMonsterInstance("slime",10,10,{id:"v182-hp-enemy"});
+        hpCompanion=createMonsterInstance("slime",11,10,{id:"v182-hp-companion",hostile:false,faction:"companion"});
+        hpBoosted=createMonsterInstance("slime",12,10,{id:"v182-hp-boosted",boostType:"yellow"});
+        add("敵HPのみ0.8倍切り捨て、仲間個体は通常HPを維持",!!species&&hpEnemy?.maxHp===Math.max(1,Math.floor(species.maxHp*.8))&&hpCompanion?.maxHp===species.maxHp);
+        add("ブースト敵HPは0.8倍後に各ブーストHP倍率を適用",!!species&&hpBoosted?.maxHp===Math.floor(Math.max(1,Math.floor(species.maxHp*.8))*V117_BOOST_RULES.yellow.hp));
+      }finally{Math.random=savedRandom;}
+      add("モンスターハウス・未識別が発生しない",V182_EXTRA_IDS.every(id=>!v142IsMonsterHouseDungeonEligible(id)&&!v151IsMonsterIdentificationDungeon(id)));
+      const sample={recruitmentRate:200,hostile:true};
+      state.dungeonId=SAKURA_FESTIVAL_DUNGEON_ID;const recruitA=calculateMonsterRecruitmentChancePercent(sample,1);
+      state.dungeonId=SAKURA_FESTIVAL_INFINITY_DUNGEON_ID;const recruitB=calculateMonsterRecruitmentChancePercent(sample,1);
+      add("勧誘率は元の最終確率を2倍／3倍し、100%上限を守る",Math.abs(recruitA-40.2)<1e-9&&Math.abs(recruitB-60.3)<1e-9&&calculateMonsterRecruitmentChancePercent({...sample,recruitmentRate:-20},1)===0&&calculateMonsterRecruitmentChancePercent({...sample,recruitmentRate:9999},1)===100,`2x=${recruitA}; 3x=${recruitB}`);
+      state.dungeonId=SAKURA_FESTIVAL_DUNGEON_ID;const expA=getMonsterExperienceReward({expReward:101});
+      state.dungeonId=SAKURA_FESTIVAL_INFINITY_DUNGEON_ID;const expB=getMonsterExperienceReward({expReward:101});
+      add("経験値倍率は敵報酬へ適用される",expA===202&&expB===404,`2x=${expA}; 4x=${expB}`);
+      add("999Fのモンスター出現候補を取得できる",getDungeonMonsterSpawnTable(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,999).length>0);
+      add("入場料は50,000G／100,000G、所持金だけを参照",v182EntryFee(SAKURA_FESTIVAL_DUNGEON_ID)===50000&&v182EntryFee(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID)===100000&&String(startDungeonFromVillage).includes("state.gold<fee")&&!String(startDungeonFromVillage).includes("warehouseGold"));
+      add("エクストラ選択画面・入場確認ダイアログが存在する",!!document.getElementById("v182-extra-dungeon-section")&&!!document.getElementById("v182-extra-entry-dialog")&&!!document.getElementById("v182-entry-yes")&&!!document.getElementById("v182-entry-no"));
+      add("祭り公園専用グラフィックを既存描画へ接続",drawWallTile.toString().includes("v182DrawFestivalWall")&&drawFloorTile.toString().includes("v182DrawFestivalFloor"));
+      add("セーブ形式・バックアップ形式を変更していない",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2);
+    }catch(error){add("エクストラダンジョン検査が例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{state.dungeonId=saved.dungeonId;state.floor=saved.floor;state.scene=saved.scene;state.gold=saved.gold;state.warehouseGold=saved.warehouseGold;setVillageNotice(saved.notice);}
+    return {version:V182_VERSION,total:checks.length,passed:checks.filter(x=>x.pass).length,failed:checks.filter(x=>!x.pass),checks};
+  };
+  console.info("Sakura v0.182.0 extra dungeons installed",window.getSakuraV182Diagnostics());
 })();
+
+})();
+
+
 </script>
 
 
