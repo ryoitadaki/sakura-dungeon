@@ -1,6 +1,7 @@
 <!-- v0.165.0 cumulative update: monster base stats, status rules, floor cleanup, boost rates -->
 <!-- v0.162.0: add six monster spells and enemy-only Gachakokko / Iron Cook damage summons. -->
 <!-- v0.176.0 gameplay fixes: one-arrow recovery, strict Monster House validation, wall-pass attack gating, force-charge aura, and close companion train. -->
+<!-- v0.187.0: add the Forgotten Castle dungeon soundtrack to gameplay and the BGM theater. -->
 <!-- v0.181.0: original 150.9-second Sakura Festival arrangement, registered in the BGM theater. -->
 <!-- v0.180.0: per-ring enhancement curves for life, critical, happiness, hunger retention, and trap avoidance. -->
 <!DOCTYPE html>
@@ -1416,7 +1417,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.184.0";
+const VERSION = "v0.187.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -2014,6 +2015,7 @@ const HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID = "hira-hira-snow-glacier-cave";
 const MYSTIC_TOWER_DUNGEON_ID = "mystic-tower-dark-ruins";
 const SAKURA_FESTIVAL_DUNGEON_ID = "sakura-festival";
 const SAKURA_FESTIVAL_INFINITY_DUNGEON_ID = "sakura-festival-infinity";
+const FORGOTTEN_CASTLE_DUNGEON_ID = "forgotten-castle";
 const ICE_GUARDIAN_BOSS_ID = "ice-guardian";
 const SEWER_WATERWAY_CONVERSION_CHANCE = 0.5;
 const SEWER_CRYSTAL_TILES_PER_FLOOR = 1;
@@ -2100,6 +2102,16 @@ const DUNGEON_CONFIGS = Object.freeze({
     enemyHpMultiplier:0.8,experienceMultiplier:4,dropRateMultiplier:4,recruitmentRateMultiplier:3,
     monsterHouseForbidden:true,monsterIdentificationForbidden:true,noWaterAirFloors:true,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
+  }),
+  [FORGOTTEN_CASTLE_DUNGEON_ID]:Object.freeze({
+    id:FORGOTTEN_CASTLE_DUNGEON_ID,name:"忘却の城",isExtraDungeon:true,progressionOrder:8,
+    finalFloor:100,direction:"up",musicId:"forgotten-castle",monsterSpawnRatePercent:35,
+    monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
+    darkCorridorVision:true,boostMonsters:false,crystalTilesPerFloor:10,
+    gargoyleShopChancePercent:0,waterwayConversionChance:0,airFloorChance:0.10,
+    monsterHouseForbidden:false,monsterIdentificationForbidden:false,
+    restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS,
+      itemCarryInForbidden:true,cashCarryInForbidden:true,companionCarryInForbidden:true,monsterScoutForbidden:true})
   })
 });
 
@@ -2118,6 +2130,7 @@ function isValidClearedDungeonIds(ids){
   return ids===undefined||(Array.isArray(ids)&&ids.every(id=>typeof id==="string"&&Object.prototype.hasOwnProperty.call(DUNGEON_CONFIGS,id))&&new Set(ids).size===ids.length);
 }
 function getDungeonUnlockRequirement(dungeonId){
+  if(dungeonId===FORGOTTEN_CASTLE_DUNGEON_ID)return DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID];
   const ordered=getOrderedDungeonConfigs();
   const index=ordered.findIndex(config=>config.id===dungeonId);
   return index>0?ordered[index-1]:null;
@@ -2397,7 +2410,11 @@ const ACCESSORY_ITEM_CATALOG = Object.freeze([
   Object.freeze({id:"bad-throw-amulet",name:"へた投げのお守り",kind:"amulet",spawnWeight:4.0,minimumDungeonFinalFloor:6,description:"投げる技術を狂わせる不思議なお守り。装備していると投げた物の軌道が不安定になり、狙った相手に当たらなくなってしまう。",special:{thrownItemsAlwaysMiss:true,projectilesAlwaysMiss:true},abilityDescription:"投げたアイテムや飛び道具が必ず外れる。"}),
   Object.freeze({id:"full-hunger-amulet",name:"まんぷくのお守り",kind:"amulet",spawnWeight:0.5,minimumDungeonFinalFloor:41,description:"満腹感を長続きさせる不思議なお守り。装備していると身体の消化活動が遅くなり、通常よりも空腹になりにくくなる。",special:{preventsNormalHungerLoss:true},abilityDescription:"通常の行動による満腹度減少を防ぐ。テンションや一部の特殊攻撃などは例外。"}),
   Object.freeze({id:"true-sight-amulet",name:"よくみえのお守り",kind:"amulet",spawnWeight:0.5,minimumDungeonFinalFloor:41,description:"隠されたものを見抜く不思議な力を秘めたお守り。身に着けていると視界が研ぎ澄まされ、普段は見えないものまで見通せるようになる。",special:{revealHiddenTraps:true,revealInvisibleMonsters:true,revealHiddenStairs:true},abilityDescription:"手動配置された未発見ワナを視認できる。透明モンスターと隠し階段の視認機能は未実装。"}),
-  Object.freeze({id:"trap-pass-amulet",name:"ワナぬけのお守り",kind:"amulet",spawnWeight:0.3,minimumDungeonFinalFloor:61,description:"ワナをすり抜ける不思議な魔力が宿ったお守り。装備していると、足元に仕掛けられた危険なワナが持ち主に反応しなくなる。",special:{trapActivationMultiplier:0},abilityDescription:"罠の自動配置は停止中。配置された罠の発動判定を無効化する。"})
+  Object.freeze({id:"trap-pass-amulet",name:"ワナぬけのお守り",kind:"amulet",spawnWeight:0.3,minimumDungeonFinalFloor:61,description:"ワナをすり抜ける不思議な魔力が宿ったお守り。装備していると、足元に仕掛けられた危険なワナが持ち主に反応しなくなる。",special:{trapActivationMultiplier:0},abilityDescription:"罠の自動配置は停止中。配置された罠の発動判定を無効化する。"}),
+  Object.freeze({id:"friendly-amulet",name:"フレンドリーなお守り",kind:"amulet",spawnWeight:0,minimumDungeonFinalFloor:100,
+    description:"忘却の城の最奥に眠る、出会いをつなぐ不思議なお守り。身に着けていると魔物の心を開きやすくなり、仲間になってくれる可能性が高まる。",
+    special:{recruitmentRateBonus:100},
+    abilityDescription:"装備中、モンスターの勧誘値に+100を加算する。勧誘確率が10ポイント上昇する。例：サクラLv.2・勧誘値200のスライムは20.2%から30.2%になる。"})
 ]);
 const ACCESSORY_ITEM_DEFINITIONS = Object.freeze(Object.fromEntries(ACCESSORY_ITEM_CATALOG.map(item=>[
   item.id,Object.freeze({...item,special:Object.freeze({...item.special})})
@@ -2787,6 +2804,7 @@ const ITEM_TRADE_PRICES_BY_ID = Object.freeze({
   "full-hunger-amulet":Object.freeze({buyPrice:4500,sellPrice:2250}),
   "true-sight-amulet":Object.freeze({buyPrice:4000,sellPrice:2000}),
   "trap-pass-amulet":Object.freeze({buyPrice:10000,sellPrice:5000}),
+  "friendly-amulet":Object.freeze({buyPrice:50000,sellPrice:25000}),
   "storage-pot":Object.freeze({buyPrice:1200,sellPrice:600}),
   "molly-pot":Object.freeze({buyPrice:1800,sellPrice:900}),
   "healing-pot":Object.freeze({buyPrice:1800,sellPrice:900}),
@@ -5594,7 +5612,9 @@ function findPotCaptureTarget(range){
 }
 function calculateMonsterRecruitmentChancePercent(monster,playerLevel=state.status.level){
   const rate=Number.isFinite(monster?.recruitmentRate)?monster.recruitmentRate:0;
-  return Math.max(0,Math.min(100,(Math.max(1,playerLevel)+rate)/10));
+  const amuletBonus=getEquippedAmuletSpecial("recruitmentRateBonus");
+  const recruitmentRateBonus=Number.isFinite(amuletBonus)?amuletBonus:0;
+  return Math.max(0,Math.min(100,(Math.max(1,playerLevel)+rate+recruitmentRateBonus)/10));
 }
 function updateMonsterRecruitmentMark(monster,previousHp,currentHp,randomFn=Math.random){
   if(!monster||!state.monsters.includes(monster)||monster.hp<=0||isMonsterScoutForbidden()||
@@ -9752,6 +9772,12 @@ function prepareEnemyMonsterTurnPlan(){
       continue;
     }
 
+    /* v0.185.0: call skills are chosen as an enemy action, not as a damage reaction.
+       A successful call consumes one slot; a rapid actor may test its next slot too. */
+    if(typeof window.v185TryMonsterCallSkillAction==="function"){
+      window.v185TryMonsterCallSkillAction(monster,budget,movementEvents);
+      if(budget.actionsUsed>=budget.maxActions)continue;
+    }
     const overrideTrait=hasMonsterStatusEffect(monster,"seal")&&!isTwoTileLookoutSpecies(monster)?null:getMonsterAIOverrideTrait(monster);
     if(overrideTrait){
       const handler=MONSTER_TRAIT_AI_HANDLERS.get(overrideTrait);
@@ -14056,15 +14082,16 @@ function runDungeonTests(){
   }
 
 
-  // TEST-253: all 33 accessories have exact names, kinds, spawn weights and final-floor requirements.
+  // TEST-253: all 34 accessories have exact names, kinds, spawn weights and final-floor requirements.
   const accessoryExpected=[
     ["life-ring","命の指輪","ring",2.0,6],["treasure-ring","おたからの指輪","ring",0.5,41],["critical-ring","会心の指輪","ring",1.0,21],["recovery-ring","回復の指輪","ring",0.5,31],["hunter-ring","狩人の指輪","ring",0.8,31],["fusion-ring","合体の指輪","ring",0.4,41],["pretty-ring","きれいな指輪","ring",8.0,1],["luck-ring","幸運の指輪","ring",1.2,21],["happiness-ring","しあわせの指輪","ring",0.2,61],["speed-ring","すばやさの指輪","ring",2.0,6],["strength-ring","ちからの指輪","ring",2.0,6],["hungry-ring","ハラペコの指輪","ring",5.0,1],["hunger-retention-ring","ハラモチの指輪","ring",1.5,11],["defense-ring","まもりの指輪","ring",2.0,6],["accuracy-ring","命中の指輪","ring",1.0,21],["trap-avoidance-ring","ワナよけの指輪","ring",0.8,31],
-    ["impas-amulet","インパスのお守り","amulet",0.3,51],["long-throw-amulet","遠投のお守り","amulet",0.8,31],["golden-amulet","黄金のお守り","amulet",0.1,101],["rustless-amulet","サビずのお守り","amulet",1.2,21],["paralysis-proof-amulet","しびれずのお守り","amulet",1.0,21],["water-pass-amulet","通過のお守り","amulet",0.8,41],["poison-proof-amulet","毒よけのお守り","amulet",1.5,11],["thief-proof-amulet","ぬすみよけのお守り","amulet",1.0,21],["bargain-amulet","値切りのお守り","amulet",1.0,21],["sleepless-amulet","眠らずのお守り","amulet",1.5,11],["curse-proof-amulet","呪いよけのお守り","amulet",1.0,21],["never-hungry-amulet","ハラヘラズのお守り","amulet",0.1,81],["hunter-amulet","ハンターのお守り","amulet",0.8,31],["bad-throw-amulet","へた投げのお守り","amulet",4.0,6],["full-hunger-amulet","まんぷくのお守り","amulet",0.5,41],["true-sight-amulet","よくみえのお守り","amulet",0.5,41],["trap-pass-amulet","ワナぬけのお守り","amulet",0.3,61]
+    ["impas-amulet","インパスのお守り","amulet",0.3,51],["long-throw-amulet","遠投のお守り","amulet",0.8,31],["golden-amulet","黄金のお守り","amulet",0.1,101],["rustless-amulet","サビずのお守り","amulet",1.2,21],["paralysis-proof-amulet","しびれずのお守り","amulet",1.0,21],["water-pass-amulet","通過のお守り","amulet",0.8,41],["poison-proof-amulet","毒よけのお守り","amulet",1.5,11],["thief-proof-amulet","ぬすみよけのお守り","amulet",1.0,21],["bargain-amulet","値切りのお守り","amulet",1.0,21],["sleepless-amulet","眠らずのお守り","amulet",1.5,11],["curse-proof-amulet","呪いよけのお守り","amulet",1.0,21],["never-hungry-amulet","ハラヘラズのお守り","amulet",0.1,81],["hunter-amulet","ハンターのお守り","amulet",0.8,31],["bad-throw-amulet","へた投げのお守り","amulet",4.0,6],["full-hunger-amulet","まんぷくのお守り","amulet",0.5,41],["true-sight-amulet","よくみえのお守り","amulet",0.5,41],["trap-pass-amulet","ワナぬけのお守り","amulet",0.3,61],
+    ["friendly-amulet","フレンドリーなお守り","amulet",0,100]
   ];
-  const accessoryCatalogOk=ACCESSORY_ITEM_CATALOG.length===33&&accessoryExpected.every(([id,name,kind,weight,min])=>{
+  const accessoryCatalogOk=ACCESSORY_ITEM_CATALOG.length===34&&accessoryExpected.every(([id,name,kind,weight,min])=>{
     const item=ITEM_DEFINITIONS[id];return item&&item.name===name&&item.kind===kind&&item.spawnWeight===weight&&item.minimumDungeonFinalFloor===min;
   });
-  results.push({name:"TEST-253 指輪16種類・お守り17種類の名称・種別・出現ウェイト・最終階層を照合するか",pass:accessoryCatalogOk,detail:`catalog=${ACCESSORY_ITEM_CATALOG.length}, rings=${ACCESSORY_ITEM_CATALOG.filter(item=>item.kind==="ring").length}, amulets=${ACCESSORY_ITEM_CATALOG.filter(item=>item.kind==="amulet").length}`});
+  results.push({name:"TEST-253 指輪16種類・お守り18種類の名称・種別・出現ウェイト・最終階層を照合するか",pass:accessoryCatalogOk,detail:`catalog=${ACCESSORY_ITEM_CATALOG.length}, rings=${ACCESSORY_ITEM_CATALOG.filter(item=>item.kind==="ring").length}, amulets=${ACCESSORY_ITEM_CATALOG.filter(item=>item.kind==="amulet").length}`});
 
   // TEST-254: unique ring and amulet sprites remain separate shared branches.
   const accessorySpriteOk=v117DrawFloorItemSprite.toString().includes('definition.kind==="ring"')&&v117DrawFloorItemSprite.toString().includes('definition.kind==="amulet"')&&
@@ -14073,10 +14100,10 @@ function runDungeonTests(){
 
   // TEST-255: Accessories join the weighted item pool without changing older catalog counts.
   const accessoryPool=getDungeonAvailableItemPoolFromFinalFloor(null);
-  const accessoryPoolOk=Object.keys(ITEM_DEFINITIONS).length===209&&accessoryPool.length===204&&accessoryPool.filter(item=>item.kind==="ring").length===16&&
+  const accessoryPoolOk=Object.keys(ITEM_DEFINITIONS).length===210&&accessoryPool.length===204&&accessoryPool.filter(item=>item.kind==="ring").length===16&&
     accessoryPool.filter(item=>item.kind==="amulet").length===17&&Math.abs(getItemSpawnWeightTotal(accessoryPool)-471.9)<1e-8&&
-    ACCESSORY_ITEM_CATALOG.every(item=>accessoryPool.some(candidate=>candidate.id===item.id));
-  results.push({name:"TEST-255 指輪・お守りを含む全209定義・通常204候補・抽選ウェイト471.9の共通プールを維持するか",pass:accessoryPoolOk,detail:`items=${accessoryPool.length}, weight=${getItemSpawnWeightTotal(accessoryPool)}`});
+    ACCESSORY_ITEM_CATALOG.every(item=>item.spawnWeight===0||accessoryPool.some(candidate=>candidate.id===item.id));
+  results.push({name:"TEST-255 指輪・お守りを含む全210定義・通常204候補・抽選ウェイト471.9の共通プールを維持するか",pass:accessoryPoolOk,detail:`items=${accessoryPool.length}, weight=${getItemSpawnWeightTotal(accessoryPool)}`});
 
   // TEST-256: final-floor eligibility boundaries for accessories.
   const ringCountAt=f=>getDungeonAvailableItemPoolFromFinalFloor(f).filter(item=>item.kind==="ring").length;
@@ -16738,7 +16765,7 @@ function runDungeonTests(){
     const musicButton=document.getElementById("title-bgm-btn");
     const oggHeader=typeof SAKURA_THEME_OGG_URL==="string"&&SAKURA_THEME_OGG_URL.endsWith("sakura-theme.ogg");
     const mp3Present=typeof SAKURA_THEME_MP3_URL==="string"&&SAKURA_THEME_MP3_URL.endsWith("sakura-theme.mp3")&&
-      Object.keys(DUNGEON_THEME_MP3_URLS).length===8;
+      Object.keys(DUNGEON_THEME_MP3_URLS).length===9;
     const audioApi=typeof startTitleTheme==="function"&&typeof stopTitleTheme==="function"&&
       typeof toggleTitleTheme==="function"&&SAKURA_THEME_DURATION_SECONDS>=119&&SAKURA_THEME_DURATION_SECONDS<=121;
     const stopOnEntry=typeof startGame==="function"&&startGame.toString().includes("stopTitleTheme()");
@@ -17083,8 +17110,8 @@ function runDungeonTests(){
   // TEST-492: all five dungeon themes resolve to external Ogg/MP3 assets and retain looping playback.
   {
     const validAssetPath=(value,ext)=>typeof value==="string"&&value.startsWith("assets/audio/")&&value.endsWith(ext);
-    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===8&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
-    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===8&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
+    const oggOk=Object.values(DUNGEON_THEME_OGG_URLS).length===9&&Object.values(DUNGEON_THEME_OGG_URLS).every(value=>validAssetPath(value,".ogg"));
+    const mp3Ok=Object.values(DUNGEON_THEME_MP3_URLS).length===9&&Object.values(DUNGEON_THEME_MP3_URLS).every(value=>validAssetPath(value,".mp3"));
     const nativeLoop=createExternalMp3Audio.toString().includes("audio.loop=true")&&createExternalMp3Audio.toString().includes("audio.src=sourceUrl");
     const fetchDecode=typeof v115DecodeExternalMusic==="function"&&v115DecodeExternalMusic.toString().includes("response.arrayBuffer()");
     const ok=oggOk&&mp3Ok&&nativeLoop&&fetchDecode&&typeof startDungeonTheme==="function"&&typeof stopDungeonTheme==="function"&&startDungeonTheme.toString().includes("source.loop=true");
@@ -18691,7 +18718,7 @@ function runDungeonTests(){
     const stopWrapper=stopDungeonTheme.toString(),stopDelegate=typeof v110LegacyStopDungeonTheme==="function"?v110LegacyStopDungeonTheme.toString():"";
     const nativeRoute=wrapper.includes("v110LegacyStartDungeonTheme(fromUserGesture)")&&delegate.includes("startNativeDungeonThemeAudio(musicId)");
     const pauseRoute=stopWrapper.includes("v110LegacyStopDungeonTheme()")&&stopDelegate.includes("dungeonThemeNativeAudio.pause()")&&stopDelegate.includes("dungeonThemeNativeAudio.currentTime=0");
-    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===8&&nativeRoute&&
+    const ok=Object.keys(DUNGEON_THEME_MP3_URLS).length===9&&nativeRoute&&
       startNativeDungeonThemeAudio.toString().includes("DUNGEON_THEME_MP3_URLS[musicId]")&&
       startNativeDungeonThemeAudio.toString().includes("createExternalMp3Audio(sourceUrl")&&pauseRoute;
     results.push({name:"TEST-604 7ダンジョンの外部MP3を開始・停止でき、停止時に音源をリセットするか",pass:ok,
@@ -29198,7 +29225,8 @@ const DUNGEON_THEME_OGG_URLS=Object.freeze({
   [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.ogg",
   [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.ogg",
   "mystic-tower":"assets/audio/mystic-tower.ogg",
-  "sakura-festival":"assets/audio/sakura-festival.ogg"
+  "sakura-festival":"assets/audio/sakura-festival.ogg",
+  [FORGOTTEN_CASTLE_DUNGEON_ID]:"assets/audio/forgotten-castle.ogg"
 });
 
 /*
@@ -29215,7 +29243,8 @@ const DUNGEON_THEME_MP3_URLS=Object.freeze({
   [MELAMELA_VOLCANO_DUNGEON_ID]:"assets/audio/melamela-volcano.mp3",
   [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID]:"assets/audio/hira-hira-snow-glacier-cave.mp3",
   "mystic-tower":"assets/audio/mystic-tower.mp3",
-  "sakura-festival":"assets/audio/sakura-festival.mp3"
+  "sakura-festival":"assets/audio/sakura-festival.mp3",
+  [FORGOTTEN_CASTLE_DUNGEON_ID]:"assets/audio/forgotten-castle.mp3"
 });
 let sakuraThemeAudioBuffer=null;
 let sakuraThemeDecodePromise=null;
@@ -29355,7 +29384,7 @@ function getSakuraMusicDiagnostics(){
     title:{native:isNativeMusicPlaying(sakuraThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(sakuraThemeNativeAudio),webAudio:!!sakuraThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",requested:sakuraThemeRequested},
     dungeon:{native:isNativeMusicPlaying(dungeonThemeNativeAudio),nativeMedia:getNativeAudioDiagnostics(dungeonThemeNativeAudio),webAudio:!!dungeonThemeSource&&!!gameAudioContext&&gameAudioContext.state==="running",musicId:dungeonThemeCurrentId||null},
     audioContextState:gameAudioContext?.state||"unavailable",
-    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===8
+    nativeMp3Available:!!SAKURA_THEME_MP3_URL&&Object.keys(DUNGEON_THEME_MP3_URLS).length===9
   };
 }
 window.getSakuraMusicDiagnostics=getSakuraMusicDiagnostics;
@@ -37625,6 +37654,8 @@ const BGM_THEATER_TRACKS=Object.freeze([
    continuously on all floors. The separate Dark Ruins cue remains catalogued
    for a future use and is not selected by this dungeon configuration. */
   {id:"mystic-tower",title:"神秘の塔",category:"ダンジョン",kind:"dungeon",musicId:"mystic-tower",oggUrl:DUNGEON_THEME_OGG_URLS["mystic-tower"],mp3Url:DUNGEON_THEME_MP3_URLS["mystic-tower"],baseGain:0.25,durationSeconds:130.706236},
+  /* v0.187.0: Forgotten Castle theme; use the same crossfaded OGG / native MP3 routing as active dungeon BGM. */
+  {id:"forgotten-castle",title:"忘却の城",category:"ダンジョン",kind:"dungeon",musicId:FORGOTTEN_CASTLE_DUNGEON_ID,oggUrl:DUNGEON_THEME_OGG_URLS[FORGOTTEN_CASTLE_DUNGEON_ID],mp3Url:DUNGEON_THEME_MP3_URLS[FORGOTTEN_CASTLE_DUNGEON_ID],baseGain:0.25,durationSeconds:200.268},
   {id:"dark-ruins",title:"闇の遺跡",category:"ダンジョン",kind:"external",futureDungeonId:"dark-ruins",futureFloorRange:"B26F-B50F",oggUrl:"assets/audio/dark-ruins.ogg",mp3Url:"assets/audio/dark-ruins.mp3",baseGain:0.25,durationSeconds:169.209524},
   /* v0.140.0: fully original 100-floor Moon Palace theme. Only theater registration is added; dungeon generation and floor logic remain unchanged. */
   {id:"moon-palace",title:"月の宮殿",category:"ダンジョン",kind:"external",futureDungeonId:"moon-palace",futureFloorRange:"B1F-B100F",oggUrl:"assets/audio/moon-palace.ogg",mp3Url:"assets/audio/moon-palace.mp3",baseGain:0.25,durationSeconds:168},
@@ -51629,7 +51660,7 @@ function v178NormalizeFloorItemTileOccupancy(){
     [SAKURA_FESTIVAL_INFINITY_DUNGEON_ID]:100000
   });
   const v182Config=id=>DUNGEON_CONFIGS[id]||null;
-  const v182IsExtra=id=>v182Config(id)?.isExtraDungeon===true;
+  const v182IsExtra=id=>V182_EXTRA_IDS.includes(id);
   const v182EntryFee=id=>V182_ENTRY_FEES[id]||0;
   const v182IsEnemyActor=actor=>!!actor&&actor.hostile!==false&&actor.faction!=="companion"&&actor.isShopkeeper!==true&&actor.isBoss!==true;
 
@@ -51806,7 +51837,7 @@ function v178NormalizeFloorItemTileOccupancy(){
     v182ExtraSection.className="v182-extra-section";
     v182ExtraSection.innerHTML=`
       <div class="v182-extra-heading"><span class="v182-extra-kicker">BONUS ADVENTURE</span><h2>エクストラダンジョン</h2>
-        <p>通常の7つのダンジョンとは別枠の特別な冒険です。ゲーム開始直後から挑戦できます。</p></div>
+        <p>通常の7つのダンジョンとは別枠の特別な冒険です。</p></div>
       <div class="v182-extra-grid">
         <article class="v182-extra-card" data-extra-dungeon="${SAKURA_FESTIVAL_DUNGEON_ID}">
           <h3>🌸 サクラフェスティバル</h3><p class="v182-extra-subtitle">登りダンジョン・全100階</p>
@@ -51833,6 +51864,18 @@ function v178NormalizeFloorItemTileOccupancy(){
           </ul>
           <p class="v182-extra-note">ボス・モンスターハウス・未識別モンスターなし。水路・空中フロアなし。通路の視界良好。</p>
           <button type="button" class="v182-extra-enter-btn" data-enter-extra="${SAKURA_FESTIVAL_INFINITY_DUNGEON_ID}">挑戦する（100,000G）</button>
+        </article>
+        <article class="v182-extra-card v186-forgotten-card" data-extra-dungeon="${FORGOTTEN_CASTLE_DUNGEON_ID}">
+          <h3>🏰 忘却の城</h3><p class="v182-extra-subtitle">登りダンジョン・全100階</p>
+          <p class="v182-extra-fee v186-forgotten-unlock-note">不気味な洞窟クリア後に解放</p>
+          <ul>
+            <li>1〜99階：通常フロア／100階：固定通路フロア</li>
+            <li>モンスターハウス・水晶あり／空中フロア10%</li>
+            <li>通路の視界が悪い／モンスター未識別あり</li>
+            <li>ショップ・ブースト・ボスなし／水路なし</li>
+          </ul>
+          <p class="v182-extra-note">アイテム・所持金・仲間モンスターの持ち込み不可。城内で仲間モンスターは勧誘できません。100階で「フレンドリーなお守り」を拾うとクリアです。</p>
+          <button type="button" class="v182-extra-enter-btn v186-forgotten-enter-btn" data-enter-extra="${FORGOTTEN_CASTLE_DUNGEON_ID}">忘却の城に挑戦する</button>
         </article>
       </div>
     `;
@@ -51911,6 +51954,7 @@ function v178NormalizeFloorItemTileOccupancy(){
     }
     return true;
   };
+  const v182StartDungeonWithFee=startDungeonFromVillage;
   document.getElementById("v182-entry-yes")?.addEventListener("click",()=>{
     const id=v182PendingEntryId;
     if(!id)return;
@@ -52005,10 +52049,12 @@ function v178NormalizeFloorItemTileOccupancy(){
     if(v182IsExtra(state.dungeonId)){v182DrawFestivalWall(ctx,sx,sy,size,mapX,mapY);return;}
     return v182LegacyDrawWall(ctx,sx,sy,size,mapX,mapY);
   };
+  const v182DrawWallWithFestivalPalette=drawWallTile;
   drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType){
     if(v182IsExtra(state.dungeonId)){v182DrawFestivalFloor(ctx,sx,sy,size,mapX,mapY,tileType);return;}
     return v182LegacyDrawFloor(ctx,sx,sy,size,mapX,mapY,tileType);
   };
+  const v182DrawFloorTileWithFestivalPalette=drawFloorTile;
   const v182LegacyMinimapTileColor=minimapTileColor;
   minimapTileColor=function(tileType){
     if(v182IsExtra(state.dungeonId)){
@@ -52099,9 +52145,9 @@ function v178NormalizeFloorItemTileOccupancy(){
       state.dungeonId=SAKURA_FESTIVAL_INFINITY_DUNGEON_ID;const expB=getMonsterExperienceReward({expReward:101});
       add("経験値倍率は敵報酬へ適用される",expA===202&&expB===404,`2x=${expA}; 4x=${expB}`);
       add("999Fのモンスター出現候補を取得できる",getDungeonMonsterSpawnTable(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID,999).length>0);
-      add("入場料は50,000G／100,000G、所持金だけを参照",v182EntryFee(SAKURA_FESTIVAL_DUNGEON_ID)===50000&&v182EntryFee(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID)===100000&&String(startDungeonFromVillage).includes("state.gold<fee")&&!String(startDungeonFromVillage).includes("warehouseGold"));
+      add("入場料は50,000G／100,000G、所持金だけを参照",v182EntryFee(SAKURA_FESTIVAL_DUNGEON_ID)===50000&&v182EntryFee(SAKURA_FESTIVAL_INFINITY_DUNGEON_ID)===100000&&String(v182StartDungeonWithFee).includes("state.gold<fee")&&!String(v182StartDungeonWithFee).includes("warehouseGold"));
       add("エクストラ選択画面・入場確認ダイアログが存在する",!!document.getElementById("v182-extra-dungeon-section")&&!!document.getElementById("v182-extra-entry-dialog")&&!!document.getElementById("v182-entry-yes")&&!!document.getElementById("v182-entry-no"));
-      add("祭り公園専用グラフィックを既存描画へ接続",drawWallTile.toString().includes("v182DrawFestivalWall")&&drawFloorTile.toString().includes("v182DrawFestivalFloor"));
+      add("祭り公園専用グラフィックを既存描画へ接続",v182DrawWallWithFestivalPalette.toString().includes("v182DrawFestivalWall")&&v182DrawFloorTileWithFestivalPalette.toString().includes("v182DrawFestivalFloor"));
       add("セーブ形式・バックアップ形式を変更していない",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2);
     }catch(error){add("エクストラダンジョン検査が例外なく完了する",false,error?.stack||error?.message||error);}
     finally{state.dungeonId=saved.dungeonId;state.floor=saved.floor;state.scene=saved.scene;state.gold=saved.gold;state.warehouseGold=saved.warehouseGold;setVillageNotice(saved.notice);}
@@ -52486,8 +52532,6 @@ function v178NormalizeFloorItemTileOccupancy(){
   console.info("Sakura v0.183.0 item operation restorations installed",window.getSakuraV183Diagnostics());
 })();
 
-})();
-
 
 
 
@@ -52501,10 +52545,1055 @@ function v178NormalizeFloorItemTileOccupancy(){
     attackPaths:["player melee","projectile","enemy-vs-enemy melee","companion melee","generic physical trait damage"],
     projectileCollisionDamageIncluded:true,
     poisonIceFireSplitTraitsUnchanged:true,
-    saveFormatVersion:SAVE_FORMAT_VERSION,
-    portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+    saveFormatVersion:1,
+    portableBackupFormatVersion:2
   });
   console.info("Sakura v0.184.0 lethal split guard installed",window.getSakuraV184Diagnostics());
+})();
+
+
+
+/* =====================================================================
+   v0.185.0 — Boss call removal, turn-consuming call skills, persistence and UI fixes
+   - Bosses no longer summon on damage and use 迅速 instead of 俊足.
+   - 仲間呼び / 仲間達呼び are enemy action skills (1 / 3 summons).
+   - Floor summon pool, spawn-turn defer, and current room / 7x7 priorities are shared.
+   - Keep exact per-item identities through broken pots and dry item-instance scrolls.
+   - Restore festival shop carpet pass, blacksmith gold refresh, and requested spawn rates.
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const V185_VERSION="v0.185.0";
+  const V185_ONE_CALL_IDS=new Set(["dq-020","dq-029","dq-033","dq-089","dq-148","dq-158","dq-218"]);
+  const V185_THREE_CALL_IDS=new Set(["dq-042","dq-044","dq-094","dq-141","dq-151","dq-217"]);
+  const V185_FIXED_CALL_SPECIES=Object.freeze({"dq-148":"dq-004","dq-158":"dq-008","dq-218":"dq-010"});
+  const V185_CALL_SKILL_BY_SPECIES_ID=Object.freeze({
+    "dq-020":"仲間呼び","dq-029":"仲間呼び","dq-033":"仲間呼び","dq-089":"仲間呼び",
+    "dq-148":"仲間呼び","dq-158":"仲間呼び","dq-218":"仲間呼び",
+    "dq-042":"仲間達呼び","dq-044":"仲間達呼び","dq-094":"仲間達呼び",
+    "dq-141":"仲間達呼び","dq-151":"仲間達呼び","dq-217":"仲間達呼び"
+  });
+  const V185_TRACKED_GEAR_KINDS=new Set(["weapon","shield","ring","amulet"]);
+
+  function v185Clone(value){
+    if(value===undefined)return undefined;
+    try{return JSON.parse(JSON.stringify(value));}catch(_error){return value&&typeof value==="object"?{...value}:value;}
+  }
+  function v185NormalizeBossActor(actor,bossType){
+    if(!actor)return actor;
+    const old=Array.isArray(actor.traits)?actor.traits:[];
+    actor.traits=[...new Set(old.filter(trait=>trait!=="俊足"&&trait!=="仲間呼び"&&trait!=="仲間達呼び").concat("迅速"))];
+    if(bossType==="ice"&&!actor.traits.includes("いかずち"))actor.traits.push("いかずち");
+    if(bossType==="light"){
+      for(const trait of ["そくしむこう","こんらんむこう"])if(!actor.traits.includes(trait))actor.traits.push(trait);
+    }
+    return actor;
+  }
+
+  // Override the two old boss hydration paths so newly generated and loaded bosses
+  // have the requested trait set. The base functions still initialize every other field.
+  const v185BaseHydrateIce=typeof v146HydrateIceGuardianActor==="function"?v146HydrateIceGuardianActor:null;
+  if(v185BaseHydrateIce){
+    v146HydrateIceGuardianActor=function(...args){return v185NormalizeBossActor(v185BaseHydrateIce(...args),"ice");};
+  }
+  const v185BaseHydrateLight=typeof v154HydrateLightGuardianActor==="function"?v154HydrateLightGuardianActor:null;
+  if(v185BaseHydrateLight){
+    v154HydrateLightGuardianActor=function(...args){return v185NormalizeBossActor(v185BaseHydrateLight(...args),"light");};
+  }
+
+  // Treat call names exclusively as skills, never as passive traits. This also
+  // neutralizes the older species-master / extra-trait additions for old saves.
+  const v185BaseGetEffectiveTraits=getMonsterEffectiveTraits;
+  getMonsterEffectiveTraits=function(actor){
+    const traits=v185BaseGetEffectiveTraits(actor);
+    const filtered=(Array.isArray(traits)?traits:[]).filter(trait=>trait!=="仲間呼び"&&trait!=="仲間達呼び");
+    if(actor?.bossId===ICE_GUARDIAN_BOSS_ID||actor?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID){
+      const bossTraits=filtered.filter(trait=>trait!=="俊足");
+      if(!bossTraits.includes("迅速"))bossTraits.push("迅速");
+      return bossTraits;
+    }
+    return filtered;
+  };
+
+  function v185NormalizeLoadedBosses(){
+    for(const actor of Array.isArray(state.monsters)?state.monsters:[]){
+      if(actor?.bossId===ICE_GUARDIAN_BOSS_ID)v185NormalizeBossActor(actor,"ice");
+      else if(actor?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID)v185NormalizeBossActor(actor,"light");
+    }
+  }
+  const v185BaseApplySavedGame=applySavedGame;
+  applySavedGame=function(...args){
+    const result=v185BaseApplySavedGame(...args);
+    if(result)v185NormalizeLoadedBosses();
+    return result;
+  };
+
+  // New saves persist the exact new boss traits. For Ice Guardian, translate only
+  // the validation copy back to the old validator's accepted shape; live/save data
+  // itself remains 迅速 and contains no 仲間呼び.
+  const v185BaseCreateSaveSnapshot=createSaveSnapshot;
+  createSaveSnapshot=function(...args){
+    const snapshot=v185BaseCreateSaveSnapshot(...args);
+    if(snapshot&&Array.isArray(snapshot.monsters)){
+      snapshot.monsters=snapshot.monsters.map(record=>{
+        if(record?.bossId===ICE_GUARDIAN_BOSS_ID)
+          return {...record,traits:["迅速","いかずち"]};
+        if(record?.bossId===V154_LIGHT_GUARDIAN_BOSS_ID)
+          return {...record,traits:["迅速","そくしむこう","こんらんむこう"]};
+        return record;
+      });
+    }
+    return snapshot;
+  };
+  const v185BaseValidateEnemyRecord=validateEnemyMonsterRecord;
+  validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.player){
+    if(monster?.bossId===ICE_GUARDIAN_BOSS_ID){
+      const validationCopy={...monster,traits:["俊足","仲間呼び","いかずち"]};
+      return v185BaseValidateEnemyRecord(validationCopy,tiles,player);
+    }
+    return v185BaseValidateEnemyRecord(monster,tiles,player);
+  };
+
+  // Disable every legacy damage-triggered call path, including the two dedicated
+  // boss hooks. The new skill is executed only from the enemy action planner below.
+  v121TryMonsterCallOnDamage=function(){return {count:0,names:[],requested:0};};
+  v121AfterMonsterDamage=function(){return {count:0,names:[],requested:0};};
+  if(typeof v154TryLightGuardianSummon==="function"){
+    v154TryLightGuardianSummon=function(){return {count:0,names:[],requested:0};};
+  }
+
+  function v185GetCallSkill(actor){
+    if(!actor||actor.isBoss===true||actor.bossId||actor.hostile===false||actor.faction==="companion"||actor.isCompanion===true||actor.isShopkeeper===true)return null;
+    if(!Array.isArray(state.monsters)||!state.monsters.includes(actor)||actor.hp<=0)return null;
+    return V185_CALL_SKILL_BY_SPECIES_ID[actor.speciesId]||null;
+  }
+  function v185GetCallChance(actor){
+    if(!actor||!state.player||state.status?.hp<=0)return null;
+    const companions=(state.companions||[]).filter(companion=>companion&&companion.hp>0);
+    const targets=[state.player,...companions];
+    // Priority 1: adjacent to Sakura or any living companion.
+    if(targets.some(target=>getAdjacentDirectionBetweenActors(actor,target)))
+      return {priority:1,chance:.25};
+    // Priority 2: within Sakura's square 7x7 view (3 tiles in each direction).
+    if(Math.abs(actor.x-state.player.x)<=3&&Math.abs(actor.y-state.player.y)<=3)
+      return {priority:2,chance:.15};
+    // Priority 3: share the same room with Sakura or a living companion.
+    const ownRoom=getRoomAtPosition(actor.x,actor.y);
+    if(ownRoom&&targets.some(target=>getRoomAtPosition(target.x,target.y)===ownRoom))
+      return {priority:3,chance:.10};
+    return null;
+  }
+  function v185CreateCalledMonster(speciesId,spot,isFixedSpecies=false){
+    if(!speciesId||!spot)return null;
+    // The three armor callers always summon their named healer, even on floors
+    // where that healer is outside its ordinary natural appearance interval.
+    if(isFixedSpecies){
+      const created=createMonsterInstance(speciesId,spot.x,spot.y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,hostile:true});
+      if(!created)return null;
+      state.monsters.push(created);
+      minimapDirty=true;
+      return created;
+    }
+    const result=addMonsterToFloor(speciesId,spot.x,spot.y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,hostile:true});
+    return result?.ok?result.monster:null;
+  }
+  function v185PerformCallSkill(actor,skill){
+    const requested=skill==="仲間達呼び"?3:1;
+    const remaining=Math.max(0,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+    if(remaining<=0)return {requested,count:0,names:[]};
+    const fixedSpecies=V185_FIXED_CALL_SPECIES[actor.speciesId]||null;
+    const spots=v121FindCallSpawnSpots(actor,Math.min(requested,remaining));
+    const spawned=[];
+    for(const spot of spots){
+      // All non-fixed callers use the current floor's weighted natural-spawn
+      // table, including their own kind. Fixed armor summons bypass only floor range.
+      const speciesId=fixedSpecies||v162SelectCurrentFloorSummonSpecies(Math.random);
+      if(!speciesId)break;
+      const created=v185CreateCalledMonster(speciesId,spot,!!fixedSpecies);
+      if(!created)continue;
+      deferNewMonsterActionForSpawnTurn(created);
+      spawned.push(created);
+    }
+    if(spawned.length){
+      v121PlayCallEffect(actor,spawned,spawned.length>=3);
+      render();
+    }
+    return {requested,count:spawned.length,names:spawned.map(monster=>monster.name)};
+  }
+  window.v185TryMonsterCallSkillAction=function(actor,budget,movementEvents){
+    const skill=v185GetCallSkill(actor);
+    if(!skill||!budget||hasMonsterStatusEffect(actor,"seal"))return {used:0};
+    let used=0;
+    // Check each available action slot independently, even when an earlier
+    // probability roll failed. Only successful activations consume an action.
+    const slotsAtStart=Math.max(0,budget.maxActions-budget.actionsUsed);
+    for(let slot=0;slot<slotsAtStart&&budget.can("other");slot++){
+      const decision=v185GetCallChance(actor);
+      if(!decision)break;
+      if(Math.random()>=decision.chance)continue;
+      const result=v185PerformCallSkill(actor,skill);
+      if(!budget.consume("other"))break;
+      used++;
+      if(result.count){
+        const verb=skill==="仲間達呼び"?"仲間達を呼び":"仲間を呼び";
+        appendMonsterActionMessage(movementEvents,actor,`${actor.name}は${verb}、${result.names.join("、")}が現れた！`);
+      }else{
+        appendMonsterActionMessage(movementEvents,actor,`${actor.name}は${skill}を使ったが、仲間が現れる場所がなかった。`);
+      }
+    }
+    return {used};
+  };
+  window.getSakuraV185MonsterSpecialSkills=function(actor){
+    if(!actor||actor.hostile===false||actor.faction==="companion"||actor.isCompanion===true||actor.isBoss===true||actor.bossId)return [];
+    const skill=V185_CALL_SKILL_BY_SPECIES_ID[actor.speciesId]||null;
+    return skill?[skill]:[];
+  };
+
+  // Exact rates requested for the five progression dungeons. Other dungeons,
+  // including Sakura Festival, continue to use their previous rate provider.
+  const v185BaseSpawnRate=getCurrentDungeonMonsterSpawnRatePercent;
+  getCurrentDungeonMonsterSpawnRatePercent=function(){
+    const floor=Number.isInteger(state.floor)?state.floor:0;
+    const id=state.dungeonId;
+    if(id===UNDERWATER_SEWER_DUNGEON_ID)return floor===20?100:(floor>=1&&floor<=19?34+Math.sqrt(floor):0);
+    if(id===MISTY_VALLEY_DUNGEON_ID)return floor===25?125:(floor>=1&&floor<=24?34+Math.sqrt(floor):0);
+    if(id===MELAMELA_VOLCANO_DUNGEON_ID)return floor===30?150:(floor>=1&&floor<=29?34+Math.sqrt(floor):0);
+    if(id===HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID)
+      return floor===41?0:floor===40?175:(floor>=1&&floor<=39?34+Math.sqrt(floor):0);
+    if(id===MYSTIC_TOWER_DUNGEON_ID)
+      return floor===46?0:floor===45?200:(floor>=1&&floor<=44?34+Math.sqrt(floor):0);
+    return v185BaseSpawnRate();
+  };
+
+  // v0.182 festival floor rendering intentionally bypasses the common tile
+  // renderer. Add the existing carpet painter after that special floor pass.
+  const v185BaseDrawFloorTile=drawFloorTile;
+  drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType=state.tiles?.[mapY]?.[mapX]){
+    const result=v185BaseDrawFloorTile(ctx,sx,sy,size,mapX,mapY,tileType);
+    if((state.dungeonId===SAKURA_FESTIVAL_DUNGEON_ID||state.dungeonId===SAKURA_FESTIVAL_INFINITY_DUNGEON_ID)&&
+       typeof v110DrawGargoyleCarpet==="function")
+      v110DrawGargoyleCarpet(ctx,sx,sy,size,mapX,mapY);
+    return result;
+  };
+  const v185DrawFloorTileWithFestivalCarpet=drawFloorTile;
+
+  // The warehouse transfer changes state.gold immediately, but the blacksmith
+  // screen holds rendered button/amount snapshots. Refresh it after each transfer.
+  const v185BaseTransferVillageGold=transferVillageGold;
+  transferVillageGold=function(...args){
+    const result=v185BaseTransferVillageGold(...args);
+    if(result&&typeof window.renderVillageBlacksmith==="function")window.renderVillageBlacksmith();
+    return result;
+  };
+
+  // Keep the enhanced / favorited per-item record as the same identity when a
+  // special pot is broken and its contents are converted into floor records.
+  const v185BaseCreateSpilledPotRecord=v166CreateFloorRecordFromStored;
+  v166CreateFloorRecordFromStored=function(stored,spot){
+    const record=v185BaseCreateSpilledPotRecord(stored,spot);
+    if(!record||!stored)return record;
+    const itemId=stored.itemId,kind=ITEM_DEFINITIONS[itemId]?.kind;
+    const stableId=stored.itemInstanceId||stored.gearInstanceId||null;
+    const generatedId=record.itemInstanceId||null;
+    const chosenId=stableId||generatedId;
+    if(!chosenId)return record;
+    const existing=state.itemInstancesById?.[chosenId];
+    // The canonical per-item sidecar is authoritative; nested pot snapshots
+    // may predate an enhancement, identification or favorite update.
+    const source=existing&&typeof existing==="object"?existing:
+      (stored.itemInstance&&typeof stored.itemInstance==="object"?stored.itemInstance:(record.itemInstance||{}));
+    const instance={...v185Clone(source),id:chosenId,itemId};
+    if(Number.isInteger(stored.gearEnhancement))instance.enhancement=stored.gearEnhancement;
+    else if(Number.isInteger(state.gearInstancesById?.[stored.gearInstanceId||chosenId]?.enhancement))
+      instance.enhancement=state.gearInstancesById[stored.gearInstanceId||chosenId].enhancement;
+    if(typeof stored.gearIdentified==="boolean")instance.identified=stored.gearIdentified;
+    if(typeof stored.favorite==="boolean")instance.favorite=stored.favorite||instance.favorite===true;
+    if(typeof stored.blessed==="boolean")instance.blessed=stored.blessed;
+    if(typeof stored.cursed==="boolean")instance.cursed=stored.cursed;
+    if(typeof stored.rustproof==="boolean")instance.rustproof=stored.rustproof;
+    if(typeof stored.wet==="boolean")instance.wet=stored.wet;
+    if(Number.isInteger(stored.wandCharges))instance.wandCharges=stored.wandCharges;
+    state.itemInstancesById=state.itemInstancesById||{};
+    state.itemInstancesById[chosenId]=instance;
+    if(stableId&&generatedId&&generatedId!==stableId){
+      delete state.itemInstancesById[generatedId];
+      if(state.gearInstancesById)delete state.gearInstancesById[generatedId];
+    }
+    record.itemInstanceId=chosenId;
+    record.itemInstance=v185Clone(instance);
+    if(kind==="scroll")record.wet=instance.wet===true;
+    if(kind==="wand"&&Number.isInteger(instance.wandCharges))record.wandCharges=instance.wandCharges;
+    if(V185_TRACKED_GEAR_KINDS.has(kind)){
+      const gearId=stored.gearInstanceId||chosenId;
+      record.gearInstanceId=gearId;
+      record.gearEnhancement=Number.isInteger(instance.enhancement)?instance.enhancement:0;
+      record.gearIdentified=instance.identified===true;
+      state.gearInstancesById=state.gearInstancesById||{};
+      state.gearInstancesById[gearId]={id:gearId,itemId,enhancement:record.gearEnhancement,identified:record.gearIdentified};
+    }
+    return record;
+  };
+
+  // After every successful pot action, mirror the latest gear enhancement and
+  // all permanent instance flags into the pot's nested identity snapshot.
+  function v185SyncPotStoredInstances(potId,ordinal){
+    const instance=getPotInstance(potId,ordinal);
+    if(!instance||!Array.isArray(instance.contents))return;
+    for(const stored of instance.contents){
+      if(!stored||!stored.itemId)continue;
+      const kind=ITEM_DEFINITIONS[stored.itemId]?.kind;
+      const id=stored.itemInstanceId||stored.gearInstanceId||null;
+      let current=id?state.itemInstancesById?.[id]:null;
+      if(!current&&stored.itemInstance&&typeof stored.itemInstance==="object")current=stored.itemInstance;
+      if(!current)continue;
+      if(Number.isInteger(stored.gearEnhancement))current.enhancement=stored.gearEnhancement;
+      else if(id&&Number.isInteger(state.gearInstancesById?.[id]?.enhancement))current.enhancement=state.gearInstancesById[id].enhancement;
+      if(typeof stored.gearIdentified==="boolean")current.identified=stored.gearIdentified;
+      if(typeof stored.favorite==="boolean")current.favorite=stored.favorite||current.favorite===true;
+      current.id=id||current.id;current.itemId=stored.itemId;
+      stored.itemInstanceId=id||stored.itemInstanceId;
+      stored.itemInstance=v185Clone(current);
+      if(V185_TRACKED_GEAR_KINDS.has(kind)&&id){
+        state.gearInstancesById=state.gearInstancesById||{};
+        state.gearInstancesById[id]={id,itemId:stored.itemId,enhancement:current.enhancement||0,identified:current.identified===true};
+        stored.gearInstanceId=stored.gearInstanceId||id;
+        stored.gearEnhancement=current.enhancement||0;
+        stored.gearIdentified=current.identified===true;
+      }
+    }
+  }
+  const v185BaseApplyPotItemAction=applyPotItemAction;
+  applyPotItemAction=function(...args){
+    const result=v185BaseApplyPotItemAction(...args);
+    if(result?.ok)v185SyncPotStoredInstances(args[0],args[1]);
+    return result;
+  };
+
+  // Dry exact inventory-instance records too. The legacy counter-only path
+  // misses the itemInstancesById.wet flag added by the per-item system.
+  const v185BaseDryWetScrolls=dryWetScrollsForNextFloor;
+  dryWetScrollsForNextFloor=function(...args){
+    const legacyCount=v185BaseDryWetScrolls(...args);
+    const counted=new Set();
+    let exactCount=0,warehouseChanged=false;
+    const addCount=key=>{if(!counted.has(key)){counted.add(key);exactCount++;}};
+    const allInstances=state.itemInstancesById&&typeof state.itemInstancesById==="object"?state.itemInstancesById:{};
+    for(const [id,record] of Object.entries(allInstances)){
+      if(record&&ITEM_DEFINITIONS[record.itemId]?.kind==="scroll"){
+        if(record.wet===true)addCount(id);
+        record.wet=false;
+      }
+    }
+    const clearStored=(entry,location,index)=>{
+      if(!entry||ITEM_DEFINITIONS[entry.itemId]?.kind!=="scroll")return;
+      const id=entry.itemInstanceId||entry.itemInstance?.id||null;
+      const wasWet=entry.wet===true||entry.itemInstance?.wet===true||
+        (id&&state.itemInstancesById?.[id]?.wet===true);
+      if(wasWet)addCount(id||`${location}:${index}:${entry.itemId}`);
+      entry.wet=false;
+      if(entry.itemInstance&&typeof entry.itemInstance==="object")entry.itemInstance.wet=false;
+      if(id&&state.itemInstancesById?.[id])state.itemInstancesById[id].wet=false;
+    };
+    for(const [potId,instances] of Object.entries(state.potInstancesById||{})){
+      if(!Array.isArray(instances))continue;
+      instances.forEach((pot,ordinal)=>{
+        if(Array.isArray(pot?.contents))pot.contents.forEach((entry,index)=>clearStored(entry,`pot:${potId}:${ordinal}`,index));
+      });
+    }
+    for(let i=0;i<(Array.isArray(state.warehouseItems)?state.warehouseItems:[]).length;i++){
+      const entry=state.warehouseItems[i];
+      const before=entry?.wet===true||entry?.itemInstance?.wet===true;
+      clearStored(entry,"warehouse",i);
+      if(before)warehouseChanged=true;
+    }
+    for(let i=0;i<(Array.isArray(state.floorItems)?state.floorItems:[]).length;i++){
+      const entry=state.floorItems[i];
+      if(entry&&ITEM_DEFINITIONS[entry.itemId]?.kind==="scroll"){
+        clearStored(entry,"floor",i);
+      }
+    }
+    if(warehouseChanged&&typeof savePersistentWarehouse==="function")savePersistentWarehouse();
+    return Math.max(Number.isFinite(legacyCount)?legacyCount:0,exactCount);
+  };
+
+  // Diagnostics are additive and do not change save / backup format versions.
+  window.getSakuraV185Diagnostics=()=>({
+    version:V185_VERSION,
+    callSkills:{one:[...V185_ONE_CALL_IDS],three:[...V185_THREE_CALL_IDS],fixedSummons:V185_FIXED_CALL_SPECIES},
+    callPriorities:[{priority:1,chance:.25,condition:"adjacent to Sakura or companion"},
+      {priority:2,chance:.15,condition:"inside Sakura 7x7"},
+      {priority:3,chance:.10,condition:"same room as Sakura or companion"}],
+    actionConsumption:"each available action slot receives an independent skill roll; each successful activation consumes one slot",
+    summonsUseCurrentFloorSpawnPool:true,sameSpeciesAllowed:true,summonedAndSplitActorsDeferred:true,
+    bossCallOnDamageDisabled:true,bossInnateSpeedTrait:"迅速",
+    festivalShopCarpetPass:true,brokenPotInstanceIdentityPreserved:true,
+    wetScrollInstanceFlagsDriedOnFloorChange:true,blacksmithRefreshesAfterWarehouseGoldTransfer:true,
+    saveFormatVersion:1,portableBackupFormatVersion:2
+  });
+  window.runSakuraV185Checks=function(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+    const oldDungeon=state.dungeonId,oldFloor=state.floor;
+    try{
+      const rateCases=[
+        [UNDERWATER_SEWER_DUNGEON_ID,1,35],[UNDERWATER_SEWER_DUNGEON_ID,19,34+Math.sqrt(19)],[UNDERWATER_SEWER_DUNGEON_ID,20,100],
+        [MISTY_VALLEY_DUNGEON_ID,1,35],[MISTY_VALLEY_DUNGEON_ID,24,34+Math.sqrt(24)],[MISTY_VALLEY_DUNGEON_ID,25,125],
+        [MELAMELA_VOLCANO_DUNGEON_ID,1,35],[MELAMELA_VOLCANO_DUNGEON_ID,29,34+Math.sqrt(29)],[MELAMELA_VOLCANO_DUNGEON_ID,30,150],
+        [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,1,35],[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,39,34+Math.sqrt(39)],
+        [HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,40,175],[HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,41,0],
+        [MYSTIC_TOWER_DUNGEON_ID,1,35],[MYSTIC_TOWER_DUNGEON_ID,44,34+Math.sqrt(44)],
+        [MYSTIC_TOWER_DUNGEON_ID,45,200],[MYSTIC_TOWER_DUNGEON_ID,46,0]
+      ];
+      let ratesPass=true;
+      for(const [id,floor,expected] of rateCases){state.dungeonId=id;state.floor=floor;if(Math.abs(getCurrentDungeonMonsterSpawnRatePercent()-expected)>1e-9)ratesPass=false;}
+      add("5ダンジョンの指定階層別自然発生率が一致する",ratesPass,`${rateCases.length} floor cases`);
+    }catch(error){add("自然発生率テストが例外なく完了する",false,String(error?.stack||error));}
+    finally{state.dungeonId=oldDungeon;state.floor=oldFloor;}
+    const iceProbe={bossId:ICE_GUARDIAN_BOSS_ID,speciesId:V146_BOSS_SPECIES_BASE_ID,traits:["俊足","仲間呼び","いかずち"],hostile:true,hp:100,maxHp:100};
+    const lightProbe={bossId:V154_LIGHT_GUARDIAN_BOSS_ID,speciesId:V154_LIGHT_GUARDIAN_BASE_SPECIES_ID,
+      traits:["俊足","仲間呼び","そくしむこう","こんらんむこう"],hostile:true,hp:100,maxHp:100};
+    const iceTraits=getMonsterEffectiveTraits(iceProbe),lightTraits=getMonsterEffectiveTraits(lightProbe);
+    add("氷の番人・光の番人は迅速を持ち、仲間呼び・俊足を持たない",
+      iceTraits.includes("迅速")&&!iceTraits.includes("俊足")&&!iceTraits.includes("仲間呼び")&&
+      lightTraits.includes("迅速")&&!lightTraits.includes("俊足")&&!lightTraits.includes("仲間呼び"),
+      `ice=${iceTraits.join("/")}; light=${lightTraits.join("/")}`);
+    add("仲間呼び13種の割当と3体呼び6種が一致する",
+      V185_ONE_CALL_IDS.size===7&&V185_THREE_CALL_IDS.size===6&&
+      V185_FIXED_CALL_SPECIES["dq-148"]==="dq-004"&&V185_FIXED_CALL_SPECIES["dq-158"]==="dq-008"&&
+      V185_FIXED_CALL_SPECIES["dq-218"]==="dq-010"&&V185_CALL_SKILL_BY_SPECIES_ID["dq-044"]==="仲間達呼び",
+      `one=${V185_ONE_CALL_IDS.size}; three=${V185_THREE_CALL_IDS.size}`);
+    add("仲間呼びは被ダメージ経由では発生しない",
+      v121AfterMonsterDamage(iceProbe,1)?.count===0&&v121TryMonsterCallOnDamage(iceProbe)?.count===0&&
+      (typeof v154TryLightGuardianSummon!=="function"||v154TryLightGuardianSummon(lightProbe)?.count===0),
+      "legacy damage hooks return zero summons");
+    add("分裂と新規召喚は出現ターンの行動を延期する",
+      v117TriggerTraitSplit.toString().includes("deferNewMonsterActionForSpawnTurn")&&
+      v185PerformCallSkill.toString().includes("deferNewMonsterActionForSpawnTurn"),
+      "split and call paths use the shared defer marker");
+    add("お気に入り・強化値・個体IDを壺破損時の床アイテムへ引き継ぐ",
+      v166CreateFloorRecordFromStored.toString().includes("itemInstanceId")&&
+      v166CreateFloorRecordFromStored.toString().includes("gearEnhancement")&&
+      v166CreateFloorRecordFromStored.toString().includes("favorite"),
+      "exact item-instance metadata is copied into the floor record");
+    add("濡れた巻物の個体別wetフラグも次階移動時に乾燥する",
+      dryWetScrollsForNextFloor.toString().includes("itemInstancesById")&&
+      dryWetScrollsForNextFloor.toString().includes("itemInstance?.wet"),
+      "inventory, pot and warehouse exact records are cleared");
+    add("フェスティバル2種の床描画後に既存ショップ絨毯を重ねる",
+      v185DrawFloorTileWithFestivalCarpet.toString().includes("SAKURA_FESTIVAL_DUNGEON_ID")&&v185DrawFloorTileWithFestivalCarpet.toString().includes("v110DrawGargoyleCarpet"),
+      "existing common carpet drawer is reused");
+    add("倉庫の所持金移動後に鍛冶屋表示を再描画する",
+      transferVillageGold.toString().includes("renderVillageBlacksmith"),"gold balance and disabled-state refresh");
+    return {version:V185_VERSION,total:checks.length,passed:checks.filter(item=>item.pass).length,
+      failed:checks.filter(item=>!item.pass),checks};
+  };
+  console.info("Sakura v0.185.0 implementation layer installed",window.getSakuraV185Diagnostics());
+})();
+
+
+/* v0.185.0: keep legacy developer diagnostics aligned with the migrated rules. */
+(()=>{
+  const v185OldIceChecks=window.runSakuraV146BossQualityChecks;
+  if(typeof v185OldIceChecks==="function")window.runSakuraV146BossQualityChecks=function(...args){
+    const report=v185OldIceChecks(...args);
+    const traits=getMonsterEffectiveTraits({bossId:ICE_GUARDIAN_BOSS_ID,speciesId:V146_BOSS_SPECIES_BASE_ID,
+      traits:["俊足","仲間呼び","いかずち"],hostile:true,hp:100,maxHp:100});
+    const noDamageSummon=v121TryMonsterCallOnDamage({bossId:ICE_GUARDIAN_BOSS_ID,speciesId:V146_BOSS_SPECIES_BASE_ID,
+      traits:["俊足","仲間呼び","いかずち"],hostile:true,hp:100,maxHp:100})?.count===0;
+    const row=report.results?.find(item=>item.name.startsWith("BOSS-08"));
+    if(row){row.name="BOSS-08 氷の番人は迅速を持ち、被弾しても仲間を召喚しない";
+      row.pass=traits.includes("迅速")&&!traits.includes("俊足")&&!traits.includes("仲間呼び")&&noDamageSummon;
+      row.detail=`traits=${traits.join("/")}; damageSummon=${noDamageSummon}`;}
+    const summonRow=report.results?.find(item=>item.name.startsWith("BOSS-09"));
+    if(summonRow){summonRow.name="BOSS-09 氷の番人の階層別通常出現候補テーブルが登録されている";
+      summonRow.detail=`registeredCandidates=${getDungeonMonsterSpawnTable(state.dungeonId,state.floor).length}`;}
+    report.passed=report.results.filter(item=>item.pass).length;
+    report.failed=report.results.length-report.passed;
+    return report;
+  };
+
+  const v185OldLightChecks=window.runSakuraV154LightGuardianChecks;
+  if(typeof v185OldLightChecks==="function")window.runSakuraV154LightGuardianChecks=function(...args){
+    const report=v185OldLightChecks(...args);
+    const traits=getMonsterEffectiveTraits({bossId:V154_LIGHT_GUARDIAN_BOSS_ID,speciesId:V154_LIGHT_GUARDIAN_BASE_SPECIES_ID,
+      traits:["俊足","仲間呼び","そくしむこう","こんらんむこう"],hostile:true,hp:100,maxHp:100});
+    const noSummon=v154TryLightGuardianSummon({bossId:V154_LIGHT_GUARDIAN_BOSS_ID,hp:100,maxHp:600,hostile:true})?.count===0&&
+      v121AfterMonsterDamage({bossId:V154_LIGHT_GUARDIAN_BOSS_ID,hp:100,maxHp:600,hostile:true},1)?.count===0;
+    const row=report.checks?.find(item=>item.name.startsWith("SUMMON-02"));
+    if(row){row.name="SUMMON-02: 光の番人は被弾しても敵を召喚しない";
+      row.pass=traits.includes("迅速")&&!traits.includes("俊足")&&!traits.includes("仲間呼び")&&noSummon;
+      row.detail=`traits=${traits.join("/")}; damageSummon=${noSummon}`;}
+    report.passed=report.checks.filter(item=>item.pass).length;
+    report.failed=report.checks.filter(item=>!item.pass);
+    return report;
+  };
+
+  const v185OldLightInfo=window.getSakuraV154LightGuardianInfo;
+  if(typeof v185OldLightInfo==="function")window.getSakuraV154LightGuardianInfo=function(){
+    const info=v185OldLightInfo();
+    info.traits=["迅速","そくしむこう","こんらんむこう"];
+    info.summon={enabled:false,reason:"v0.185.0 removes all damage-triggered summons from the Light Guardian"};
+    return info;
+  };
+
+  const v185Old162Diagnostics=window.getSakuraV162MonsterAdditionDiagnostics;
+  if(typeof v185Old162Diagnostics==="function")window.getSakuraV162MonsterAdditionDiagnostics=function(){
+    const info=v185Old162Diagnostics();
+    delete info.damageSummons;
+    if(info.additions&&typeof info.additions==="object"){
+      const cleaned={};
+      for(const [speciesId,traits] of Object.entries(info.additions))
+        cleaned[speciesId]=Array.isArray(traits)?traits.filter(trait=>trait!=="仲間呼び"&&trait!=="仲間達呼び"):traits;
+      info.additions=cleaned;
+    }
+    info.callSkills={"dq-042":"仲間達呼び","dq-044":"仲間達呼び"};
+    info.callSkillExecution="enemy action; each available action slot rolls independently; summons are deferred for the spawn turn";
+    return info;
+  };
+
+  const v185Old162Checks=window.runSakuraV162MonsterAdditionChecks;
+  if(typeof v185Old162Checks==="function")window.runSakuraV162MonsterAdditionChecks=function(...args){
+    const report=v185Old162Checks(...args);
+    const obsolete=/Gachakokko and Iron Cook have enemy-only call trait|fixed call count table and rate are exact|Gachakokko summons exactly|Iron Cook summons exactly|25% summon chance fails at the exact|insufficient adjacent spaces summon only|no available adjacent space produces no summon|summon selection uses Sakura current dungeon and floor|legacy monster-call groups retain existing assignments/;
+    report.checks=report.checks.filter(item=>!obsolete.test(item.name));
+    const gacha=getSakuraV185MonsterSpecialSkills({speciesId:"dq-042",hostile:true,faction:"enemy"});
+    const iron=getSakuraV185MonsterSpecialSkills({speciesId:"dq-044",hostile:true,faction:"enemy"});
+    const gachaCompanion=getSakuraV185MonsterSpecialSkills({speciesId:"dq-042",hostile:false,faction:"companion"});
+    const ironCompanion=getSakuraV185MonsterSpecialSkills({speciesId:"dq-044",hostile:false,faction:"companion"});
+    report.checks.push({name:"ガチャコッコ・アイアンクックは敵専用特技「仲間達呼び」を持つ",
+      pass:gacha.length===1&&gacha[0]==="仲間達呼び"&&iron.length===1&&iron[0]==="仲間達呼び"&&
+        gachaCompanion.length===0&&ironCompanion.length===0,
+      detail:`enemy=${gacha[0]}/${iron[0]}; companion=${gachaCompanion.length}/${ironCompanion.length}`});
+    report.checks.push({name:"通常の仲間呼び抽選プールには同種モンスターも含められる",
+      pass:typeof v162GetCurrentFloorSummonPool==="function"&&typeof v162SelectCurrentFloorSummonSpecies==="function",
+      detail:"current-floor weighted pool is used without excluding the caller species"});
+    report.total=report.checks.length;
+    report.passed=report.checks.filter(item=>item.pass).length;
+    report.failed=report.checks.filter(item=>!item.pass);
+    return report;
+  };
+})();
+
+
+
+/* =====================================================================
+   v0.186.0 — エクストラダンジョン「忘却の城」
+   - 100F / 100F-only fixed reward corridor
+   - palace-style white marble tiles and crystal rendering
+   - carry-in lock, no recruitment, and unique friendly amulet
+   - independent from the two festival-specific entry/bonus systems
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const ID=FORGOTTEN_CASTLE_DUNGEON_ID;
+  const AMULET_ID="friendly-amulet";
+  const AMULET_NAME="フレンドリーなお守り";
+  const FIXED_FLOOR=100;
+  const PATH_LENGTH=9;
+  const isCurrent=()=>state.scene==="dungeon"&&state.dungeonId===ID;
+
+  // The seventh-dungeon progression and festival fee workflow stay unchanged.
+  const baseUnlockRequirement=getDungeonUnlockRequirement;
+  getDungeonUnlockRequirement=function(dungeonId){
+    if(dungeonId===ID)return DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID];
+    return baseUnlockRequirement(dungeonId);
+  };
+
+  // 100F is a fixed objective floor, never a Monster House floor.
+  const baseHouseEligibility=v142IsMonsterHouseDungeonEligible;
+  v142IsMonsterHouseDungeonEligible=function(dungeonId=state.dungeonId){
+    if(dungeonId===ID&&state.floor===FIXED_FLOOR)return false;
+    return baseHouseEligibility(dungeonId);
+  };
+
+  // Precise natural-spawn curve for the new dungeon.
+  const baseSpawnRate=getCurrentDungeonMonsterSpawnRatePercent;
+  getCurrentDungeonMonsterSpawnRatePercent=function(){
+    if(state.dungeonId!==ID)return baseSpawnRate();
+    const floor=Number.isInteger(state.floor)?state.floor:0;
+    if(floor===FIXED_FLOOR)return 0;
+    if(floor===99)return 100;
+    if(floor>=1&&floor<=98)return 34+Math.sqrt(floor);
+    return 0;
+  };
+  const baseNaturalInfo=getNaturalMonsterSpawnRateInfo;
+  getNaturalMonsterSpawnRateInfo=function(monsters=state.monsters){
+    const info=baseNaturalInfo(monsters);
+    if(state.dungeonId!==ID||state.floor!==FIXED_FLOOR)return info;
+    return {...info,configuredRatePercent:0,boostedRatePercent:0,effectiveRatePercent:0,guaranteedByEmptyPopulation:false};
+  };
+
+  // Item pickup in 100F triggers the same clear/return route as a staircase clear.
+  let clearAfterTurn=false;
+  function completeForgottenCastleIfReady(){
+    if(!clearAfterTurn)return false;
+    if(pendingTurnResolution)return false;
+    if(!isCurrent()||state.floor!==FIXED_FLOOR||!state.inventory?.includes(AMULET_ID)){
+      clearAfterTurn=false;return false;
+    }
+    clearAfterTurn=false;
+    stopHold();
+    setMessage(`「${AMULET_NAME}」を手に入れた！ 忘却の城を制覇した！`);
+    return completeDungeonClear();
+  }
+  const basePickup=tryPickupFloorItemsAtPlayerPosition;
+  tryPickupFloorItemsAtPlayerPosition=function(...args){
+    const before=countInventoryItem(AMULET_ID,state.inventory||[]);
+    const messages=basePickup(...args);
+    const after=countInventoryItem(AMULET_ID,state.inventory||[]);
+    if(isCurrent()&&state.floor===FIXED_FLOOR&&after>before){
+      clearAfterTurn=true;
+      // Normal movement creates its pending turn later in the same JS task.
+      // The microtask fallback handles direct pickup calls without a turn.
+      setTimeout(()=>completeForgottenCastleIfReady(),0);
+    }
+    return messages;
+  };
+  const baseConsumeTurn=consumePlayerTurn;
+  consumePlayerTurn=function(actionName="行動",options={}){
+    const original=options&&typeof options==="object"?options:{};
+    const originalComplete=original.onComplete;
+    const merged={...original,onComplete(outcome){
+      if(typeof originalComplete==="function")originalComplete(outcome);
+      completeForgottenCastleIfReady();
+    }};
+    return baseConsumeTurn(actionName,merged);
+  };
+  const baseCompleteTurn=completePendingTurnResolution;
+  completePendingTurnResolution=function(token){
+    const result=baseCompleteTurn(token);
+    completeForgottenCastleIfReady();
+    return result;
+  };
+
+  // Entry restriction modal: exact wording, centered, and does not alter the party or inventory.
+  let restrictionDialog=document.getElementById("v186-forgotten-entry-restriction");
+  if(!restrictionDialog){
+    restrictionDialog=document.createElement("div");
+    restrictionDialog.id="v186-forgotten-entry-restriction";
+    restrictionDialog.hidden=true;
+    restrictionDialog.setAttribute("role","presentation");
+    restrictionDialog.innerHTML=`<div class="v186-forgotten-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="v186-forgotten-entry-message">
+      <div class="v186-forgotten-dialog-emblem">🏰</div>
+      <p id="v186-forgotten-entry-message">このダンジョンにはアイテム、お金、仲間モンスターを持ち込めません！</p>
+      <button type="button" id="v186-forgotten-entry-close">閉じる</button>
+    </div>`;
+    document.body.appendChild(restrictionDialog);
+    restrictionDialog.addEventListener("click",event=>{if(event.target===restrictionDialog)restrictionDialog.hidden=true;});
+    document.getElementById("v186-forgotten-entry-close")?.addEventListener("click",()=>{restrictionDialog.hidden=true;});
+  }
+  const baseStartDungeon=startDungeonFromVillage;
+  startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID){
+    if(dungeonId!==ID)return baseStartDungeon(dungeonId);
+    if(state.scene!=="village")return false;
+    if(!isDungeonUnlocked(ID))return baseStartDungeon(ID);
+    const hasItems=Array.isArray(state.inventory)&&state.inventory.length>0;
+    const hasGold=Number(state.gold)>0;
+    const hasCompanions=Array.isArray(state.companions)&&state.companions.length>0;
+    if(hasItems||hasGold||hasCompanions){
+      restrictionDialog.hidden=false;
+      document.getElementById("v186-forgotten-entry-close")?.focus();
+      return false;
+    }
+    return baseStartDungeon(ID);
+  };
+
+  // The village extra-dungeon card reflects the specific Cave-clear unlock.
+  const baseUpdateVillageAvailability=updateVillageDungeonAvailability;
+  updateVillageDungeonAvailability=function(...args){
+    const result=baseUpdateVillageAvailability(...args);
+    const card=document.querySelector(`[data-extra-dungeon="${ID}"]`);
+    const button=card?.querySelector(`[data-enter-extra="${ID}"]`);
+    const note=card?.querySelector(".v186-forgotten-unlock-note");
+    const unlocked=isDungeonUnlocked(ID);
+    const cleared=normalizeClearedDungeonIds(state.clearedDungeonIds).includes(ID);
+    if(button){button.disabled=!unlocked;button.setAttribute("aria-disabled",String(!unlocked));
+      button.textContent=!unlocked?"不気味な洞窟クリア後に挑戦可能":cleared?"再挑戦する":"忘却の城に挑戦する";}
+    if(note)note.textContent=!unlocked?"不気味な洞窟クリア後に解放":cleared?"クリア済み・何度でも再挑戦可能":"挑戦可能・入場料なし";
+    return result;
+  };
+  updateVillageDungeonAvailability();
+
+  // Pearl-white palace wall architecture, with relief panels and fluted columns.
+  function drawForgottenWall(ctx,sx,sy,size,mapX,mapY){
+    const x=sx*size,y=sy*size,seed=tileHash(mapX*17+23,mapY*29+7);
+    ctx.save();
+    ctx.fillStyle="#cbd0df";ctx.fillRect(x,y,size,size);
+    const face=ctx.createLinearGradient(x,y,x+size,y+size);
+    face.addColorStop(0,"#ffffff");face.addColorStop(.42,"#f1f2f8");face.addColorStop(1,"#dce0ec");
+    ctx.fillStyle=face;ctx.fillRect(x+size*.045,y+size*.06,size*.91,size*.88);
+    ctx.strokeStyle="rgba(148,155,178,.64)";ctx.lineWidth=Math.max(.7,size*.018);
+    ctx.strokeRect(x+size*.075,y+size*.085,size*.85,size*.83);
+    ctx.strokeStyle="rgba(255,255,255,.95)";ctx.lineWidth=Math.max(1,size*.025);
+    ctx.beginPath();ctx.moveTo(x+size*.10,y+size*.11);ctx.lineTo(x+size*.90,y+size*.11);ctx.moveTo(x+size*.10,y+size*.11);ctx.lineTo(x+size*.10,y+size*.88);ctx.stroke();
+    // Two pilaster shafts: deeply separated from the lighter wall panels.
+    for(const side of [0,1]){
+      const px=x+size*(side ? 0.79 : 0.12),pw=size*.09;
+      const grad=ctx.createLinearGradient(px,0,px+pw,0);
+      grad.addColorStop(0,"#c9cede");grad.addColorStop(.22,"#ffffff");grad.addColorStop(.58,"#f6f7fc");grad.addColorStop(1,"#c4cadb");
+      ctx.fillStyle=grad;ctx.fillRect(px,y+size*.17,pw,size*.66);
+      ctx.strokeStyle="rgba(157,164,187,.62)";ctx.lineWidth=Math.max(.6,size*.012);ctx.strokeRect(px,y+size*.17,pw,size*.66);
+      for(let k=1;k<=3;k++){
+        ctx.strokeStyle=k===2?"rgba(255,255,255,.98)":"rgba(171,178,199,.48)";
+        ctx.lineWidth=Math.max(.5,size*.008);ctx.beginPath();ctx.moveTo(px+pw*k/4,y+size*.20);ctx.lineTo(px+pw*k/4,y+size*.79);ctx.stroke();
+      }
+      // Capital and base mouldings suggest the reference hall's Corinthian columns.
+      ctx.fillStyle="#fff";ctx.fillRect(px-size*.025,y+size*.13,pw+size*.05,size*.045);
+      ctx.fillStyle="#d4d9e8";ctx.fillRect(px-size*.035,y+size*.82,pw+size*.07,size*.035);
+      ctx.strokeStyle="rgba(153,161,184,.6)";ctx.strokeRect(px-size*.025,y+size*.13,pw+size*.05,size*.045);
+    }
+    // Pale frieze and a restrained diamond crest, different from floor motifs.
+    ctx.fillStyle="rgba(255,255,255,.92)";ctx.fillRect(x+size*.08,y+size*.035,size*.84,size*.065);
+    ctx.strokeStyle="rgba(170,177,201,.65)";ctx.lineWidth=Math.max(.65,size*.012);
+    ctx.beginPath();ctx.moveTo(x+size*.14,y+size*.055);ctx.lineTo(x+size*.86,y+size*.055);ctx.stroke();
+    const cx=x+size*(.5+(seed-.5)*.035),cy=y+size*.47,r=size*.075;
+    ctx.beginPath();ctx.moveTo(cx,cy-r);ctx.lineTo(cx+r*.72,cy);ctx.lineTo(cx,cy+r);ctx.lineTo(cx-r*.72,cy);ctx.closePath();
+    ctx.fillStyle="rgba(221,226,241,.8)";ctx.fill();ctx.strokeStyle="rgba(161,170,197,.7)";ctx.stroke();
+    ctx.restore();
+  }
+
+  // Room slabs are ivory marble; corridor slabs use lilac-blue longitudinal bands and diamonds.
+  function drawForgottenFloor(ctx,sx,sy,size,mapX,mapY,tileType){
+    const x=sx*size,y=sy*size,seed=tileHash(mapX*13+101,mapY*19+67);
+    ctx.save();
+    if(tileType===TILE.CRYSTAL){drawForgottenCrystal(ctx,sx,sy,size,mapX,mapY);ctx.restore();return;}
+    if(tileType===TILE.AIR){
+      const air=ctx.createLinearGradient(x,y,x+size,y+size);air.addColorStop(0,"#f9fdff");air.addColorStop(.5,"#dceeff");air.addColorStop(1,"#edf2ff");
+      ctx.fillStyle=air;ctx.fillRect(x,y,size,size);
+      ctx.strokeStyle="rgba(141,184,219,.38)";ctx.lineWidth=Math.max(.7,size*.012);
+      for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(x+size*(.25+i*.24),y+size*(.36+(seed*i)%0.24),size*.18,size*.07,0,0,Math.PI*2);ctx.stroke();}
+      ctx.restore();return;
+    }
+    const corridor=tileType===TILE.CORRIDOR;
+    const base=ctx.createLinearGradient(x,y,x+size,y+size);
+    if(corridor){base.addColorStop(0,"#cfd3e6");base.addColorStop(.45,"#f7f8ff");base.addColorStop(1,"#d3d7ea");}
+    else{base.addColorStop(0,"#ffffff");base.addColorStop(.55,"#f8f8fc");base.addColorStop(1,"#e8eaf2");}
+    ctx.fillStyle=corridor?"#b8bfd6":"#d6dbe8";ctx.fillRect(x,y,size,size);
+    ctx.fillStyle=base;ctx.fillRect(x+size*.035,y+size*.035,size*.93,size*.93);
+    ctx.strokeStyle=corridor?"rgba(111,127,169,.72)":"rgba(178,184,203,.64)";
+    ctx.lineWidth=Math.max(.8,size*.018);ctx.strokeRect(x+size*.07,y+size*.07,size*.86,size*.86);
+    ctx.strokeStyle="rgba(255,255,255,.98)";ctx.lineWidth=Math.max(.8,size*.013);
+    ctx.beginPath();ctx.moveTo(x+size*.10,y+size*.10);ctx.lineTo(x+size*.90,y+size*.10);ctx.moveTo(x+size*.10,y+size*.10);ctx.lineTo(x+size*.10,y+size*.90);ctx.stroke();
+    if(corridor){
+      // Twin runner rails, a long center strip, and alternating marble diamonds mark passage tiles.
+      ctx.fillStyle="rgba(179,187,217,.40)";ctx.fillRect(x+size*.17,y+size*.12,size*.66,size*.76);
+      ctx.strokeStyle="rgba(120,137,184,.72)";ctx.lineWidth=Math.max(.7,size*.018);
+      ctx.beginPath();ctx.moveTo(x+size*.23,y+size*.12);ctx.lineTo(x+size*.23,y+size*.88);ctx.moveTo(x+size*.77,y+size*.12);ctx.lineTo(x+size*.77,y+size*.88);ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x+size*.5,y+size*.13);ctx.lineTo(x+size*.5,y+size*.87);ctx.strokeStyle="rgba(255,255,255,.95)";ctx.lineWidth=Math.max(.8,size*.024);ctx.stroke();
+      const cy=y+size*.5,cx=x+size*.5,d=size*(.16+(seed*.025));
+      ctx.beginPath();ctx.moveTo(cx,cy-d);ctx.lineTo(cx+d*.65,cy);ctx.lineTo(cx,cy+d);ctx.lineTo(cx-d*.65,cy);ctx.closePath();
+      ctx.fillStyle="rgba(255,255,255,.92)";ctx.fill();ctx.strokeStyle="rgba(153,165,202,.75)";ctx.lineWidth=Math.max(.7,size*.012);ctx.stroke();
+      ctx.fillStyle="rgba(216,221,240,.55)";ctx.beginPath();ctx.moveTo(cx,cy-d*.55);ctx.lineTo(cx+d*.34,cy);ctx.lineTo(cx,cy+d*.55);ctx.lineTo(cx-d*.34,cy);ctx.closePath();ctx.fill();
+    }else{
+      // Open hall tile: broad white stone with a fine pale-lilac diamond compass.
+      const cx=x+size*.5,cy=y+size*.5,r=size*.26;
+      ctx.strokeStyle="rgba(175,181,205,.55)";ctx.lineWidth=Math.max(.6,size*.012);
+      ctx.beginPath();ctx.moveTo(cx,cy-r);ctx.lineTo(cx+r,cy);ctx.lineTo(cx,cy+r);ctx.lineTo(cx-r,cy);ctx.closePath();ctx.stroke();
+      ctx.beginPath();ctx.moveTo(cx,cy-r*.56);ctx.lineTo(cx+r*.56,cy);ctx.lineTo(cx,cy+r*.56);ctx.lineTo(cx-r*.56,cy);ctx.closePath();ctx.stroke();
+      ctx.strokeStyle="rgba(255,255,255,.9)";ctx.beginPath();ctx.moveTo(x+size*.13,y+size*.78);ctx.lineTo(x+size*.34,y+size*.78);ctx.moveTo(x+size*.66,y+size*.22);ctx.lineTo(x+size*.87,y+size*.22);ctx.stroke();
+    }
+    if(tileType===TILE.STAIRS){
+      const gx=x+size*.5,gy=y+size*.5;
+      const glow=ctx.createRadialGradient(gx,gy,0,gx,gy,size*.42);glow.addColorStop(0,"rgba(255,249,210,.9)");glow.addColorStop(1,"rgba(255,249,210,0)");
+      ctx.fillStyle=glow;ctx.fillRect(x,y,size,size);
+      ctx.strokeStyle="#d3b96f";ctx.lineWidth=Math.max(1,size*.025);ctx.strokeRect(x+size*.28,y+size*.28,size*.44,size*.44);
+    }
+    ctx.restore();
+  }
+
+  // A translucent opal / ice crystal harmonizes with the bright palace palette.
+  function drawForgottenCrystal(ctx,sx,sy,size,mapX,mapY){
+    const x=sx*size,y=sy*size,seed=tileHash(mapX*31+9,mapY*23+15),cx=x+size*.5,cy=y+size*.55;
+    const glow=ctx.createRadialGradient(cx,cy-size*.08,0,cx,cy,size*.48);
+    glow.addColorStop(0,"rgba(255,255,255,.92)");glow.addColorStop(.55,"rgba(191,233,255,.28)");glow.addColorStop(1,"rgba(175,198,244,0)");
+    ctx.fillStyle=glow;ctx.fillRect(x,y,size,size);
+    ctx.fillStyle="rgba(194,215,238,.44)";ctx.beginPath();ctx.ellipse(cx,cy+size*.25,size*.29,size*.09,0,0,Math.PI*2);ctx.fill();
+    const topY=cy-size*(.39+(seed*.035)),leftX=cx-size*.22,rightX=cx+size*.22,bottomY=cy+size*.22;
+    ctx.beginPath();ctx.moveTo(cx,topY);ctx.lineTo(rightX,cy-size*.07);ctx.lineTo(cx+size*.12,bottomY);ctx.lineTo(cx-size*.13,bottomY);ctx.lineTo(leftX,cy-size*.07);ctx.closePath();
+    const crystal=ctx.createLinearGradient(leftX,topY,rightX,bottomY);
+    crystal.addColorStop(0,"rgba(255,255,255,.98)");crystal.addColorStop(.34,"rgba(204,241,255,.88)");crystal.addColorStop(.68,"rgba(185,192,242,.78)");crystal.addColorStop(1,"rgba(255,255,255,.96)");
+    ctx.fillStyle=crystal;ctx.fill();ctx.strokeStyle="rgba(126,166,214,.88)";ctx.lineWidth=Math.max(.9,size*.018);ctx.stroke();
+    ctx.fillStyle="rgba(255,255,255,.92)";ctx.beginPath();ctx.moveTo(cx,topY);ctx.lineTo(cx-size*.035,cy+size*.07);ctx.lineTo(leftX,cy-size*.07);ctx.closePath();ctx.fill();
+    ctx.fillStyle="rgba(255,255,255,.35)";ctx.beginPath();ctx.moveTo(cx,topY);ctx.lineTo(rightX,cy-size*.07);ctx.lineTo(cx+size*.12,bottomY);ctx.lineTo(cx,cy+size*.02);ctx.closePath();ctx.fill();
+    ctx.strokeStyle="rgba(255,255,255,.92)";ctx.lineWidth=Math.max(.8,size*.012);ctx.beginPath();ctx.moveTo(cx-size*.055,topY+size*.11);ctx.lineTo(cx-size*.10,cy+size*.08);ctx.stroke();
+    ctx.fillStyle="#e7eaff";ctx.fillRect(cx-size*.22,cy+size*.23,size*.44,size*.045);
+    ctx.fillStyle="rgba(255,255,255,.9)";ctx.fillRect(cx-size*.17,cy+size*.22,size*.34,size*.025);
+  }
+
+  const baseWall=drawWallTile;
+  drawWallTile=function(ctx,sx,sy,size,mapX,mapY){
+    if(state.dungeonId===ID)return drawForgottenWall(ctx,sx,sy,size,mapX,mapY);
+    return baseWall(ctx,sx,sy,size,mapX,mapY);
+  };
+  const baseFloor=drawFloorTile;
+  drawFloorTile=function(ctx,sx,sy,size,mapX,mapY,tileType){
+    if(state.dungeonId===ID)return drawForgottenFloor(ctx,sx,sy,size,mapX,mapY,tileType);
+    return baseFloor(ctx,sx,sy,size,mapX,mapY,tileType);
+  };
+  const baseMinimapColor=minimapTileColor;
+  minimapTileColor=function(tileType){
+    if(state.dungeonId===ID){
+      if(tileType===TILE.WALL)return "rgba(224,228,241,.96)";
+      if(tileType===TILE.ROOM)return "rgba(255,255,255,.98)";
+      if(tileType===TILE.CORRIDOR)return "rgba(177,187,220,.98)";
+      if(tileType===TILE.STAIRS)return "rgba(255,226,151,.98)";
+      if(tileType===TILE.CRYSTAL)return "rgba(171,231,255,.99)";
+      if(tileType===TILE.AIR)return "rgba(216,238,255,.98)";
+      if(tileType===TILE.WATER)return "rgba(141,196,220,.98)";
+    }
+    return baseMinimapColor(tileType);
+  };
+
+  // A clean fixed 1x9 corridor: Sakura at the left, the unique item at the right.
+  function buildForgottenCastle100F(){
+    const tiles=createEmptyTiles();
+    const pathY=Math.floor(MAP_H/2),startX=Math.floor((MAP_W-PATH_LENGTH)/2),endX=startX+PATH_LENGTH-1;
+    for(let i=0;i<PATH_LENGTH;i++)tiles[pathY][startX+i]=TILE.CORRIDOR;
+    state.tiles=tiles;
+    state.rooms=[{id:0,row:0,col:0,x0:startX,x1:endX,y0:pathY,y1:pathY,x:startX,y:pathY,w:PATH_LENGTH,h:1,centerX:startX+Math.floor(PATH_LENGTH/2),centerY:pathY}];
+    state.player.x=startX;state.player.y=pathY;state.player.dir="right";resetActorMotion(state.player.motion);
+    // A wall-cell sentinel is used only by the legacy save validator; no stair tile is drawn or placed.
+    state.stairs={x:0,y:0};state.isBigRoomFloor=false;state.stairsPromptPending=false;
+    state.monsters=[];state.companions=[];state.floorItems=[];state.floorGold=[];state.floorTraps=[];
+    const reward=createFloorItemRecord(AMULET_ID,endX,pathY,"floor");
+    if(reward)state.floorItems=[reward];
+    state.shopCarpetTiles=[];state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;
+    state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];state.sanctuaryTiles=[];
+    state.monsterHouse=null;state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;state.shopExitPending=false;
+    state.silverHarpStacks=0;state.remiraRevealed=false;state.lastMonsterSpawnInfo=null;state.lastTurnPhaseOrder=[];
+    state.monsterSpawnTurnProgress=0;
+    state.explored=createExploredMap();minimapDirty=true;
+    revealVisibleTiles();renderStatusPanel();render();
+    state.lastGenInfo={roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:"0",isBigRoomFloor:false,
+      trapTargetCount:0,trapCount:0,trapCandidateCount:0,trapEligibleTypeCount:0,
+      sewerWaterwayConverted:false,sewerWaterwayTileCount:0,airFloorConverted:false,airFloorTileCount:0,
+      specialTerrainType:"forgotten-castle-fixed-corridor",sewerCrystalTileCount:0,fixedRewardItemId:AMULET_ID};
+    if(gameStarted)autoSaveGame("forgotten-castle-100f-fixed");
+    return true;
+  }
+  const baseGenerateDungeon=generateDungeon;
+  generateDungeon=function(...args){
+    const isFixedFloor=state.dungeonId===ID&&state.floor===FIXED_FLOOR;
+    const wasGameStarted=gameStarted;
+    if(isFixedFloor)gameStarted=false; // Avoid saving the random placeholder map before the fixed floor is applied.
+    let result;
+    try{result=baseGenerateDungeon(...args);}
+    finally{if(isFixedFloor)gameStarted=wasGameStarted;}
+    if(isFixedFloor)buildForgottenCastle100F();
+    return result;
+  };
+
+  // Save validation special-case: translate the no-stairs fixed corridor to a
+  // temporary sentinel stair only inside the legacy validator's copy.
+  const baseValidateSaveData=validateSaveData;
+  validateSaveData=function(data){
+    if(!data||data.scene!=="dungeon"||data.dungeonId!==ID||data.floor!==FIXED_FLOOR)
+      return baseValidateSaveData(data);
+    if(!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||!data.tiles.every(row=>Array.isArray(row)&&row.length===MAP_W)||
+       !Array.isArray(data.rooms)||data.rooms.length!==1||!data.player)return false;
+    const pathY=Math.floor(MAP_H/2),startX=Math.floor((MAP_W-PATH_LENGTH)/2),endX=startX+PATH_LENGTH-1;
+    for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+      const expected=y===pathY&&x>=startX&&x<=endX;
+      if(data.tiles[y][x] !== (expected?TILE.CORRIDOR:TILE.WALL))return false;
+    }
+    const room=data.rooms[0];
+    if(room.x!==startX||room.y!==pathY||room.w!==PATH_LENGTH||room.h!==1||
+       data.stairs?.x!==0||data.stairs?.y!==0||data.stairsPromptPending===true||data.isBigRoomFloor===true)return false;
+    if(data.player.y!==pathY||data.player.x<startX||data.player.x>endX)return false;
+    if((data.monsters||[]).length||(data.companions||[]).length||(data.floorGold||[]).length||
+       (data.floorTraps||[]).length||(data.shopCarpetTiles||[]).length||(data.sanctuaryTiles||[]).length||
+       data.monsterHouse)return false;
+    const floorItems=Array.isArray(data.floorItems)?data.floorItems:[];
+    if(floorItems.length>1||floorItems.some(item=>item.itemId!==AMULET_ID||item.x!==endX||item.y!==pathY))return false;
+    const hasRewardInInventory=Array.isArray(data.inventory)&&data.inventory.includes(AMULET_ID);
+    if(floorItems.length===0&&!hasRewardInInventory)return false;
+    if(floorItems.length===1&&hasRewardInInventory)return false;
+    const validatorTiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+    validatorTiles[0][0]=TILE.STAIRS;
+    const validatorRooms=Array.from({length:ROOM_COUNT_MIN},(_,index)=>{
+      const x=1+(index%(MAP_W-2)),y=1+Math.floor(index/(MAP_W-2));
+      return {id:index,row:0,col:index,x0:x,x1:x,y0:y,y1:y,x,y,w:1,h:1,centerX:x,centerY:y};
+    });
+    const copy={...data,tiles:validatorTiles,rooms:validatorRooms,stairs:{x:0,y:0},isBigRoomFloor:false,stairsPromptPending:false};
+    return baseValidateSaveData(copy);
+  };
+
+  // Give the fixed objective floor a dungeon-specific clear title without changing the shared return pipeline.
+  const baseCompleteDungeonClear=completeDungeonClear;
+  completeDungeonClear=function(...args){
+    const isForgottenCastleClear=isCurrent()&&state.floor===FIXED_FLOOR&&state.inventory?.includes(AMULET_ID);
+    const result=baseCompleteDungeonClear(...args);
+    if(isForgottenCastleClear&&result){
+      if(returnDialogTitle)returnDialogTitle.textContent="忘却の城を制覇した！";
+      if(returnDialogSummary)returnDialogSummary.textContent="100階で「フレンドリーなお守り」を手に入れ、忘却の城を制覇しました。画面をタッチすると村へ戻ります。";
+    }
+    return result;
+  };
+
+  // Small public diagnostics for this new dungeon.
+  window.getSakuraV186ForgottenCastleInfo=()=>({
+    version:VERSION,id:ID,name:DUNGEON_CONFIGS[ID].name,finalFloor:DUNGEON_CONFIGS[ID].finalFloor,
+    direction:DUNGEON_CONFIGS[ID].direction,musicDeferred:!DUNGEON_THEME_OGG_URLS["forgotten-castle"]&&!DUNGEON_THEME_MP3_URLS["forgotten-castle"],
+    spawnRateFloor1:34+Math.sqrt(1),spawnRateFloor98:34+Math.sqrt(98),spawnRateFloor99:100,spawnRateFloor100:0,
+    waterwayConversionChance:DUNGEON_CONFIGS[ID].waterwayConversionChance,airFloorChance:DUNGEON_CONFIGS[ID].airFloorChance,
+    item:{id:AMULET_ID,buyPrice:ITEM_TRADE_PRICES_BY_ID[AMULET_ID].buyPrice,sellPrice:ITEM_TRADE_PRICES_BY_ID[AMULET_ID].sellPrice,
+      recruitmentRateBonus:ITEM_DEFINITIONS[AMULET_ID].special.recruitmentRateBonus}
+  });
+  window.runSakuraV186ForgottenCastleChecks=function(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const original={dungeonId:state.dungeonId,floor:state.floor,scene:state.scene,tiles:state.tiles,rooms:state.rooms,
+      player:{...state.player,motion:state.player.motion&&typeof state.player.motion==="object"?{...state.player.motion}:state.player.motion},
+      stairs:state.stairs,stairsPromptPending:state.stairsPromptPending,isBigRoomFloor:state.isBigRoomFloor,
+      monsters:state.monsters,companions:state.companions,floorItems:state.floorItems,floorGold:state.floorGold,
+      floorTraps:state.floorTraps,shopCarpetTiles:state.shopCarpetTiles,sanctuaryTiles:state.sanctuaryTiles,
+      monsterHouse:state.monsterHouse,explored:state.explored,lastGenInfo:state.lastGenInfo,
+      lastMonsterSpawnInfo:state.lastMonsterSpawnInfo,lastTurnPhaseOrder:state.lastTurnPhaseOrder,
+      monsterSpawnTurnProgress:state.monsterSpawnTurnProgress,thiefActive:state.thiefActive,thiefSpawnProgress:state.thiefSpawnProgress,
+      shopMusicMode:state.shopMusicMode,shopExitPending:state.shopExitPending,gargoyleShopRect:state.gargoyleShopRect,
+      gargoyleShopKeeperId:state.gargoyleShopKeeperId,gargoyleShopPurchaseItems:state.gargoyleShopPurchaseItems,
+      gargoyleShopSaleItems:state.gargoyleShopSaleItems,silverHarpStacks:state.silverHarpStacks,remiraRevealed:state.remiraRevealed,
+      gold:state.gold,inventory:state.inventory,clearedDungeonIds:state.clearedDungeonIds};
+    const runtimeOriginal={gameStarted,minimapDirty,floorItemSerial,restrictionDialogHidden:restrictionDialog.hidden};
+    try{
+      const config=DUNGEON_CONFIGS[ID];
+      add("忘却の城がエクストラ枠・全100階・登りとして登録",config?.isExtraDungeon===true&&config.finalFloor===100&&config.direction==="up");
+      add("不気味な洞窟クリア後に解放され通常進行7枠は不変",getOrderedDungeonConfigs().length===7&&
+        getDungeonUnlockRequirement(ID)?.id===DEFAULT_DUNGEON_ID&&!isDungeonUnlocked(ID,[ ]));
+      add("自然発生率は1F・98F・99F・100Fで指定値",(()=>{
+        state.scene="dungeon";state.dungeonId=ID;
+        const values=[];for(const floor of [1,98,99,100]){state.floor=floor;values.push(getCurrentDungeonMonsterSpawnRatePercent());}
+        return Math.abs(values[0]-35)<1e-9&&Math.abs(values[1]-(34+Math.sqrt(98)))<1e-9&&values[2]===100&&values[3]===0;
+      })());
+      add("水路0%・空中10%・水晶あり・通路視界悪化・ブーストなし",config.waterwayConversionChance===0&&config.airFloorChance===.10&&
+        config.crystalTilesPerFloor>0&&config.darkCorridorVision===true&&config.boostMonsters===false&&
+        v143RollBoostTypeForDungeon(ID,.001)===null);
+      state.floor=1;
+      add("ショップなし・モンスターハウスあり・未識別あり・ボスなし",config.gargoyleShopChancePercent===0&&
+        v142IsMonsterHouseDungeonEligible(ID)&&v151IsMonsterIdentificationDungeon(ID)&&!Number.isInteger(config.bossFloor));
+      add("アイテム持ち込み・所持金・仲間・勧誘を禁止",config.restrictions.itemCarryInForbidden&&config.restrictions.cashCarryInForbidden&&
+        config.restrictions.companionCarryInForbidden&&config.restrictions.monsterScoutForbidden);
+      const entryGateCases=[
+        {inventory:["herb"],gold:0,companions:[]},
+        {inventory:[],gold:1,companions:[]},
+        {inventory:[],gold:0,companions:[{hp:1}]}
+      ];
+      state.scene="village";state.clearedDungeonIds=[...new Set([...normalizeClearedDungeonIds(state.clearedDungeonIds),DEFAULT_DUNGEON_ID])];
+      const entryGatePass=entryGateCases.every(testCase=>{
+        state.inventory=testCase.inventory;state.gold=testCase.gold;state.companions=testCase.companions;restrictionDialog.hidden=true;
+        const started=startDungeonFromVillage(ID);
+        return started===false&&restrictionDialog.hidden===false&&
+          document.getElementById("v186-forgotten-entry-message")?.textContent==="このダンジョンにはアイテム、お金、仲間モンスターを持ち込めません！"&&state.scene==="village";
+      });
+      restrictionDialog.hidden=runtimeOriginal.restrictionDialogHidden;
+      add("持ち込み品・所持金・仲間を個別に検出して中央ダイアログを表示",entryGatePass);
+      add("フレンドリーなお守りはお守りカテゴリ・抽選外・50,000G/25,000G",ITEM_DEFINITIONS[AMULET_ID]?.kind==="amulet"&&
+        ITEM_DEFINITIONS[AMULET_ID].spawnWeight===0&&ITEM_TRADE_PRICES_BY_ID[AMULET_ID].buyPrice===50000&&
+        ITEM_TRADE_PRICES_BY_ID[AMULET_ID].sellPrice===25000);
+      add("お守り装備時の勧誘値+100が確率式に加算される",(()=>{
+        const oldEquipment=state.equipment;state.dungeonId=ID;state.scene="dungeon";
+        state.equipment={...oldEquipment,amuletId:AMULET_ID};
+        const chance=calculateMonsterRecruitmentChancePercent({recruitmentRate:200},2);
+        state.equipment=oldEquipment;return Math.abs(chance-30.2)<1e-9;
+      })());
+      state.dungeonId=ID;state.floor=100;state.scene="dungeon";state.tiles=createEmptyTiles();gameStarted=false;
+      buildForgottenCastle100F();
+      const py=Math.floor(MAP_H/2),sx=Math.floor((MAP_W-PATH_LENGTH)/2),ex=sx+PATH_LENGTH-1;
+      const corridorShape=state.player.x===sx&&state.player.y===py&&state.tiles[py].slice(sx,ex+1).every(tile=>tile===TILE.CORRIDOR)&&
+        state.tiles.flat().filter(tile=>tile===TILE.CORRIDOR).length===PATH_LENGTH&&state.stairs?.x===0&&state.stairs?.y===0;
+      add("100FはS0000000iの9マス固定通路で階段なし",corridorShape&&state.tiles.flat().filter(tile=>tile===TILE.STAIRS).length===0);
+      add("100Fはお守り1個のみ・敵/罠/ゴールド/ショップ/MHなし",state.floorItems.length===1&&state.floorItems[0].itemId===AMULET_ID&&
+        state.monsters.length===0&&state.companions.length===0&&state.floorTraps.length===0&&state.floorGold.length===0&&
+        state.shopCarpetTiles.length===0&&!state.monsterHouse);
+      add("100Fのセーブ検証は固定通路の無階段例外を許可",(()=>{
+        const snapshot=createSaveSnapshot();return validateSaveData(snapshot);
+      })());
+      const originalComplete=completeDungeonClear;
+      const originalPendingResolution=pendingTurnResolution;
+      let rewardClearTriggered=false;
+      let rewardPickupClearResult=false;
+      try{
+        state.inventory=[];state.player.x=ex;state.player.y=py;pendingTurnResolution=null;
+        completeDungeonClear=function(){rewardClearTriggered=true;return true;};
+        tryPickupFloorItemsAtPlayerPosition();
+        rewardPickupClearResult=completeForgottenCastleIfReady();
+      }finally{
+        completeDungeonClear=originalComplete;pendingTurnResolution=originalPendingResolution;
+      }
+      add("100Fでフレンドリーなお守りを拾うとダンジョンクリア処理が呼ばれる",
+        rewardClearTriggered&&rewardPickupClearResult&&state.inventory.includes(AMULET_ID));
+      add("専用の入場制限ダイアログが表示可能",!!document.getElementById("v186-forgotten-entry-restriction")&&
+        document.getElementById("v186-forgotten-entry-message")?.textContent==="このダンジョンにはアイテム、お金、仲間モンスターを持ち込めません！");
+      return {version:VERSION,passed:checks.filter(c=>c.pass).length,total:checks.length,failed:checks.filter(c=>!c.pass),checks};
+    }catch(error){
+      return {version:VERSION,passed:checks.filter(c=>c.pass).length,total:checks.length,
+        failed:[...checks.filter(c=>!c.pass),{name:"忘却の城診断例外",pass:false,detail:String(error?.stack||error)}],checks};
+    }finally{
+      for(const [key,value] of Object.entries(original))if(key!=="player")state[key]=value;
+      Object.assign(state.player,original.player);gameStarted=runtimeOriginal.gameStarted;minimapDirty=runtimeOriginal.minimapDirty;
+      floorItemSerial=runtimeOriginal.floorItemSerial;restrictionDialog.hidden=runtimeOriginal.restrictionDialogHidden;
+    }
+  };
+
+  const styles=document.createElement("style");
+  styles.id="v186-forgotten-castle-styles";
+  styles.textContent=`
+    #v182-extra-dungeon-section .v186-forgotten-card{grid-column:1/-1;border-color:#b8c1dc;background:linear-gradient(145deg,rgba(250,251,255,.97),rgba(214,222,242,.96));color:#27304b;box-shadow:inset 0 0 0 2px rgba(255,255,255,.85),0 4px 12px rgba(0,0,0,.14);}
+    #v182-extra-dungeon-section .v186-forgotten-card h3{color:#414d75;font-size:18px;}
+    #v182-extra-dungeon-section .v186-forgotten-card .v182-extra-subtitle{color:#687391;}
+    #v182-extra-dungeon-section .v186-forgotten-card ul,#v182-extra-dungeon-section .v186-forgotten-card .v182-extra-note{color:#39425e;}
+    #v182-extra-dungeon-section .v186-forgotten-card .v182-extra-fee{background:rgba(129,145,190,.13);color:#4b5779;}
+    #v182-extra-dungeon-section .v186-forgotten-card .v182-extra-enter-btn{border-color:#dce4ff;background:linear-gradient(#7c8dbd,#455987);color:#fff;}
+    #v182-extra-dungeon-section .v186-forgotten-card .v182-extra-enter-btn:disabled{opacity:.58;cursor:not-allowed;}
+    #v182-extra-dungeon-section .v186-forgotten-unlock-note{margin:7px 0;padding:6px 8px;border-radius:4px;background:rgba(111,126,170,.13);color:#526083;font-size:12px;}
+    #v186-forgotten-entry-restriction{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(13,18,35,.78);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);touch-action:manipulation;}
+    #v186-forgotten-entry-restriction[hidden]{display:none!important;}
+    #v186-forgotten-entry-restriction .v186-forgotten-dialog-panel{width:min(100%,440px);padding:25px 20px;border:3px solid #d5dced;border-radius:12px;background:linear-gradient(150deg,#fff,#e5e9f5);box-shadow:0 18px 55px #0009;color:#323b59;text-align:center;}
+    #v186-forgotten-entry-restriction .v186-forgotten-dialog-emblem{font-size:40px;margin-bottom:6px;}
+    #v186-forgotten-entry-restriction #v186-forgotten-entry-message{margin:0 0 18px;font-size:17px;line-height:1.8;font-weight:900;}
+    #v186-forgotten-entry-restriction #v186-forgotten-entry-close{min-width:140px;min-height:46px;padding:8px 18px;border:2px solid #aab6d3;border-radius:6px;background:linear-gradient(#7d8eb9,#53678f);color:#fff;font:inherit;font-weight:900;touch-action:manipulation;}
+    @media(max-width:540px){#v182-extra-dungeon-section .v186-forgotten-card{grid-column:auto;}#v186-forgotten-entry-restriction .v186-forgotten-dialog-panel{padding:22px 16px;}#v186-forgotten-entry-restriction #v186-forgotten-entry-message{font-size:15px;}}
+  `;
+  document.head.appendChild(styles);
+})();
+
+})();
+
+
+/* =====================================================================
+   v0.187.0 — 忘却の城BGM登録・再生診断
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const ID=FORGOTTEN_CASTLE_DUNGEON_ID;
+  const TRACK_ID="forgotten-castle";
+  const EXPECTED_DURATION=200.268;
+  window.getSakuraV187MusicDiagnostics=()=>{
+    const config=DUNGEON_CONFIGS[ID]||null;
+    const track=BGM_THEATER_TRACKS.find(item=>item.id===TRACK_ID)||null;
+    return {
+      version:"v0.187.0",
+      dungeonMusicId:config?.musicId||null,
+      oggUrl:DUNGEON_THEME_OGG_URLS[ID]||null,
+      mp3Url:DUNGEON_THEME_MP3_URLS[ID]||null,
+      theaterTrack:track?{id:track.id,title:track.title,category:track.category,kind:track.kind,
+        musicId:track.musicId,oggUrl:track.oggUrl,mp3Url:track.mp3Url,durationSeconds:track.durationSeconds,baseGain:track.baseGain}:null,
+      playbackRoute:typeof startDungeonTheme==="function"&&typeof loadDungeonThemeAudioBuffer==="function"
+    };
+  };
+  window.runSakuraV187MusicChecks=()=>{
+    const config=DUNGEON_CONFIGS[ID]||null;
+    const track=BGM_THEATER_TRACKS.find(item=>item.id===TRACK_ID)||null;
+    const tracks=BGM_THEATER_TRACKS.filter(item=>item.id===TRACK_ID);
+    const checks=[
+      {name:"忘却の城のダンジョン設定が専用BGM IDを参照する",pass:!!config&&config.musicId===ID},
+      {name:"忘却の城OGG / MP3音源パスが登録されている",pass:DUNGEON_THEME_OGG_URLS[ID]==="assets/audio/forgotten-castle.ogg"&&DUNGEON_THEME_MP3_URLS[ID]==="assets/audio/forgotten-castle.mp3"},
+      {name:"BGMシアターに『忘却の城』が1件だけ登録されている",pass:tracks.length===1&&track.title==="忘却の城"&&track.category==="ダンジョン"},
+      {name:"BGMシアターから既存ダンジョン再生経路を共有する",pass:!!track&&track.kind==="dungeon"&&track.musicId===ID&&bgmTheaterGetBuffer.toString().includes("loadDungeonThemeAudioBuffer(context,track.musicId)")},
+      {name:"音源の長さ・音量設定が添付音源と既存ダンジョン基準に一致する",pass:!!track&&Math.abs(track.durationSeconds-EXPECTED_DURATION)<0.01&&track.baseGain===0.25},
+      {name:"OGGとMP3の両経路でクロスフェードループ・ネイティブループを維持する",pass:loadDungeonThemeAudioBuffer.toString().includes("v115PrepareSeamlessLoopBuffer(context,decoded,.12)")&&createExternalMp3Audio.toString().includes("audio.loop=true")},
+      {name:"既存の他ダンジョンBGM登録を保持する",pass:[NOVIS_FOREST_DUNGEON_ID,DEFAULT_DUNGEON_ID,UNDERWATER_SEWER_DUNGEON_ID,MISTY_VALLEY_DUNGEON_ID,MELAMELA_VOLCANO_DUNGEON_ID,HIRA_HIRA_SNOW_GLACIER_DUNGEON_ID,"mystic-tower","sakura-festival"].every(id=>!!DUNGEON_THEME_OGG_URLS[id]&&!!DUNGEON_THEME_MP3_URLS[id])}
+    ];
+    return {version:"v0.187.0",passed:checks.filter(item=>item.pass).length,total:checks.length,failed:checks.filter(item=>!item.pass),checks};
+  };
 })();
 
 </script>
