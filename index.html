@@ -1418,7 +1418,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.190.0";
+const VERSION = "v0.191.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -54534,7 +54534,7 @@ function runSakuraV190ImprovementChecks(){
   add("V190-13 指定盾4種の強化上限",v169GetItemEnhancementLimit("hagure-metal-shield")===50&&v169GetItemEnhancementLimit("great-boss-shield")===50&&v169GetItemEnhancementLimit("golden-shield")===50&&v169GetItemEnhancementLimit("metal-king-shield")===99);
   add("V190-14 凍結被弾時1.5倍処理",v123SetHpAfterDamage.toString().includes("1.5"));
   add("V190-15 炎ブレス被弾時の通常倍率",applyMonsterTraitDamage.toString().includes("isFireBreathTrait(sourceLabel)"));
-  add("V190-16 凍結時の魔弾反射",hasMonsterTrait.toString().includes("v190IsFrozen")&&v155ResolveReflector.toString().includes("v190IsFrozen"));
+  add("V190-16 凍結時の魔弾反射",v191LegacyHasMonsterTrait.toString().includes("v190IsFrozen")&&v191LegacyResolveReflector.toString().includes("v190IsFrozen"));
   add("V190-17 氷砕き専用エフェクトと効果音",v155DrawEffects.toString().includes("freezeShatter")&&v155PlaySound.toString().includes("freezeShatter"));
   add("V190-18 初期配置は部屋・視界外・8方向通路非隣接",getInitialMonsterSpawnCandidates.toString().includes("v190IsRoomSpawnSpotAllowed"));
   add("V190-19 自然発生も部屋・視界外・8方向通路非隣接",getNaturalMonsterSpawnCandidates.toString().includes("v190IsRoomSpawnSpotAllowed"));
@@ -54545,6 +54545,221 @@ function runSakuraV190ImprovementChecks(){
     failed:checks.filter(c=>!c.pass),checks};
 }
 window.runSakuraV190ImprovementChecks=runSakuraV190ImprovementChecks;
+
+
+/* =====================================================================
+   v0.191.0 — 魔弾反射は1回の呪文につき最大1回
+   - まだんはんしゃ／凍結由来の反射を同一の呪文コンテキストで管理
+   - 反射された呪文を、反射元側の反射特性で再反射させない
+   - モンスター特技・所持杖・サクラの杖使用を同じガードで保護
+   ===================================================================== */
+const V191_VERSION="v0.191.0";
+let v191SpellReflectionContext=null;
+
+function v191WithSpellReflectionContext(callback){
+  if(typeof callback!=="function")return undefined;
+  if(v191SpellReflectionContext)return callback();
+  const context={alreadyReflected:false,expectedReflector:null};
+  v191SpellReflectionContext=context;
+  try{return callback();}
+  finally{v191SpellReflectionContext=null;}
+}
+function v191WithExpectedReflector(actor,callback){
+  const context=v191SpellReflectionContext;
+  if(!context)return callback();
+  const previous=context.expectedReflector;
+  context.expectedReflector=actor||null;
+  try{return callback();}
+  finally{context.expectedReflector=previous;}
+}
+
+/* Once the current spell has bounced, the returned spell cannot trigger
+   another まだんはんしゃ check. The expected-reflector identity prevents
+   unrelated trait queries during spell execution from consuming the bounce. */
+const v191LegacyHasMonsterTrait=hasMonsterTrait;
+hasMonsterTrait=function(actor,traitId,...args){
+  if(traitId==="まだんはんしゃ"&&v191SpellReflectionContext?.alreadyReflected)return false;
+  const result=v191LegacyHasMonsterTrait(actor,traitId,...args);
+  if(traitId==="まだんはんしゃ"&&result&&v191SpellReflectionContext&&
+     actor===v191SpellReflectionContext.expectedReflector){
+    v191SpellReflectionContext.alreadyReflected=true;
+  }
+  return result;
+};
+
+const v191LegacyResolveReflector=v155ResolveReflector;
+v155ResolveReflector=function(actor,target,reflectable){
+  if(!reflectable)return v191LegacyResolveReflector(actor,target,reflectable);
+  return v191WithSpellReflectionContext(()=>{
+    const context=v191SpellReflectionContext;
+    if(context.alreadyReflected)return {target,reflected:false};
+    const result=v191WithExpectedReflector(target,()=>v191LegacyResolveReflector(actor,target,reflectable));
+    if(result?.reflected)context.alreadyReflected=true;
+    return result;
+  });
+};
+
+/* Monster spell abilities keep the context alive across target resolution and
+   effect application, including status spells which share v155ShowStatusEffect. */
+const v191LegacyExecuteMonsterSkill=v155ExecuteSkill;
+v155ExecuteSkill=function(actor,choice,...args){
+  return v191WithSpellReflectionContext(()=>v191LegacyExecuteMonsterSkill(actor,choice,...args));
+};
+const v191LegacyShowMonsterStatusEffect=v155ShowStatusEffect;
+v155ShowStatusEffect=function(actor,target,kind,effect,turns,reflectable=true,...args){
+  /* Resolve exactly once here. The previous v165 duplicate-status wrapper
+     resolved the reflector, then delegated to the older helper which resolved
+     the original target again; that made a reflected ailment land on the
+     reflector instead of the original caster under the one-bounce guard. */
+  return v191WithSpellReflectionContext(()=>{
+    const resolved=v155ResolveReflector(actor,target,reflectable);
+    const duration=typeof turns==="function"?turns():turns;
+    const exists=resolved.target===state.player
+      ?hasPlayerStatusEffect(effect)
+      :hasMonsterStatusEffect(resolved.target,effect);
+    if(exists){
+      const name=resolved.target===state.player?PLAYER_NAME:(resolved.target?.name||"モンスター");
+      const label=effect==="sleep"?"眠り":effect==="paralysis"?"マヒ":effect==="confusion"?"混乱":effect==="seal"?"封印":effect==="poison"?"毒":effect==="freeze"?"凍結":"状態異常";
+      return `${resolved.reflected?"まだんはんしゃ！":""}${name}は既に${label}状態だ。`;
+    }
+    const ok=v155ApplyStatus(resolved.target,effect,duration);
+    const effectKind=effect==="sleep"?"sleep":effect==="seal"?"seal":effect==="paralysis"?"paralysis":effect==="confusion"?"confusion":effect==="defenseDown"?"defenseDown":effect==="blind"?"gaze":"gaze";
+    v155PlaySound(effectKind==="defenseDown"?"defenseDown":effectKind);
+    v155QueueEffect(effectKind,actor,resolved.target);
+    const name=resolved.target===state.player?PLAYER_NAME:(resolved.target?.name||"モンスター");
+    const statusName=effect==="seal"?"封印":effect==="sleep"?"眠り":effect==="paralysis"?"マヒ":effect==="confusion"?"混乱":effect==="blind"?"目つぶし":effect==="defenseDown"?"守備力低下":"状態異常";
+    return `${resolved.reflected?"まだんはんしゃ！":""}${name}${ok?`は${statusName}状態になった。`:"には効かなかった。"}`;
+  });
+};
+
+/* Held wands have their own reflector check rather than calling
+   v155ResolveReflector. Give that check the same one-bounce context. A frozen
+   Sakura is already the first reflector, so the redirected effect must not
+   be reflected again by the caster's own trait. */
+const v191LegacyApplyHeldWandEffect=applyHeldWandEffect;
+applyHeldWandEffect=function(caster,itemId,target,...args){
+  return v191WithSpellReflectionContext(()=>{
+    const context=v191SpellReflectionContext;
+    const effect=getWandDefinition(itemId)?.special?.effect;
+    const casterIsAlly=caster===state.player||caster?.hostile===false||caster?.faction==="companion"||(state.companions||[]).includes(caster);
+    const reflectable=!!effect&&effect!=="heal"&&!(effect==="goldenUltimate"&&casterIsAlly);
+    if(reflectable&&target===state.player&&typeof v190IsFrozen==="function"&&v190IsFrozen(state.player)){
+      context.alreadyReflected=true;
+      return v191LegacyApplyHeldWandEffect(caster,itemId,target,...args);
+    }
+    return v191WithExpectedReflector(target,()=>v191LegacyApplyHeldWandEffect(caster,itemId,target,...args));
+  });
+};
+
+/* The player's direct wand path resolves a single target and applies the
+   reflected effect directly; keep it in the same context for any nested effect. */
+const v191LegacyApplyWandItemEffect=applyWandItemEffect;
+applyWandItemEffect=function(itemId,...args){
+  return v191WithSpellReflectionContext(()=>{
+    const hit=findWandRayHit();
+    const expected=hit?.kind==="monster"||hit?.kind==="companion"?hit.actor:null;
+    return v191WithExpectedReflector(expected,()=>v191LegacyApplyWandItemEffect(itemId,...args));
+  });
+};
+
+function runSakuraV191ReflectionChecks(){
+  const checks=[];
+  const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const originalMonsters=state.monsters;
+  const originalCompanions=state.companions;
+  const originalPlayerEffects=state.playerEffects;
+  const originalPlayerStatusEffects=state.status?.statusEffects;
+  const originalPlayerStatusTurns=state.status?.statusEffectTurns;
+  const originalPlayerStatusApplied=state.status?.statusEffectAppliedAt;
+  try{
+    const caster=createMonsterInstance("dq-156",8,8,{id:"v191-reflect-caster",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    const reflector=createMonsterInstance("dq-161",9,8,{id:"v191-reflect-target",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    const firstAndSecond=v191WithSpellReflectionContext(()=>{
+      const first=v155ResolveReflector(caster,reflector,true);
+      const second=v155ResolveReflector(reflector,first.target,true);
+      return {first,second};
+    });
+    add("V191-01 両者がまだんはんしゃ持ちでも反射は1回で止まる",
+      firstAndSecond.first.reflected===true&&firstAndSecond.first.target===caster&&
+      firstAndSecond.second.reflected===false&&firstAndSecond.second.target===caster,
+      `first=${firstAndSecond.first.reflected}; second=${firstAndSecond.second.reflected}`);
+
+    const frozenCaster=createMonsterInstance("dq-156",10,8,{id:"v191-frozen-caster",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    const savedEffects=state.playerEffects;
+    const savedStatusEffects=state.status?.statusEffects;
+    const savedTurns=state.status?.statusEffectTurns;
+    const savedApplied=state.status?.statusEffectAppliedAt;
+    try{
+      applyPlayerStatusEffect("freeze",3);
+      const frozenBounce=v191WithSpellReflectionContext(()=>{
+        const first=v155ResolveReflector(frozenCaster,state.player,true);
+        const second=v155ResolveReflector(frozenCaster,first.target,true);
+        return {first,second};
+      });
+      add("V191-02 凍結したサクラの反射も再反射されない",
+        frozenBounce.first.reflected===true&&frozenBounce.first.target===frozenCaster&&
+        frozenBounce.second.reflected===false&&frozenBounce.second.target===frozenCaster,
+        `first=${frozenBounce.first.reflected}; second=${frozenBounce.second.reflected}`);
+    }finally{
+      state.playerEffects=savedEffects;
+      if(state.status){
+        state.status.statusEffects=savedStatusEffects;
+        state.status.statusEffectTurns=savedTurns;
+        state.status.statusEffectAppliedAt=savedApplied;
+      }
+    }
+
+    const spellCaster=createMonsterInstance("dq-156",12,8,{id:"v191-live-caster",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    const spellTarget=createMonsterInstance("dq-161",13,8,{id:"v191-live-target",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    state.monsters=[spellCaster,spellTarget];state.companions=[];
+    const liveSpellMessage=v155ExecuteSkill(spellCaster,{trait:"メダパニ",target:spellTarget,_v164MagicFailureChecked:true});
+    add("V191-03 反射持ち同士の実際の状態異常呪文は使用者に1回だけ返る",
+      liveSpellMessage.includes("まだんはんしゃ")&&hasMonsterStatusEffect(spellCaster,"confusion")&&!hasMonsterStatusEffect(spellTarget,"confusion"),
+      `message=${liveSpellMessage}; casterConfused=${hasMonsterStatusEffect(spellCaster,"confusion")}; targetConfused=${hasMonsterStatusEffect(spellTarget,"confusion")}`);
+
+    const frozenSpellCaster=createMonsterInstance("dq-156",14,8,{id:"v191-live-frozen-caster",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    state.monsters=[frozenSpellCaster];
+    applyPlayerStatusEffect("freeze",3);
+    const frozenSpellMessage=v155ExecuteSkill(frozenSpellCaster,{trait:"メダパニ",target:state.player,_v164MagicFailureChecked:true});
+    add("V191-04 凍結したサクラが返した呪文は使用者に1回だけ作用する",
+      frozenSpellMessage.includes("まだんはんしゃ")&&hasMonsterStatusEffect(frozenSpellCaster,"confusion")&&!hasPlayerStatusEffect("confusion"),
+      `message=${frozenSpellMessage}; casterConfused=${hasMonsterStatusEffect(frozenSpellCaster,"confusion")}; SakuraConfused=${hasPlayerStatusEffect("confusion")}`);
+
+    const wandCaster=createMonsterInstance("dq-156",16,8,{id:"v191-wand-caster",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    const wandTarget=createMonsterInstance("dq-161",17,8,{id:"v191-wand-target",traits:["まだんはんしゃ"],hostile:true,faction:"enemy"});
+    wandCaster.hp=wandCaster.maxHp=100;wandTarget.hp=wandTarget.maxHp=100;
+    state.monsters=[wandCaster,wandTarget];
+    const heldWandResult=applyHeldWandEffect(wandCaster,"lightning-wand",wandTarget);
+    add("V191-05 モンスター所持杖の反射も使用者へ一度だけ返る",
+      wandCaster.hp<100&&wandTarget.hp===100&&typeof heldWandResult?.message==="string",
+      `casterHp=${wandCaster.hp}; targetHp=${wandTarget.hp}; message=${heldWandResult?.message||""}`);
+
+    add("V191-06 モンスター特技の実行中に呪文反射コンテキストを共有",
+      v155ExecuteSkill.toString().includes("v191WithSpellReflectionContext"));
+    add("V191-07 状態異常呪文も同じ反射コンテキストを共有",
+      v155ShowStatusEffect.toString().includes("v191WithSpellReflectionContext"));
+    add("V191-08 モンスター所持杖も反射済みフラグを共有",
+      applyHeldWandEffect.toString().includes("v191WithExpectedReflector")&&applyHeldWandEffect.toString().includes("alreadyReflected"));
+    add("V191-09 サクラの杖使用経路も同じ反射コンテキストを共有",
+      applyWandItemEffect.toString().includes("v191WithSpellReflectionContext"));
+    add("V191-10 反射ガード終了後は次の呪文で反射が再び有効",
+      v191WithSpellReflectionContext(()=>v191SpellReflectionContext?.alreadyReflected===false)===true&&v191SpellReflectionContext===null);
+  }catch(error){
+    add("V191 反射診断例外",false,String(error?.stack||error));
+  }finally{
+    state.monsters=originalMonsters;
+    state.companions=originalCompanions;
+    state.playerEffects=originalPlayerEffects;
+    if(state.status){
+      state.status.statusEffects=originalPlayerStatusEffects;
+      state.status.statusEffectTurns=originalPlayerStatusTurns;
+      state.status.statusEffectAppliedAt=originalPlayerStatusApplied;
+    }
+  }
+  return {version:V191_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,
+    failed:checks.filter(c=>!c.pass),checks};
+}
+window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 
 
 })();
