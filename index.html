@@ -1,3 +1,4 @@
+<!-- v0.195.0: add five-item cumulative send limit to each Warehouse Pot and update Molly Pot prices; preserve v0.194.0 fixes. -->
 <!-- v0.165.0 cumulative update: monster base stats, status rules, floor cleanup, boost rates -->
 <!-- v0.162.0: add six monster spells and enemy-only Gachakokko / Iron Cook damage summons. -->
 <!-- v0.176.0 gameplay fixes: one-arrow recovery, strict Monster House validation, wall-pass attack gating, force-charge aura, and close companion train. -->
@@ -1418,7 +1419,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.191.0";
+const VERSION = "v0.192.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -2453,7 +2454,7 @@ const POT_ITEM_CATALOG = Object.freeze([
   Object.freeze({id:"storage-pot",name:"保存の壷",spawnWeight:8.0,minimumDungeonFinalFloor:1,description:"不思議な魔力によって内部が広くなっている魔法の壺。入れた道具を外部の濡れ・焦げ・腐敗などから守る。",special:{mode:"storage",capacity:POT_DEFAULT_CAPACITY},abilityDescription:"最大5個（暫定）のアイテムを収納・取り出しできる。中身は外部の影響を受けない。"}),
   Object.freeze({id:"molly-pot",name:"モリーの壷",spawnWeight:5.0,minimumDungeonFinalFloor:11,description:"弱らせたモンスターを吸い込み、仲間として連れて歩くための特別な壺。",special:{mode:"capture",captureRange:1,captureHpRate:POT_MOLLY_DEFAULT_CAPTURE_HP_RATE,capacity:1},abilityDescription:"正面1マスの壺マーク表示済みモンスターを捕獲する。HP50%以下到達時の勧誘判定に成功している必要がある。"}),
   Object.freeze({id:"healing-pot",name:"回復の壷",spawnWeight:4.0,minimumDungeonFinalFloor:6,description:"生命の精霊の力を宿した不思議な壺。表面をこすると内部の魔力が解放され、傷ついた身体を瞬時に癒やす。",special:{mode:"heal",uses:POT_DEFAULT_HEAL_USES},abilityDescription:"こするとHPが全回復する。6回使用すると空になる。状態異常は回復しない。"}),
-  Object.freeze({id:"warehouse-pot",name:"倉庫の壷",spawnWeight:2.5,minimumDungeonFinalFloor:11,description:"遠く離れた倉庫とつながっている不思議な壺。入れた道具は冒険の外でも保管される。",special:{mode:"warehouse",capacity:POT_DEFAULT_CAPACITY},abilityDescription:"壺・世界樹の葉を含む、あらゆる種類のアイテムを永続倉庫へ送る。倉庫容量は最大1000個。壺の中身・捕獲モンスター・使用回数も保持する。"}),
+  Object.freeze({id:"warehouse-pot",name:"倉庫の壷",spawnWeight:2.5,minimumDungeonFinalFloor:11,description:"遠く離れた倉庫とつながっている不思議な壺。倉庫へ送った道具は冒険の外でも保管される。",special:{mode:"warehouse",capacity:POT_DEFAULT_CAPACITY},abilityDescription:"この壺1個につき、ダンジョンから村の倉庫へアイテムを合計5個まで送れる。送ったアイテムは壺の中に蓄積されず、送信した個数だけ残り容量が減る。村の倉庫全体の上限は1000個。"}),
   Object.freeze({id:"identify-pot",name:"インパスの壷",spawnWeight:2.0,minimumDungeonFinalFloor:11,description:"真実を見抜く神秘的な魔力が込められた壺。最大5個の道具をまとめて入れられる。中身は壺を投げて割ると周囲に散乱する。",special:{mode:"identify",capacity:5},abilityDescription:"最大5個をまとめて収納する。未識別アイテムの識別処理は後日実装。中身を取り出すには壺を投げて割る必要がある。"}),
   Object.freeze({id:"strengthen-pot",name:"強化の壷",spawnWeight:1.2,minimumDungeonFinalFloor:31,description:"装備品や杖の力を高める魔力を宿した壺。容量は1個。中身を取り出すには壺を投げて割る必要がある。",special:{mode:"strengthen",capacity:1},abilityDescription:"武器・盾・指輪の強化値を+1、杖の残り使用回数を+1する。強化後のアイテムは壺の中に残り、壺を割ると取り出せる。"}),
   Object.freeze({id:"synthesis-pot",name:"合成の壷",spawnWeight:0.5,minimumDungeonFinalFloor:51,description:"2つの武器・盾・指輪または杖の力を一つにまとめる不思議な壺。容量は2個。完成品は壺を投げて割ると取り出せる。",special:{mode:"synthesis",capacity:2},abilityDescription:"最初に元のアイテム、次に素材を選ぶ。武器・盾・指輪は強化値を合算（上限を超える場合は上限まで）。杖は種類を問わず使用回数を合算する。完成品は壺を割るまで取り出せない。"}),
@@ -2823,7 +2824,7 @@ const ITEM_TRADE_PRICES_BY_ID = Object.freeze({
   "trap-pass-amulet":Object.freeze({buyPrice:10000,sellPrice:5000}),
   "friendly-amulet":Object.freeze({buyPrice:50000,sellPrice:25000}),
   "storage-pot":Object.freeze({buyPrice:1200,sellPrice:600}),
-  "molly-pot":Object.freeze({buyPrice:1800,sellPrice:900}),
+  "molly-pot":Object.freeze({buyPrice:100,sellPrice:50}),
   "healing-pot":Object.freeze({buyPrice:1800,sellPrice:900}),
   "warehouse-pot":Object.freeze({buyPrice:1200,sellPrice:600}),
   "identify-pot":Object.freeze({buyPrice:1000,sellPrice:500}),
@@ -2831,8 +2832,8 @@ const ITEM_TRADE_PRICES_BY_ID = Object.freeze({
   "synthesis-pot":Object.freeze({buyPrice:10000,sellPrice:5000}),
   "blessing-pot":Object.freeze({buyPrice:7000,sellPrice:3500}),
   "weakening-pot":Object.freeze({buyPrice:500,sellPrice:250}),
-  "upper-molly-pot":Object.freeze({buyPrice:3500,sellPrice:1750}),
-  "special-molly-pot":Object.freeze({buyPrice:8000,sellPrice:4000}),
+  "upper-molly-pot":Object.freeze({buyPrice:800,sellPrice:400}),
+  "special-molly-pot":Object.freeze({buyPrice:1800,sellPrice:900}),
   "curse-pot":Object.freeze({buyPrice:500,sellPrice:250}),
   "change-pot":Object.freeze({buyPrice:1500,sellPrice:750}),
   "monster-pot":Object.freeze({buyPrice:1800,sellPrice:900}),
@@ -54760,6 +54761,2052 @@ function runSakuraV191ReflectionChecks(){
     failed:checks.filter(c=>!c.pass),checks};
 }
 window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
+
+
+/* =====================================================================
+   v0.192.0 — Forgotten Castle per-instance item identification
+   - Unidentified state is stored on the existing non-arrow item instance.
+   - Only floor-generated items in Forgotten Castle enter unidentified state.
+   - Existing identification-pot / Impas-amulet hooks remain authoritative.
+   - Arrows remain type-stacked; save format versions remain unchanged.
+   ===================================================================== */
+(function installSakuraV192ItemIdentification(){
+  "use strict";
+  const V192_VERSION="v0.192.0";
+  const V192_DUNGEON_ID=FORGOTTEN_CASTLE_DUNGEON_ID;
+  const V192_PREIDENTIFIED_IDS=new Set(["riremito-scroll", "friendly-amulet"]);
+  const V192_KIND_LABELS=Object.freeze({
+    weapon:"武器",shield:"盾",ring:"指輪",amulet:"お守り",grass:"草",wand:"杖",
+    scroll:"巻物",pot:"壺",food:"食料",medicine:"薬",boomerang:"ブーメラン",arrow:"矢"
+  });
+  let v192PendingInventoryIndex=null;
+  let v192ItemActionContext=null;
+  let v192DropContext=null;
+  let v192AnnouncingTurnOutcome=false;
+  const v192Clone=value=>{
+    if(value===undefined)return undefined;
+    try{return JSON.parse(JSON.stringify(value));}
+    catch(_error){return value&&typeof value==="object"?{...value}:value;}
+  };
+  function v192IsCurrentDungeon(){
+    return state?.scene==="dungeon"&&state?.dungeonId===V192_DUNGEON_ID;
+  }
+  function v192Kind(itemId){return ITEM_DEFINITIONS[itemId]?.kind||"item";}
+  function v192Label(itemId){return V192_KIND_LABELS[v192Kind(itemId)]||"道具";}
+  function v192GetRecordById(id){
+    return typeof id==="string"&&id?state.itemInstancesById?.[id]||null:null;
+  }
+  function v192GetInventoryInstanceId(index){
+    const id=state.inventoryItemInstanceIds?.[index];
+    return typeof id==="string"&&id&&state.itemInstancesById?.[id]?.itemId===state.inventory?.[index]?id:null;
+  }
+  function v192GetInventoryRecord(index){return v192GetRecordById(v192GetInventoryInstanceId(index));}
+  function v192GetFloorRecord(item){
+    if(!item)return null;
+    const current=v192GetRecordById(item.itemInstanceId);
+    if(current)return current;
+    return item.itemInstance&&typeof item.itemInstance==="object"?item.itemInstance:null;
+  }
+  function v192IsUnknownRecord(record){
+    return v192IsCurrentDungeon()&&record?.identificationEnabled===true&&record.identified!==true;
+  }
+  function v192IsUnknownInventoryItem(itemId,index){
+    if(!v192IsCurrentDungeon()||ITEM_DEFINITIONS[itemId]?.kind==="arrow")return false;
+    return v192IsUnknownRecord(v192GetInventoryRecord(index));
+  }
+  function v192UnknownName(itemId,record=null){
+    const favorite=record?.favorite===true?"★ ":"";
+    return `${favorite}未識別の${v192Label(itemId)}`;
+  }
+  function v192SyncInstanceSnapshot(id){
+    const record=v192GetRecordById(id);if(!record)return false;
+    for(const item of state.floorItems||[]){
+      if(item?.itemInstanceId!==id)continue;
+      item.itemInstance=v192Clone(record);
+      if(ITEM_DEFINITIONS[item.itemId]?.kind==="weapon"||ITEM_DEFINITIONS[item.itemId]?.kind==="shield"||
+         ITEM_DEFINITIONS[item.itemId]?.kind==="ring"||ITEM_DEFINITIONS[item.itemId]?.kind==="amulet"){
+        item.gearIdentified=record.identified===true;
+      }
+    }
+    for(const entries of Object.values(state.potInstancesById||{})){
+      for(const pot of Array.isArray(entries)?entries:[]){
+        for(const stored of pot?.contents||[]){
+          if(stored?.itemInstanceId===id){stored.itemInstance=v192Clone(record);}
+        }
+      }
+    }
+    for(const stored of state.warehouseItems||[]){
+      if(stored?.itemInstanceId===id)stored.itemInstance=v192Clone(record);
+    }
+    if(state.gearInstancesById?.[id]){
+      state.gearInstancesById[id].identified=record.identified===true;
+      state.gearInstancesById[id].enhancement=record.enhancement||0;
+    }
+    return true;
+  }
+  function v192MarkIdentifiedById(id){
+    const record=v192GetRecordById(id);if(!record)return false;
+    record.identified=true;
+    v192SyncInstanceSnapshot(id);
+    return true;
+  }
+  function v192FindPotInventoryIndex(potId,ordinal){
+    let seen=0;
+    for(let i=0;i<(state.inventory||[]).length;i++){
+      if(state.inventory[i]!==potId)continue;
+      if(seen===ordinal)return i;
+      seen++;
+    }
+    return -1;
+  }
+  function v192MarkPotIdentified(potId,ordinal){
+    const index=v192FindPotInventoryIndex(potId,ordinal);
+    if(index<0)return false;
+    return v192MarkIdentifiedById(v192GetInventoryInstanceId(index));
+  }
+  function v192IsSuccessfulPotResult(result){return result===true||result?.ok===true;}
+  function v192HideItemNameInText(text,itemId){
+    if(typeof text!=="string"||!itemId)return text;
+    const name=ITEM_DEFINITIONS[itemId]?.name;
+    if(!name)return text;
+    return text.split(name).join(`未識別の${v192Label(itemId)}`);
+  }
+  function v192RememberOutcomeMask(outcome,itemId){
+    if(!outcome||typeof outcome!=="object"||!itemId)return;
+    let masks=outcome._v192UnidentifiedItemMasks;
+    if(!Array.isArray(masks)){
+      masks=[];
+      try{Object.defineProperty(outcome,"_v192UnidentifiedItemMasks",{value:masks,writable:true,configurable:true});}
+      catch(_error){outcome._v192UnidentifiedItemMasks=masks;}
+    }
+    if(!masks.some(entry=>entry?.itemId===itemId))masks.push({itemId});
+  }
+
+  // New naturally generated items in this dungeon start unidentified. Items
+  // already known, fixed rewards, and arrow stacks retain their existing state.
+  const v192BaseCreateFloorItemRecord=createFloorItemRecord;
+  createFloorItemRecord=function(itemId,x,y,source="floor",...rest){
+    const record=v192BaseCreateFloorItemRecord(itemId,x,y,source,...rest);
+    if(!record||!v192IsCurrentDungeon()||! ["floor","monster-drop","monster-house"].includes(source))return record;
+    const kind=ITEM_DEFINITIONS[itemId]?.kind;
+    if(!ITEM_DEFINITIONS[itemId]||kind==="arrow")return record;
+    const instanceId=record.itemInstanceId;
+    const instance=v192GetRecordById(instanceId);
+    if(!instance)return record;
+    if(V192_PREIDENTIFIED_IDS.has(itemId)){
+      instance.identified=true;
+      delete instance.identificationEnabled;
+    }else{
+      instance.identificationEnabled=true;
+      if(typeof instance.identified!=="boolean")instance.identified=false;
+    }
+    record.itemInstance=v192Clone(instance);
+    if(kind==="weapon"||kind==="shield"||kind==="ring"||kind==="amulet")
+      record.gearIdentified=instance.identified===true;
+    return record;
+  };
+
+  // Food currently has type-specific floor art. Unknown food uses the shared
+  // ordinary-bread sprite so its exact identity is not disclosed by graphics.
+  const v192BaseDrawFloorItemSprite=drawFloorItemSprite;
+  drawFloorItemSprite=function(context,item,cx,cy,size){
+    const record=v192GetFloorRecord(item);
+    if(v192IsUnknownRecord(record)&&ITEM_DEFINITIONS[item?.itemId]?.kind==="food")
+      return v192BaseDrawFloorItemSprite(context,{...item,itemId:"bread"},cx,cy,size);
+    return v192BaseDrawFloorItemSprite(context,item,cx,cy,size);
+  };
+
+  // Drop announcements precede floor-record insertion in some kill paths, so
+  // the category is masked directly from the drop table for this dungeon.
+  const v192BaseFormatMonsterDropMessage=formatMonsterDropMessage;
+  formatMonsterDropMessage=function(drop){
+    if(v192IsCurrentDungeon()&&drop?.itemId&&ITEM_DEFINITIONS[drop.itemId]&&
+       ITEM_DEFINITIONS[drop.itemId].kind!=="arrow"&&!V192_PREIDENTIFIED_IDS.has(drop.itemId))
+      return ` 未識別の${v192Label(drop.itemId)}を落とした！`;
+    return v192BaseFormatMonsterDropMessage(drop);
+  };
+
+  // Pickup messages are generic unless that exact instance was automatically
+  // identified by the equipped Impas amulet during the existing pickup hook.
+  const v192BasePickup=tryPickupFloorItemsAtPlayerPosition;
+  tryPickupFloorItemsAtPlayerPosition=function(...args){
+    const atPlayer=(state.floorItems||[]).filter(item=>item&&item.x===state.player.x&&item.y===state.player.y);
+    const messages=v192BasePickup(...args);
+    if(!v192IsCurrentDungeon()||!Array.isArray(messages))return messages;
+    for(let i=0;i<atPlayer.length&&i<messages.length;i++){
+      const item=atPlayer[i],record=v192GetRecordById(item.itemInstanceId)||item.itemInstance;
+      if(v192IsUnknownRecord(record))messages[i]=v192HideItemNameInText(messages[i],item.itemId);
+    }
+    return messages;
+  };
+
+  // Preserve the exact selected instance on ordinary floor drops and prevent
+  // the drop log from revealing an item which remains unidentified.
+  const v192BaseDropInventoryItemToFloor=dropInventoryItemToFloor;
+  dropInventoryItemToFloor=function(itemId,selectedInventoryIndex=null,...args){
+    // v190BindFloorRecordToInstance remains in the delegated wrapper below.
+    const index=Number.isInteger(selectedInventoryIndex)&&state.inventory?.[selectedInventoryIndex]===itemId
+      ?selectedInventoryIndex:state.inventory.indexOf(itemId);
+    const instanceId=v192GetInventoryInstanceId(index);
+    const snapshot=instanceId?v192Clone(v192GetRecordById(instanceId)):null;
+    const previousContext=v192DropContext;
+    v192DropContext=instanceId?{itemId,instanceId,wasUnknown:v192IsUnknownRecord(snapshot)}:null;
+    const perform=()=>v192BaseDropInventoryItemToFloor(itemId,index,...args);
+    let result=false;
+    try{
+      result=typeof window.withSakuraV179InventoryInstance==="function"&&index>=0
+        ?window.withSakuraV179InventoryInstance(index,perform):perform();
+      if(result&&instanceId){
+        const floorRecord=(state.floorItems||[]).slice().reverse().find(item=>item?.itemId===itemId&&item?.source==="player-drop");
+        if(floorRecord){
+          floorRecord.itemInstanceId=instanceId;
+          floorRecord.itemInstance=v192Clone(v192GetRecordById(instanceId)||snapshot);
+        }
+      }
+      return result;
+    }finally{v192DropContext=previousContext;}
+  };
+
+  // The selected inventory row is captured before its button's handler runs;
+  // this keeps identification attached to the exact copy when duplicates exist.
+  if(inventoryList&&!inventoryList.dataset.v192IdentifyListener){
+    inventoryList.dataset.v192IdentifyListener="1";
+    inventoryList.addEventListener("click",event=>{
+      const row=event.target?.closest?.(".inventory-item-row[data-sakura-inventory-index]");
+      const index=Number(row?.dataset?.sakuraInventoryIndex);
+      v192PendingInventoryIndex=Number.isInteger(index)&&index>=0?index:null;
+      Promise.resolve().then(()=>{v192PendingInventoryIndex=null;});
+    },true);
+  }
+  function v192ResolveSelectedIndex(itemId,explicitIndex=null){
+    if(Number.isInteger(explicitIndex)&&state.inventory?.[explicitIndex]===itemId)return explicitIndex;
+    if(Number.isInteger(v192PendingInventoryIndex)&&state.inventory?.[v192PendingInventoryIndex]===itemId){
+      const index=v192PendingInventoryIndex;v192PendingInventoryIndex=null;return index;
+    }
+    return state.inventory?.indexOf(itemId)??-1;
+  }
+
+  // Using or throwing an item successfully reveals that exact item instance.
+  // Failed actions do not identify it; their error text is kept generic.
+  const v192BaseSetMessage=setMessage;
+  setMessage=function(message,...args){
+    if(v192ItemActionContext?.wasUnknown&&!v192AnnouncingTurnOutcome)
+      message=v192HideItemNameInText(message,v192ItemActionContext.itemId);
+    return v192BaseSetMessage(message,...args);
+  };
+  const v192BaseAnnounceTurnOutcome=announceTurnOutcome;
+  announceTurnOutcome=function(outcome,...args){
+    if(v192DropContext?.wasUnknown) v192RememberOutcomeMask(outcome,v192DropContext.itemId);
+    const masks=Array.isArray(outcome?._v192UnidentifiedItemMasks)?outcome._v192UnidentifiedItemMasks:[];
+    if(masks.length&&outcome&&Array.isArray(outcome.playerEvents)){
+      const masked={...outcome,playerEvents:outcome.playerEvents.map(message=>
+        masks.reduce((text,entry)=>v192HideItemNameInText(text,entry.itemId),message))};
+      return v192BaseAnnounceTurnOutcome(masked,...args);
+    }
+    const previous=v192AnnouncingTurnOutcome;v192AnnouncingTurnOutcome=!!v192ItemActionContext;
+    try{return v192BaseAnnounceTurnOutcome(outcome,...args);}
+    finally{v192AnnouncingTurnOutcome=previous;}
+  };
+  const v192BaseUseInventoryItem=useInventoryItem;
+  useInventoryItem=function(itemId,selectedIndex=null,...args){
+    const index=v192ResolveSelectedIndex(itemId,selectedIndex);
+    const instanceId=v192GetInventoryInstanceId(index);
+    const record=instanceId?v192GetRecordById(instanceId):null;
+    const previous=v192ItemActionContext;
+    v192ItemActionContext=instanceId?{itemId,instanceId,wasUnknown:v192IsUnknownRecord(record)}:null;
+    let result=false;
+    try{
+      result=v192BaseUseInventoryItem(itemId,index>=0?index:selectedIndex,...args);
+      if(result===true&&instanceId)v192MarkIdentifiedById(instanceId);
+      return result;
+    }finally{v192ItemActionContext=previous;}
+  };
+  const v192BaseThrowInventoryItem=throwInventoryItem;
+  throwInventoryItem=function(itemId,selectedIndex=null,...args){
+    const index=v192ResolveSelectedIndex(itemId,selectedIndex);
+    const instanceId=v192GetInventoryInstanceId(index);
+    const record=instanceId?v192GetRecordById(instanceId):null;
+    const previous=v192ItemActionContext;
+    v192ItemActionContext=instanceId?{itemId,instanceId,wasUnknown:v192IsUnknownRecord(record)}:null;
+    let result=false;
+    try{
+      result=v192BaseThrowInventoryItem(itemId,index>=0?index:selectedIndex,...args);
+      if(result===true&&instanceId)v192MarkIdentifiedById(instanceId);
+      return result;
+    }finally{v192ItemActionContext=previous;}
+  };
+
+  // Identify the exact pot instance only after a successful interaction. The
+  // existing Impas-pot logic continues identifying each selected target item.
+  const v192BaseExecutePotAction=executePotAction;
+  executePotAction=function(potId,ordinal,...args){
+    const result=v192BaseExecutePotAction(potId,ordinal,...args);
+    if(v192IsCurrentDungeon()&&v192IsSuccessfulPotResult(result))v192MarkPotIdentified(potId,ordinal);
+    return result;
+  };
+  const v192BaseApplyPotItemAction=applyPotItemAction;
+  applyPotItemAction=function(potId,ordinal,...args){
+    const result=v192BaseApplyPotItemAction(potId,ordinal,...args);
+    if(v192IsCurrentDungeon()&&v192IsSuccessfulPotResult(result))v192MarkPotIdentified(potId,ordinal);
+    return result;
+  };
+  const v192BaseExecutePotBatch=v121ExecutePotBatch;
+  v121ExecutePotBatch=function(potId,ordinal,...args){
+    const result=v192BaseExecutePotBatch(potId,ordinal,...args);
+    if(v192IsCurrentDungeon()&&v192IsSuccessfulPotResult(result))v192MarkPotIdentified(potId,ordinal);
+    return result;
+  };
+
+  // Name helpers are also used by the pot selection dialog, including stored
+  // copies which are not currently in the player's inventory.
+  const v192BaseInventoryGearName=v129InventoryGearName;
+  v129InventoryGearName=function(itemId,index,...args){
+    const result=v192BaseInventoryGearName(itemId,index,...args);
+    const record=v192GetInventoryRecord(index);
+    return v192IsUnknownRecord(record)?v192UnknownName(itemId,record):result;
+  };
+  const v192BaseStoredGearName=v129StoredGearName;
+  v129StoredGearName=function(entry,...args){
+    const result=v192BaseStoredGearName(entry,...args);
+    const record=v192GetRecordById(entry?.itemInstanceId||entry?.gearInstanceId)||entry?.itemInstance;
+    return v192IsUnknownRecord(record)?v192UnknownName(entry.itemId,record):result;
+  };
+
+  // Mask the inventory panel after the established per-instance renderer has
+  // built its rows. Controls and their event handlers are left untouched.
+  const v192BaseRenderInventoryMenu=renderInventoryMenu;
+  renderInventoryMenu=function(...args){
+    const result=v192BaseRenderInventoryMenu(...args);
+    if(!v192IsCurrentDungeon()||!inventoryList)return result;
+    for(const row of inventoryList.querySelectorAll(".inventory-item-row[data-sakura-inventory-index]")){
+      const index=Number(row.dataset.sakuraInventoryIndex),itemId=state.inventory?.[index];
+      if(!v192IsUnknownInventoryItem(itemId,index))continue;
+      const record=v192GetInventoryRecord(index),kind=v192Kind(itemId),name=row.querySelector(".inventory-item-name");
+      if(name){
+        const potOrdinal=kind==="pot"?(name.textContent.match(/#\d+/)?.[0]||""):"";
+        name.textContent=`${v192UnknownName(itemId,record)}${potOrdinal?` ${potOrdinal}`:""}`;
+      }
+      const descriptions=[...row.querySelectorAll(".inventory-item-description")];
+      if(descriptions[0])descriptions[0].textContent="正体不明の道具。識別すると名前と効果がわかる。";
+      for(const extra of descriptions.slice(1))extra.remove();
+      const count=row.querySelector(".inventory-item-count");
+      if(count){
+        count.textContent="所持数：1個（個別管理）";
+        if(["weapon","shield","ring","amulet"].includes(kind))count.textContent+="　強化値：未識別";
+      }
+      if(kind==="pot"){
+        for(const button of row.querySelectorAll(".inventory-item-actions button:not(.inventory-drop-btn)"))button.textContent="使う";
+      }
+    }
+    return result;
+  };
+
+  // The multi-select pot dialog uses these same name helpers. Its heading can
+  // otherwise expose the exact name of an unidentified pot.
+  const v192BaseOpenPotSelectionDialog=v121OpenPotSelectionDialog;
+  v121OpenPotSelectionDialog=function(potId,ordinal,action,...args){
+    const index=v192FindPotInventoryIndex(potId,ordinal);
+    const unknown=v192IsUnknownRecord(v192GetInventoryRecord(index));
+    const result=v192BaseOpenPotSelectionDialog(potId,ordinal,action,...args);
+    if(unknown){
+      const title=document.querySelector("#v121-pot-selection-overlay h2");
+      if(title)title.textContent=`未識別の壺：${action==="store"?"入れる":"取り出す"}アイテムを選択`;
+    }
+    return result;
+  };
+
+  // Save compatibility: the existing v179 snapshot already deep-copies the
+  // complete item record. Validate the new optional field without changing
+  // either formal save version or the old-save migration path.
+  function v192ValidIdentificationFields(data){
+    const records=data?.itemInstancesById;
+    if(records===undefined)return true;
+    if(!records||typeof records!=="object"||Array.isArray(records))return false;
+    return Object.values(records).every(record=>record&&
+      (record.identificationEnabled===undefined||typeof record.identificationEnabled==="boolean"));
+  }
+  const v192BaseValidateSaveData=validateSaveData;
+  validateSaveData=function(data){
+    // Preserve the optional identifiedMonsterSpeciesIds save/load validation chain from v151.
+    if(!v192ValidIdentificationFields(data))return false;
+    return v192BaseValidateSaveData(data);
+  };
+  const v192BaseCreateSaveSnapshot=createSaveSnapshot;
+  createSaveSnapshot=function(...args){
+    // The delegated snapshot preserves identifiedMonsterSpeciesIds, mimicSleepLocked, and complete per-instance identificationEnabled records.
+    return v192BaseCreateSaveSnapshot(...args);
+  };
+  const v192BaseNormalizeSaveData=normalizeSaveData;
+  normalizeSaveData=function(data,...args){
+    // The delegated normalization retains identifiedMonsterSpeciesIds and legacy saves without identificationEnabled.
+    return v192BaseNormalizeSaveData(data,...args);
+  };
+  const v192BaseApplySavedGame=applySavedGame;
+  applySavedGame=function(data,...args){
+    // The delegated restoration retains identifiedMonsterSpeciesIds and each item's individual identificationEnabled state.
+    return v192BaseApplySavedGame(data,...args);
+  };
+
+  window.getSakuraV192ItemIdentificationDiagnostics=()=>({
+    version:V192_VERSION,active:v192IsCurrentDungeon(),dungeonId:V192_DUNGEON_ID,
+    currentDungeon:state.dungeonId,preidentified:[...V192_PREIDENTIFIED_IDS],
+    unidentifiedInstanceCount:Object.values(state.itemInstancesById||{}).filter(record=>record?.identificationEnabled===true&&record.identified!==true).length,
+    saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  });
+
+  window.runSakuraV192ItemIdentificationChecks=function(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const saved={
+      scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,
+      inventory:state.inventory,inventoryItemInstanceIds:state.inventoryItemInstanceIds,
+      itemInstancesById:v192Clone(state.itemInstancesById||{}),gearInstancesById:v192Clone(state.gearInstancesById||{}),
+      floorItems:state.floorItems,identifiedItemIds:state.identifiedItemIds
+    };
+    const serial=floorItemSerial;
+    try{
+      state.scene="dungeon";state.dungeonId=V192_DUNGEON_ID;state.floor=1;
+      state.inventory=[];state.inventoryItemInstanceIds=[];state.itemInstancesById={};state.gearInstancesById={};state.floorItems=[];
+      const first=createFloorItemRecord("healing-grass",5,5,"floor");
+      const second=createFloorItemRecord("healing-grass",6,5,"floor");
+      const firstId=first?.itemInstanceId,secondId=second?.itemInstanceId;
+      add("忘却の城の同種アイテムは個体IDを分けて未識別になる",
+        !!firstId&&!!secondId&&firstId!==secondId&&state.itemInstancesById[firstId]?.identificationEnabled===true&&
+        state.itemInstancesById[secondId]?.identificationEnabled===true&&state.itemInstancesById[firstId]?.identified===false&&
+        state.itemInstancesById[secondId]?.identified===false,`${firstId} / ${secondId}`);
+      v192MarkIdentifiedById(firstId);
+      add("同じ種類でも識別操作は選択した個体だけに反映",
+        state.itemInstancesById[firstId]?.identified===true&&state.itemInstancesById[secondId]?.identified===false);
+      state.inventory=["healing-grass"];state.inventoryItemInstanceIds=[secondId];
+      renderInventoryMenu();
+      const unknownRow=inventoryList?.querySelector(':scope > .inventory-item-row[data-sakura-inventory-index]');
+      const renderedUnknownName=unknownRow?.querySelector(".inventory-item-name")?.textContent||"";
+      const renderedUnknownDescription=unknownRow?.querySelector(".inventory-item-description")?.textContent||"";
+      add("道具袋では未知の個体名・説明を隠してカテゴリ名だけを表示",
+        renderedUnknownName.includes("未識別の草")&&!renderedUnknownName.includes(ITEM_DEFINITIONS["healing-grass"].name)&&
+        renderedUnknownDescription.includes("正体不明"),`${renderedUnknownName} / ${renderedUnknownDescription}`);
+      state.inventory=[];state.inventoryItemInstanceIds=[];
+      const scroll=createFloorItemRecord("riremito-scroll",7,5,"floor");
+      const reward=createFloorItemRecord("friendly-amulet",8,5,"floor");
+      add("リレミトの巻物と固定報酬のお守りは最初から識別済み",
+        scroll?.itemInstanceId&&state.itemInstancesById[scroll.itemInstanceId]?.identificationEnabled!==true&&
+        state.itemInstancesById[scroll.itemInstanceId]?.identified===true&&reward?.itemInstanceId&&
+        state.itemInstancesById[reward.itemInstanceId]?.identificationEnabled!==true&&
+        state.itemInstancesById[reward.itemInstanceId]?.identified===true);
+      const arrowId=Object.keys(ITEM_DEFINITIONS).find(id=>ITEM_DEFINITIONS[id]?.kind==="arrow");
+      const arrow=arrowId?createFloorItemRecord(arrowId,9,5,"floor"):null;
+      add("矢は従来どおり種類別スタックのまま未識別対象外",
+        !!arrow&&arrow.itemInstanceId==null&&arrow.itemInstance!==undefined?false:!!arrow&&arrow.itemInstanceId==null);
+      const dropped=createFloorItemRecord("healing-grass",10,5,"player-drop");
+      add("プレイヤーが置いたアイテムに新しい未識別状態を付けない",
+        !!dropped&&state.itemInstancesById[dropped.itemInstanceId]?.identificationEnabled!==true);
+      state.dungeonId="mystic-tower";
+      const otherDungeon=createFloorItemRecord("healing-grass",11,5,"floor");
+      add("神秘の塔など対象外ダンジョンには未識別を適用しない",
+        !!otherDungeon&&state.itemInstancesById[otherDungeon.itemInstanceId]?.identificationEnabled!==true);
+      state.dungeonId=V192_DUNGEON_ID;
+      add("未識別中の表示名は種類名だけに制限される",
+        v192UnknownName("healing-grass")==="未識別の草"&&v192IsUnknownRecord(state.itemInstancesById[secondId]));
+      add("識別状態の新フィールドは真偽値のみ許可し、旧レコードは引き続き許容",
+        v192ValidIdentificationFields({itemInstancesById:{a:{identificationEnabled:true},b:{}}})&&
+        !v192ValidIdentificationFields({itemInstancesById:{a:{identificationEnabled:"yes"}}}));
+      add("正式セーブ形式とポータブルバックアップ形式を変更しない",
+        SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2);
+    }catch(error){
+      add("v192識別回帰テストが例外なく完了する",false,error?.stack||error?.message||error);
+    }finally{
+      state.scene=saved.scene;state.dungeonId=saved.dungeonId;state.floor=saved.floor;
+      state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.inventoryItemInstanceIds;
+      state.itemInstancesById=saved.itemInstancesById;state.gearInstancesById=saved.gearInstancesById;
+      state.floorItems=saved.floorItems;state.identifiedItemIds=saved.identifiedItemIds;
+      floorItemSerial=serial;
+    }
+    return {version:V192_VERSION,total:checks.length,passed:checks.filter(check=>check.pass).length,
+      failed:checks.filter(check=>!check.pass),checks};
+  };
+
+  console.info("Sakura v0.192.0 per-instance item identification installed",window.getSakuraV192ItemIdentificationDiagnostics());
+})();
+
+
+/* =====================================================================
+   v0.193.0 — Full Forgotten Castle unidentified-item system
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const VERSION_ID="v0.193.0";
+  const DUNGEON_ID=FORGOTTEN_CASTLE_DUNGEON_ID;
+  const EXEMPT_IDS=new Set([
+    "molly-pot","upper-molly-pot","special-molly-pot",
+    "riremito-scroll","explosion-wand","friendly-amulet"
+  ]);
+  const EXEMPT_KINDS=new Set(["food","arrow","boomerang"]);
+  const POOLS_RAW={
+    weapon:`強そうな武器|臭そうな武器|投げやすそうな武器|重そうな武器|軽そうな武器|硬そうな武器|柔らかそうな武器|鋭そうな武器|切れ味が良さそうな武器|破壊力が高そうな武器|弱そうな武器|脆そうな武器|丈夫そうな武器|長持ちしそうな武器|壊れやすそうな武器|使いやすそうな武器|扱いにくそうな武器|振り回しやすそうな武器|振り回しにくそうな武器|持ちやすそうな武器|持ちにくそうな武器|殺傷力が高そうな武器|危なそうな武器|安全そうな武器|怖そうな武器|不気味そうな武器|禍々しそうな武器|神々しそうな武器|神秘的そうな武器|呪われていそうな武器|縁起が良さそうな武器|縁起が悪そうな武器|高級そうな武器|安っぽそうな武器|珍しそうな武器|貴重そうな武器|古そうな武器|新しそうな武器|年季が入っていそうな武器|使い込まれていそうな武器|派手そうな武器|地味そうな武器|格好良さそうな武器|ダサそうな武器|美しそうな武器|醜そうな武器|大きそうな武器|小さそうな武器|長そうな武器|短そうな武器|太そうな武器|細そうな武器|分厚そうな武器|薄そうな武器|尖っていそうな武器|曲がっていそうな武器|錆びていそうな武器|汚そうな武器|清潔そうな武器|眩しそうな武器|光りそうな武器|燃えそうな武器|冷たそうな武器|熱そうな武器|凍りそうな武器|痛そうな武器|痺れそうな武器|毒がありそうな武器|毒々しそうな武器|爆発しそうな武器|煙が出そうな武器|音が大きそうな武器|静かそうな武器|うるさそうな武器|重厚そうな武器|威圧感がありそうな武器|威力が低そうな武器|命中しやすそうな武器|外れやすそうな武器|連続攻撃できそうな武器|遠くまで届きそうな武器|攻撃範囲が広そうな武器|貫通しそうな武器|跳ね返りそうな武器|壁を壊せそうな武器|防御にも使えそうな武器|隠し持ちやすそうな武器|見つかりやすそうな武器|作りやすそうな武器|手に入りにくそうな武器|修理しやすそうな武器|手入れが大変そうな武器|扇風機代わりになりそうな武器|飾りになりそうな武器|食べられそうな武器|甘そうな武器|辛そうな武器|酸っぱそうな武器|ベタベタしそうな武器|触りたくなさそうな武器`,
+    shield:`強そうな盾|臭そうな盾|投げやすそうな盾|重そうな盾|軽そうな盾|硬そうな盾|柔らかそうな盾|丈夫そうな盾|脆そうな盾|壊れにくそうな盾|壊れやすそうな盾|守備力が高そうな盾|守備力が低そうな盾|頑丈そうな盾|頼りなさそうな盾|大きそうな盾|小さそうな盾|長そうな盾|短そうな盾|分厚そうな盾|薄そうな盾|幅広そうな盾|尖っていそうな盾|丸そうな盾|四角そうな盾|持ちやすそうな盾|持ちにくそうな盾|扱いやすそうな盾|扱いにくそうな盾|使いやすそうな盾|使いにくそうな盾|格好良さそうな盾|ダサそうな盾|美しそうな盾|醜そうな盾|派手そうな盾|地味そうな盾|高級そうな盾|安っぽそうな盾|貴重そうな盾|珍しそうな盾|古そうな盾|新しそうな盾|年季が入っていそうな盾|使い込まれていそうな盾|錆びていそうな盾|汚そうな盾|清潔そうな盾|不気味そうな盾|怖そうな盾|禍々しそうな盾|神々しそうな盾|神秘的そうな盾|呪われていそうな盾|縁起が良さそうな盾|縁起が悪そうな盾|威圧感がありそうな盾|頼もそうな盾|心強そうな盾|弱そうな盾|防御範囲が広そうな盾|攻撃を弾きそうな盾|攻撃を受け流しそうな盾|衝撃を吸収しそうな盾|魔法を防げそうな盾|炎に強そうな盾|氷に強そうな盾|雷に強そうな盾|毒に強そうな盾|爆発に強そうな盾|水に浮きそうな盾|水に沈みそうな盾|燃えやすそうな盾|凍っていそうな盾|熱そうな盾|冷たそうな盾|光りそうな盾|眩しそうな盾|煙が出そうな盾|音が鳴りそうな盾|静かそうな盾|うるさそうな盾|毒々しそうな盾|痛そうな盾|痺れそうな盾|ベタベタしそうな盾|ぬるぬるしそうな盾|ざらざらしそうな盾|ふわふわしそうな盾|ツルツルしていそうな盾|チクチクしそうな盾|トゲトゲしそうな盾|ピカピカしていそうな盾|ボロボロしていそうな盾|手入れが大変そうな盾|修理しやすそうな盾|隠し持ちやすそうな盾|目立ちそうな盾|飾りになりそうな盾|食べられそうな盾`,
+    ring:`ダイヤモンドの指輪|サファイアの指輪|ルビーの指輪|エメラルドの指輪|アメジストの指輪|アクアマリンの指輪|トパーズの指輪|オパールの指輪|ガーネットの指輪|ペリドットの指輪|トルマリンの指輪|タンザナイトの指輪|ラピスラズリの指輪|ターコイズの指輪|ムーンストーンの指輪|サンストーンの指輪|アイオライトの指輪|スピネルの指輪|ジルコンの指輪|モルガナイトの指輪|クンツァイトの指輪|ロードナイトの指輪|ロードクロサイトの指輪|翡翠の指輪|琥珀の指輪|真珠の指輪|珊瑚の指輪|ジェットの指輪|黒曜石の指輪|瑪瑙の指輪|カーネリアンの指輪|オニキスの指輪|サードオニキスの指輪|ジャスパーの指輪|ブラッドストーンの指輪|クリソプレーズの指輪|アパタイトの指輪|フローライトの指輪|ラブラドライトの指輪|アレキサンドライトの指輪|クリソベリルの指輪|スフェーンの指輪|ベニトアイトの指輪|ターフェアイトの指輪|パパラチアの指輪|ツァボライトの指輪|デマントイドの指輪|スペサルティンの指輪|アルマンディンの指輪|パイロープの指輪|ウバロバイトの指輪|ヘソナイトの指輪|モスアゲートの指輪|ファイアーアゲートの指輪|ブルーレースアゲートの指輪|デンドリティックアゲートの指輪|レッドジャスパーの指輪|ピクチャージャスパーの指輪|スギライトの指輪|チャロアイトの指輪|ソーダライトの指輪|クリソコラの指輪|マラカイトの指輪|アズライトの指輪|ロードライトの指輪|アンダリュサイトの指輪|カイヤナイトの指輪|シリマナイトの指輪|アンデシンの指輪|ヘリオドールの指輪|ゴシェナイトの指輪|レッドベリルの指輪|ユークレースの指輪|フェナカイトの指輪|ダンビュライトの指輪|プレナイトの指輪|ベスビアナイトの指輪|スキャポライトの指輪|アキシナイトの指輪|ディオプサイドの指輪|エンスタタイトの指輪|コーネルピンの指輪|シンハライトの指輪|セレスタイトの指輪|スミソナイトの指輪|ヘミモルファイトの指輪|サーペンティンの指輪|ユナカイトの指輪|ピータサイトの指輪|ハックマナイトの指輪|ムスグラバイトの指輪|ペツォッタイトの指輪|グランディディエライトの指輪|ペイン石の指輪|ジェレメジェバイトの指輪|セレンディバイトの指輪|パウデルッタイトの指輪|スファレライトの指輪|スポジュメンの指輪`,
+    amulet:`カブトムシのお守り|クワガタムシのお守り|コクワガタのお守り|ノコギリクワガタのお守り|ミヤマクワガタのお守り|オオクワガタのお守り|カナブンのお守り|ハナムグリのお守り|コガネムシのお守り|ゲンゴロウのお守り|タガメのお守り|ミズカマキリのお守り|アメンボのお守り|カメムシのお守り|ナナホシテントウのお守り|ナミテントウのお守り|カミキリムシのお守り|ゴマダラカミキリのお守り|ハンミョウのお守り|オサムシのお守り|ホタルのお守り|ヘイケボタルのお守り|ゲンジボタルのお守り|タマムシのお守り|ハサミムシのお守り|シロアリのお守り|クロオオアリのお守り|クロヤマアリのお守り|ミツバチのお守り|クマバチのお守り|スズメバチのお守り|アシナガバチのお守り|ジガバチのお守り|モンシロチョウのお守り|アゲハチョウのお守り|キアゲハのお守り|カラスアゲハのお守り|モンキチョウのお守り|キタキチョウのお守り|オオムラサキのお守り|アサギマダラのお守り|ツマグロヒョウモンのお守り|シジミチョウのお守り|ルリタテハのお守り|ゴマダラチョウのお守り|オオゴマダラのお守り|ヤマトシジミのお守り|ベニシジミのお守り|セセリチョウのお守り|カイコのお守り|ヤママユガのお守り|オオミズアオのお守り|スズメガのお守り|オオスカシバのお守り|アメリカシロヒトリのお守り|シャクトリムシのお守り|イモムシのお守り|オニヤンマのお守り|ギンヤンマのお守り|シオカラトンボのお守り|アキアカネのお守り|イトトンボのお守り|カゲロウのお守り|カワゲラのお守り|ヘビトンボのお守り|アブラゼミのお守り|ミンミンゼミのお守り|ツクツクボウシのお守り|ヒグラシのお守り|ニイニイゼミのお守り|カマキリのお守り|オオカマキリのお守り|ハラビロカマキリのお守り|トノサマバッタのお守り|ショウリョウバッタのお守り|オンブバッタのお守り|キリギリスのお守り|クツワムシのお守り|コオロギのお守り|エンマコオロギのお守り|スズムシのお守り|マツムシのお守り|カネタタキのお守り|ケラのお守り|ナナフシのお守り|エダナナフシのお守り|ツチイナゴのお守り|イナゴのお守り|ヨコバイのお守り|ウンカのお守り|アブラムシのお守り|ハゴロモのお守り|シラミのお守り|ノミのお守り|カのお守り|ハエのお守り|アブのお守り|ブユのお守り|ガガンボのお守り|ショウジョウバエのお守り`,
+    grass:`赤い草|黄色い草|紫の草|青い草|緑の草|白い草|黒い草|灰色の草|桃色の草|橙色の草|水色の草|黄緑色の草|赤紫色の草|青紫色の草|青緑色の草|茶色の草|金色の草|銀色の草|銅色の草|虹色の草|紅色の草|朱色の草|緋色の草|茜色の草|えんじ色の草|小豆色の草|ワインレッドの草|ボルドー色の草|カーマイン色の草|バーガンディ色の草|桜色の草|薔薇色の草|珊瑚色の草|サーモンピンクの草|ベビーピンクの草|ショッキングピンクの草|藤色の草|菫色の草|ラベンダー色の草|ライラック色の草|葡萄色の草|紫紺色の草|江戸紫の草|京紫の草|鳩羽色の草|瑠璃色の草|群青色の草|藍色の草|紺色の草|藍白色の草|空色の草|浅葱色の草|露草色の草|勿忘草色の草|ターコイズブルーの草|コバルトブルーの草|サファイアブルーの草|セルリアンブルーの草|スカイブルーの草|鉄紺色の草|若草色の草|萌黄色の草|深緑色の草|翠色の草|翡翠色の草|抹茶色の草|鶯色の草|苔色の草|オリーブ色の草|ライムグリーンの草|ミントグリーンの草|エメラルドグリーンの草|ビリジアンの草|ピーコックグリーンの草|黄土色の草|山吹色の草|レモンイエローの草|蜂蜜色の草|琥珀色の草|クリーム色の草|アイボリーの草|ベージュ色の草|砂色の草|肌色の草|柿色の草|蜜柑色の草|アプリコット色の草|マンダリンオレンジの草|栗色の草|焦茶色の草|赤茶色の草|チョコレート色の草|コーヒー色の草|黄褐色の草|鼠色の草|鉛色の草|墨色の草|灰白色の草|乳白色の草|漆黒の草`,
+    scroll:`タヌキの巻物|キツネの巻物|オオカミの巻物|イヌの巻物|ネコの巻物|ライオンの巻物|トラの巻物|ヒョウの巻物|チーターの巻物|ジャガーの巻物|クマの巻物|パンダの巻物|コアラの巻物|カンガルーの巻物|ワラビーの巻物|サルの巻物|ゴリラの巻物|チンパンジーの巻物|オランウータンの巻物|ヒヒの巻物|ウサギの巻物|リスの巻物|ハムスターの巻物|モモンガの巻物|ムササビの巻物|ハリネズミの巻物|モグラの巻物|ナマケモノの巻物|アリクイの巻物|アルマジロの巻物|ゾウの巻物|キリンの巻物|シマウマの巻物|ウマの巻物|ロバの巻物|ウシの巻物|ヒツジの巻物|ヤギの巻物|シカの巻物|トナカイの巻物|ヘラジカの巻物|イノシシの巻物|ブタの巻物|カバの巻物|サイの巻物|ラクダの巻物|アルパカの巻物|バイソンの巻物|スイギュウの巻物|カワウソの巻物|ラッコの巻物|アザラシの巻物|アシカの巻物|セイウチの巻物|イルカの巻物|クジラの巻物|シャチの巻物|ジュゴンの巻物|コウモリの巻物|ペンギンの巻物|ダチョウの巻物|フラミンゴの巻物|ハクチョウの巻物|カモの巻物|アヒルの巻物|ニワトリの巻物|クジャクの巻物|ワシの巻物|タカの巻物|フクロウの巻物|ミミズクの巻物|カラスの巻物|ハトの巻物|スズメの巻物|ツバメの巻物|キツツキの巻物|オウムの巻物|インコの巻物|ヘビの巻物|トカゲの巻物|ヤモリの巻物|イグアナの巻物|カメレオンの巻物|ワニの巻物|カメの巻物|カエルの巻物|イモリの巻物|サンショウウオの巻物|サメの巻物|マグロの巻物|サケの巻物|タイの巻物|フグの巻物|ウナギの巻物|タコの巻物|イカの巻物|クラゲの巻物`,
+    wand:`アローウッドの杖|ターミナリアの杖|ホワイトオークの杖|レッドオークの杖|ブラックオークの杖|ピンオークの杖|ホワイトアッシュの杖|グリーンアッシュの杖|ブラックアッシュの杖|ヒッコリーの杖|ペカンの杖|ハードメープルの杖|ソフトメープルの杖|バードアイメープルの杖|カーリーメープルの杖|ブラックウォルナットの杖|イングリッシュウォルナットの杖|ビーチの杖|バーチの杖|イエローバーチの杖|ペーパーバーチの杖|アスペンの杖|ポプラの杖|コットンウッドの杖|バスウッドの杖|アルダーの杖|レッドアルダーの杖|シカモアの杖|プラタナスの杖|エルムの杖|アメリカンエルムの杖|ロックエルムの杖|チェスナットの杖|マホガニーの杖|ホンジュラスマホガニーの杖|アフリカンマホガニーの杖|サペリの杖|チークの杖|バルサの杖|ローズウッドの杖|ブラジリアンローズウッドの杖|インディアンローズウッドの杖|ココボロの杖|パドックの杖|アフリカンパドックの杖|ウェンジの杖|ゼブラウッドの杖|エボニーの杖|マカッサルエボニーの杖|パープルハートの杖|ボコテの杖|イペの杖|クマルの杖|ジャトバの杖|メルバウの杖|アゾベの杖|オクメの杖|アユースの杖|アバチの杖|イロコの杖|アフロモシアの杖|タリの杖|ニヤトーの杖|ラワンの杖|メランティの杖|カプールの杖|ケランジの杖|バンキライの杖|ケンパスの杖|セランガンバツの杖|ユーカリの杖|ジャラの杖|カリの杖|タスマニアンブラックウッドの杖|コアの杖|モンキーポッドの杖|マンゴーウッドの杖|アカシアの杖|ミモザの杖|レインツリーの杖|サンダルウッドの杖|レッドシダーの杖|ウエスタンレッドシダーの杖|イエローシダーの杖|スプルースの杖|シトカスプルースの杖|ダグラスファーの杖|ヘムロックの杖|ポンデローサパインの杖|イエローパインの杖|ロングリーフパインの杖|レッドパインの杖|ホワイトパインの杖|ピッチパインの杖|モミの杖|トウヒの杖|カラマツの杖|ヒノキの杖|スギの杖|ラジアータパインの杖`,
+    pot:`丸い壺|四角い壺|三角形の壺|大きい壺|小さい壺|巨大な壺|極小の壺|高そうな壺|安そうな壺|キュートな壺|美しい壺|醜い壺|怖そうな壺|不気味な壺|禍々しい壺|神々しい壺|神秘的な壺|怪しい壺|妖しい壺|上品な壺|下品な壺|豪華な壺|豪快な壺|華やかな壺|派手な壺|地味な壺|シンプルな壺|精巧な壺|繊細な壺|頑丈な壺|丈夫な壺|脆い壺|硬い壺|柔らかい壺|重い壺|軽い壺|分厚い壺|薄い壺|長い壺|短い壺|細長い壺|平たい壺|背の高い壺|背の低い壺|口の広い壺|口の狭い壺|口の大きい壺|口の小さい壺|ずんぐりした壺|ひょろ長い壺|傾いた壺|歪んだ壺|いびつな壺|滑らかな壺|ざらざらした壺|つるつるした壺|ゴツゴツした壺|トゲトゲした壺|デコボコした壺|ギザギザした壺|ピカピカの壺|キラキラした壺|ギラギラした壺|透明な壺|半透明な壺|不透明な壺|カラフルな壺|色鮮やかな壺|鮮やかな壺|淡い壺|渋い壺|洗練された壺|高級感のある壺|重厚な壺|威圧的な壺|貫禄のある壺|古風な壺|近代的な壺|現代的な壺|レトロな壺|アンティークな壺|クラシックな壺|モダンな壺|エレガントな壺|ゴージャスな壺|ファンシーな壺|ワイルドな壺|ポップな壺|ダークな壺|ミステリアスな壺|メルヘンチックな壺|ファンタジックな壺|マジカルな壺|神聖な壺|不吉な壺|幸運そうな壺|縁起の良い壺|汚らしい壺|清潔そうな壺|趣のある壺`
+  };
+  const POOLS=Object.freeze(Object.fromEntries(Object.entries(POOLS_RAW).map(([kind,raw])=>[kind,Object.freeze([...new Set(raw.split("|").map(s=>s.trim()).filter(Boolean))])])));
+  const KIND_LABELS=Object.freeze({weapon:"武器",shield:"盾",ring:"指輪",amulet:"お守り",grass:"草",scroll:"巻物",wand:"杖",pot:"壺"});
+  const clone=value=>{try{return JSON.parse(JSON.stringify(value));}catch(_){return value&&typeof value==="object"?{...value}:value;}};
+  const tracked=itemId=>!!ITEM_DEFINITIONS[itemId]&&ITEM_DEFINITIONS[itemId].kind!=="arrow";
+  const category=itemId=>ITEM_DEFINITIONS[itemId]?.kind||null;
+  function eligible(itemId){
+    const kind=category(itemId);
+    return !!POOLS[kind]&&!EXEMPT_IDS.has(itemId)&&!EXEMPT_KINDS.has(kind);
+  }
+  function uniqueShuffle(source){
+    const a=[...new Set(source)];
+    for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+    return a;
+  }
+  function isCurrent(){return state?.scene==="dungeon"&&state?.dungeonId===DUNGEON_ID&&state?.identificationRunActive===true&&state?.identificationRunDungeonId===DUNGEON_ID;}
+  function runNames(){return state.unidentifiedRunNames&&typeof state.unidentifiedRunNames==="object"?state.unidentifiedRunNames:{};}
+  function customNames(){return state.unidentifiedCustomNames&&typeof state.unidentifiedCustomNames==="object"?state.unidentifiedCustomNames:{};}
+  function runKnownSet(){return new Set(Array.isArray(state.identifiedItemIdsThisRun)?state.identifiedItemIdsThisRun:[]);}
+  function typeKnown(itemId){return !isCurrent()||!eligible(itemId)||runKnownSet().has(itemId);}
+  function typeUnknown(itemId){return isCurrent()&&eligible(itemId)&&!typeKnown(itemId);}
+  function getRecord(id){return typeof id==="string"&&id?state.itemInstancesById?.[id]||null:null;}
+  function getInventoryId(index){
+    if(!Number.isInteger(index)||index<0||index>=state.inventory.length)return null;
+    const id=state.inventoryItemInstanceIds?.[index];
+    return typeof id==="string"&&id&&getRecord(id)?.itemId===state.inventory[index]?id:null;
+  }
+  function getInventoryRecord(index){return getRecord(getInventoryId(index));}
+  function addRunKnown(itemId){
+    if(!eligible(itemId)||!isCurrent())return false;
+    if(!Array.isArray(state.identifiedItemIdsThisRun))state.identifiedItemIdsThisRun=[];
+    if(!state.identifiedItemIdsThisRun.includes(itemId))state.identifiedItemIdsThisRun.push(itemId);
+    return true;
+  }
+  function syncRecord(id){
+    const rec=getRecord(id);if(!rec)return false;
+    for(const item of state.floorItems||[])if(item?.itemInstanceId===id){
+      item.itemInstance=clone(rec);item.gearIdentified=rec.identified===true;item.gearEnhancement=rec.enhancement||0;
+    }
+    for(const list of Object.values(state.potInstancesById||{}))for(const pot of Array.isArray(list)?list:[])
+      for(const stored of pot?.contents||[])if(stored?.itemInstanceId===id)stored.itemInstance=clone(rec);
+    for(const stored of state.warehouseItems||[])if(stored?.itemInstanceId===id)stored.itemInstance=clone(rec);
+    if(state.gearInstancesById?.[id]){
+      state.gearInstancesById[id].identified=rec.identified===true;
+      state.gearInstancesById[id].enhancement=Number.isInteger(rec.enhancement)?rec.enhancement:0;
+    }
+    return true;
+  }
+  function fullyIdentifyInstance(id,markType=true){
+    const rec=getRecord(id);if(!rec)return false;
+    rec.identified=true;rec.curseKnown=true;rec.identificationEnabled=true;
+    if(markType)addRunKnown(rec.itemId);
+    syncRecord(id);return true;
+  }
+  function findStoredRecords(potInstance,callback){
+    for(const stored of potInstance?.contents||[]){
+      if(stored?.itemInstanceId)callback(stored.itemInstanceId,stored);
+      else if(stored?.itemInstance&&stored.itemInstance.id)callback(stored.itemInstance.id,stored);
+      if(stored?.potInstance)findStoredRecords(stored.potInstance,callback);
+    }
+  }
+  function identifyAllCarried(excludeInstanceId=null){
+    const identified=[];
+    for(let i=0;i<(state.inventory||[]).length;i++){
+      const id=getInventoryId(i);if(id&&id!==excludeInstanceId){fullyIdentifyInstance(id,true);identified.push(id);}
+    }
+    for(const list of Object.values(state.potInstancesById||{}))for(const pot of Array.isArray(list)?list:[])
+      findStoredRecords(pot,(id,stored)=>{
+        if(id===excludeInstanceId||identified.includes(id))return;
+        // Older saves can retain the full individual record inside the pot even
+        // when the top-level registry has not yet been rehydrated.
+        const record=getRecord(id)||stored?.itemInstance;
+        if(record){state.itemInstancesById=state.itemInstancesById||{};state.itemInstancesById[id]=record;if(!record.id)record.id=id;fullyIdentifyInstance(id,true);identified.push(id);}
+      });
+    return identified.length;
+  }
+  function preidentified(itemId){return EXEMPT_IDS.has(itemId)||EXEMPT_KINDS.has(category(itemId));}
+  function makeRunMapping(){
+    const mapping={};
+    for(const kind of Object.keys(POOLS)){
+      const ids=Object.keys(ITEM_DEFINITIONS).filter(id=>category(id)===kind&&eligible(id)).sort();
+      const aliases=uniqueShuffle(POOLS[kind]);
+      ids.forEach((id,index)=>{if(aliases[index])mapping[id]=aliases[index];});
+    }
+    return mapping;
+  }
+  function initializeRun(newExpedition=false){
+    state.identificationRunActive=true;state.identificationRunDungeonId=DUNGEON_ID;
+    if(newExpedition||!state.unidentifiedRunNames||typeof state.unidentifiedRunNames!=="object"||!Object.keys(state.unidentifiedRunNames).length)
+      state.unidentifiedRunNames=makeRunMapping();
+    if(newExpedition||!Array.isArray(state.identifiedItemIdsThisRun))state.identifiedItemIdsThisRun=[];
+    if(newExpedition||!state.unidentifiedCustomNames||typeof state.unidentifiedCustomNames!=="object")state.unidentifiedCustomNames={};
+    // A previously fully identified physical copy remains formally known when carried into a new expedition.
+    if(Array.isArray(state.inventory))for(let i=0;i<state.inventory.length;i++){
+      const id=getInventoryId(i),rec=getRecord(id);
+      if(rec?.identified===true)addRunKnown(rec.itemId);
+    }
+    return state.unidentifiedRunNames;
+  }
+  function clearRunState(){
+    state.identificationRunActive=false;state.identificationRunDungeonId=null;
+    state.unidentifiedRunNames={};state.unidentifiedCustomNames={};state.identifiedItemIdsThisRun=[];
+  }
+  function displayName(itemId,record=null,instanceId=null){
+    const def=ITEM_DEFINITIONS[itemId];if(!def)return itemId;
+    const rec=record||getRecord(instanceId);
+    const favorite=rec?.favorite===true?"★ ":"";
+    if(typeUnknown(itemId))return favorite+(customNames()[itemId]||runNames()[itemId]||def.name);
+    if((def.kind==="weapon"||def.kind==="shield"||def.kind==="ring"||def.kind==="amulet")&&rec?.identified===true&&Number.isInteger(rec.enhancement)&&rec.enhancement!==0)
+      return favorite+def.name+(rec.enhancement>0?`＋${rec.enhancement}`:`－${Math.abs(rec.enhancement)}`);
+    return favorite+def.name;
+  }
+  function orangeMarkup(text){return `<span class="v193-unidentified-name">${String(text).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]))}</span>`;}
+  function maskText(text,onlyItemId=null){
+    if(typeof text!=="string"||!isCurrent())return text;
+    let result=text;
+    const ids=onlyItemId?[onlyItemId]:Object.keys(ITEM_DEFINITIONS).filter(eligible);
+    for(const id of ids){
+      if(!typeUnknown(id))continue;
+      const def=ITEM_DEFINITIONS[id],alias=customNames()[id]||runNames()[id];if(!alias)continue;
+      if(def?.name)result=result.split(def.name).join(orangeMarkup(alias));
+      const label=KIND_LABELS[category(id)];
+      if(label)result=result.split(`未識別の${label}`).join(orangeMarkup(alias));
+    }
+    return result;
+  }
+  function centralDialog(message){
+    let overlay=document.getElementById("v193-feedback-overlay");
+    if(!overlay){
+      overlay=document.createElement("div");overlay.id="v193-feedback-overlay";overlay.className="v193-feedback-overlay";overlay.hidden=true;
+      overlay.innerHTML='<div class="v193-feedback-panel" role="dialog" aria-modal="true"><div class="v193-feedback-message"></div><button type="button" class="v193-feedback-close">確認</button></div>';
+      document.body.appendChild(overlay);
+      overlay.querySelector(".v193-feedback-close").addEventListener("click",()=>{overlay.hidden=true;});
+      overlay.addEventListener("click",event=>{if(event.target===overlay)overlay.hidden=true;});
+    }
+    overlay.querySelector(".v193-feedback-message").textContent=String(message||"");overlay.hidden=false;
+    overlay.querySelector(".v193-feedback-close").focus({preventScroll:true});
+    return false;
+  }
+  function isEquippedCursed(slotKey){
+    const equipment=state.equipment||{};
+    const idKey=slotKey.replace("Id","InstanceId");
+    const instanceId=equipment[idKey];
+    return !!instanceId&&getRecord(instanceId)?.cursed===true;
+  }
+  function makeInventoryRecordUnidentified(rec){
+    if(!rec)return;
+    rec.identificationEnabled=true;rec.identified=false;
+    if(typeof rec.curseKnown!=="boolean")rec.curseKnown=false;
+  }
+  function preserveIdentityOnly(rec,prior,id){
+    if(!rec||!prior||!id)return;
+    rec.identified=prior.identified===true;
+    rec.identificationEnabled=prior.identificationEnabled===true;
+    rec.curseKnown=prior.curseKnown===true;
+    syncRecord(id);
+  }
+
+  // Per-expedition identity tables are generated before the floor is built and saved with the checkpoint.
+  const baseStartDungeon=startDungeonFromVillage;
+  startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID,...args){
+    if(state.scene==="village"&&dungeonId===DUNGEON_ID)initializeRun(true);
+    else if(dungeonId!==DUNGEON_ID)clearRunState();
+    const result=baseStartDungeon(dungeonId,...args);
+    if(result&&dungeonId===DUNGEON_ID)initializeRun(false);
+    return result;
+  };
+  const baseCommitReturn=commitDungeonReturnToVillage;
+  commitDungeonReturnToVillage=function(reason="dungeon-return",notice="ダンジョンから村へ戻りました。",...args){
+    if(isCurrent())identifyAllCarried();
+    const result=baseCommitReturn(reason,notice,...args);
+    clearRunState();
+    return result;
+  };
+  const baseApplySavedGame=applySavedGame;
+  applySavedGame=function(data,...args){
+    const result=baseApplySavedGame(data,...args);
+    if(result&&state.scene==="dungeon"&&state.dungeonId===DUNGEON_ID){
+      state.identificationRunActive=data?.identificationRunActive===true;
+      state.identificationRunDungeonId=data?.identificationRunDungeonId===DUNGEON_ID?DUNGEON_ID:null;
+      state.unidentifiedRunNames=data?.unidentifiedRunNames&&typeof data.unidentifiedRunNames==="object"?clone(data.unidentifiedRunNames):{};
+      state.unidentifiedCustomNames=data?.unidentifiedCustomNames&&typeof data.unidentifiedCustomNames==="object"?clone(data.unidentifiedCustomNames):{};
+      state.identifiedItemIdsThisRun=Array.isArray(data?.identifiedItemIdsThisRun)?data.identifiedItemIdsThisRun.slice():[];
+      if(!state.identificationRunActive||!Object.keys(state.unidentifiedRunNames).length)initializeRun(false);
+      for(const record of Object.values(state.itemInstancesById||{}))if(record?.identificationEnabled===true&&typeof record.curseKnown!=="boolean")record.curseKnown=record.identified===true;
+      renderInventoryMenu();
+    }else if(result){clearRunState();}
+    return result;
+  };
+  const baseApplyVillageSave=applyVillageSaveData;
+  applyVillageSaveData=function(data,...args){const result=baseApplyVillageSave(data,...args);clearRunState();return result;};
+
+  // Newly generated copies in Forgotten Castle are unidentified; player-dropped copies keep their exact state.
+  const baseCreateFloorRecord=createFloorItemRecord;
+  createFloorItemRecord=function(itemId,x,y,source="floor",...args){
+    const oldIds=new Set(Object.keys(state.itemInstancesById||{}));
+    const record=baseCreateFloorRecord(itemId,x,y,source,...args);
+    if(!record||!isCurrent()||source==="player-drop")return record;
+    const id=record.itemInstanceId,rec=getRecord(id);
+    if(!rec)return record;
+    const isNew=!!id&&!oldIds.has(id);
+    if(isNew&&preidentified(itemId)){
+      // These item families are always presented under their canonical names.
+      rec.identificationEnabled=false;rec.identified=true;rec.curseKnown=true;
+    }else if(isNew&&eligible(itemId)){
+      makeInventoryRecordUnidentified(rec);
+      if(["weapon","shield","ring","amulet"].includes(category(itemId))){
+        rec.cursed=Math.random()<0.10;
+        rec.curseKnown=false;
+      }
+    }
+    record.itemInstance=clone(rec);
+    if(["weapon","shield","ring","amulet"].includes(category(itemId))){
+      record.gearInstanceId=id;record.gearIdentified=rec.identified===true;record.gearEnhancement=rec.enhancement||0;
+    }
+    return record;
+  };
+
+  // The item name is known for the whole category after one successful identification, while equipment stats remain per-copy.
+  function identifyType(itemId,instanceId=null,identifyThisInstance=true){
+    if(!eligible(itemId)||!isCurrent())return false;
+    addRunKnown(itemId);
+    if(identifyThisInstance&&instanceId)fullyIdentifyInstance(instanceId,false);
+    if(actionContext&&actionContext.itemId===itemId&&actionContext.instanceId===instanceId)
+      actionContext.formallyIdentified=true;
+    return true;
+  }
+  function grassStateSnapshot(target=null){
+    return {
+      status:clone(state.status||{}),effects:clone(state.playerEffects||{}),
+      player:state.player?{x:state.player.x,y:state.player.y,level:state.status?.level}:null,
+      target:target?clone(target):null,
+      monsters:(state.monsters||[]).map(actor=>({id:actor.id,speciesId:actor.speciesId,hp:actor.hp,x:actor.x,y:actor.y,
+        statusEffects:clone(actor.statusEffects||[]),statusEffectTurns:clone(actor.statusEffectTurns||{}),
+        strength:actor.strength,defense:actor.defense,fatigue:actor.fatigue,level:actor.level})),
+      companions:(state.companions||[]).map(actor=>({id:actor.id,speciesId:actor.speciesId,hp:actor.hp,x:actor.x,y:actor.y,
+        statusEffects:clone(actor.statusEffects||[]),statusEffectTurns:clone(actor.statusEffectTurns||{}),
+        strength:actor.strength,defense:actor.defense,fatigue:actor.fatigue,level:actor.level}))
+    };
+  }
+  function grassEffectActuallyOccurred(before,result,target=null){
+    if(result?.ok!==true)return false;
+    return JSON.stringify(before)!==JSON.stringify(grassStateSnapshot(target));
+  }
+  const baseApplyGrassEffect=applyGrassItemEffect;
+  applyGrassItemEffect=function(itemId,...args){
+    const ctx=actionContext,before=grassStateSnapshot(),result=baseApplyGrassEffect(itemId,...args);
+    if(grassEffectActuallyOccurred(before,result))identifyType(itemId,ctx?.itemId===itemId?ctx.instanceId:null,true);
+    return result;
+  };
+  const baseResolveGrassThrow=resolveGrassThrowEffect;
+  resolveGrassThrowEffect=function(itemId,monster,...args){
+    const ctx=actionContext,before=grassStateSnapshot(monster),result=baseResolveGrassThrow(itemId,monster,...args);
+    if(grassEffectActuallyOccurred(before,result,monster))identifyType(itemId,ctx?.itemId===itemId?ctx.instanceId:null,true);
+    return result;
+  };
+  const baseV166GrassApply=v166ApplyGrassToActor;
+  v166ApplyGrassToActor=function(itemId,target,...args){
+    const ctx=actionContext,before=grassStateSnapshot(target),result=baseV166GrassApply(itemId,target,...args);
+    if(grassEffectActuallyOccurred(before,result,target))identifyType(itemId,ctx?.itemId===itemId?ctx.instanceId:null,true);
+    return result;
+  };
+  const baseApplyScroll=applyScrollItemEffect;
+  applyScrollItemEffect=function(itemId,...args){
+    const ctx=actionContext,result=baseApplyScroll(itemId,...args);
+    if(result?.ok===true)identifyType(itemId,ctx?.itemId===itemId?ctx.instanceId:null,true);
+    return result;
+  };
+  const basePlaceSanctuary=placeSanctuaryScroll;
+  placeSanctuaryScroll=function(itemId,selectedIndex=null,...args){
+    const index=Number.isInteger(selectedIndex)&&state.inventory[selectedIndex]===itemId?selectedIndex:state.inventory.indexOf(itemId);
+    const id=getInventoryId(index),previous=actionContext;actionContext={itemId,instanceId:id};
+    try{const result=basePlaceSanctuary(itemId,selectedIndex,...args);if(result===true)identifyType(itemId,id,true);return result;}
+    finally{actionContext=previous;}
+  };
+
+  // Correct V192's overly broad identification side effects: wands and pots do not identify by use.
+  let actionContext=null;
+  function resolveIndex(itemId,explicit=null){
+    if(Number.isInteger(explicit)&&state.inventory[explicit]===itemId)return explicit;
+    if(Number.isInteger(pendingIndex)&&state.inventory[pendingIndex]===itemId)return pendingIndex;
+    const equipped=state.equipment||{};
+    for(const [slot,key] of [["weaponId","weaponInstanceId"],["shieldId","shieldInstanceId"],["ringId","ringInstanceId"],["amuletId","amuletInstanceId"]])
+      if(equipped[slot]===itemId&&equipped[key]){const ix=state.inventoryItemInstanceIds?.indexOf(equipped[key])??-1;if(ix>=0)return ix;}
+    return state.inventory.lastIndexOf(itemId);
+  }
+  let pendingIndex=null,pendingAccessoryContext=null;
+  if(inventoryList&&!inventoryList.dataset.v193IdentifyListener){
+    inventoryList.dataset.v193IdentifyListener="1";
+    inventoryList.addEventListener("click",event=>{
+      const row=event.target?.closest?.(".inventory-item-row[data-sakura-inventory-index]");
+      const value=Number(row?.dataset?.sakuraInventoryIndex);pendingIndex=Number.isInteger(value)&&value>=0?value:null;
+      const button=event.target?.closest?.("button");
+      if(row&&button&&button.textContent.trim()==="装備"&&pendingIndex!==null){
+        const itemId=state.inventory[pendingIndex],kind=category(itemId),instanceId=getInventoryId(pendingIndex);
+        if(kind==="ring"||kind==="amulet"){
+          const slotKey=kind==="ring"?"ringInstanceId":"amuletInstanceId",previousId=state.equipment?.[slotKey],previousRec=getRecord(previousId);
+          if(previousRec?.cursed===true&&previousId!==instanceId){
+            event.preventDefault();event.stopImmediatePropagation();centralDialog(`呪われているので${kind==="ring"?"指輪":"お守り"}を変更できない。`);pendingIndex=null;return;
+          }
+          pendingAccessoryContext={itemId,kind,instanceId,identifiedBefore:getRecord(instanceId)?.identified===true,processed:false};
+        }
+      }
+      Promise.resolve().then(()=>{pendingIndex=null;if(pendingAccessoryContext?.processed)pendingAccessoryContext=null;});
+    },true);
+  }
+  const baseUseItem=useInventoryItem;
+  useInventoryItem=function(itemId,selectedIndex=null,...args){
+    const index=resolveIndex(itemId,selectedIndex),instanceId=getInventoryId(index),rec=instanceId?getRecord(instanceId):null;
+    const prior=rec?clone(rec):null,previous=actionContext,context={itemId,instanceId,formallyIdentified:false};
+    actionContext=context;
+    try{
+      const result=baseUseItem(itemId,index>=0?index:selectedIndex,...args);
+      // The legacy V192 wrapper marks every successful use as identified.
+      // V193 narrows this to actions explicitly allowed by the item rules.
+      if(result===true&&prior&&instanceId&&getRecord(instanceId)&&!context.formallyIdentified)
+        preserveIdentityOnly(getRecord(instanceId),prior,instanceId);
+      return result;
+    }finally{actionContext=previous;}
+  };
+  const baseThrowItem=throwInventoryItem;
+  throwInventoryItem=function(itemId,selectedIndex=null,...args){
+    const index=resolveIndex(itemId,selectedIndex),instanceId=getInventoryId(index),prior=instanceId?clone(getRecord(instanceId)):null,previous=actionContext;
+    const equippedSlot=getEquippedSlotForItem(itemId,index);
+    if(equippedSlot&&isItemCursed(itemId,index))return centralDialog("呪われているので投げることができない。");
+    const context={itemId,instanceId,formallyIdentified:false};actionContext=context;
+    try{
+      const result=baseThrowItem(itemId,index>=0?index:selectedIndex,...args);
+      // Only a grass effect that actually reached a target identifies the thrown copy.
+      if(result===true&&!context.formallyIdentified&&prior&&instanceId&&getRecord(instanceId))
+        preserveIdentityOnly(getRecord(instanceId),prior,instanceId);
+      return result;
+    }finally{actionContext=previous;}
+  };
+
+  // Impas Pot identifies the exact inserted copy; the pot itself remains unidentified until separately identified.
+  function markStoredItemIdentified(itemInstanceId,stored=null){
+    if(!itemInstanceId)return false;
+    const rec=getRecord(itemInstanceId)||(stored?.itemInstance&&stored.itemInstance.id?stored.itemInstance:null);
+    if(!rec)return false;
+    rec.identified=true;rec.curseKnown=true;rec.identificationEnabled=true;
+    state.itemInstancesById=state.itemInstancesById||{};state.itemInstancesById[itemInstanceId]=rec;
+    if(stored){stored.itemInstance=clone(rec);stored.itemInstanceId=itemInstanceId;}
+    addRunKnown(rec.itemId);syncRecord(itemInstanceId);return true;
+  }
+  const baseApplyPotItemAction=applyPotItemAction;
+  applyPotItemAction=function(potId,ordinal,targetItemId,secondItemId=null,randomFn=Math.random,targetInventoryIndex=null,secondInventoryIndex=null){
+    const potIndex=(()=>{let n=0;for(let i=0;i<state.inventory.length;i++)if(state.inventory[i]===potId){if(n===ordinal)return i;n++;}return -1;})();
+    const potIdInstance=getInventoryId(potIndex),potPrior=potIdInstance?clone(getRecord(potIdInstance)):null;
+    const index=Number.isInteger(targetInventoryIndex)&&state.inventory[targetInventoryIndex]===targetItemId?targetInventoryIndex:resolveIndex(targetItemId);
+    const targetInstance=getInventoryId(index);
+    const result=baseApplyPotItemAction(potId,ordinal,targetItemId,secondItemId,randomFn,index,secondInventoryIndex);
+    if(result?.ok===true&&getPotDefinition(potId)?.special?.mode==="identify"){
+      const instance=getPotInstance(potId,ordinal);
+      const stored=instance?.contents?.find(entry=>entry?.itemInstanceId===targetInstance);
+      if(targetInstance)markStoredItemIdentified(targetInstance,stored);
+    }
+    if(potIdInstance&&potPrior&&getRecord(potIdInstance))preserveIdentityOnly(getRecord(potIdInstance),potPrior,potIdInstance);
+    return result;
+  };
+  const baseRetrievePotStoredItem=retrievePotStoredItem;
+  retrievePotStoredItem=function(potId,ordinal,contentIndex,...args){
+    if(getPotDefinition(potId)?.special?.mode==="identify")return {ok:false,message:"インパスの壺の中身は、壺を壁に投げて割ると取り出せる。"};
+    return baseRetrievePotStoredItem(potId,ordinal,contentIndex,...args);
+  };
+  const baseExecutePotBatch=v121ExecutePotBatch;
+  v121ExecutePotBatch=function(potId,ordinal,action,indices,isWarehouse=false){
+    if(action==="retrieve"&&!isWarehouse&&getPotDefinition(potId)?.special?.mode==="identify")return false;
+    const potIndex=(()=>{let n=0;for(let i=0;i<state.inventory.length;i++)if(state.inventory[i]===potId){if(n===ordinal)return i;n++;}return -1;})();
+    const potInstanceId=getInventoryId(potIndex),potPrior=potInstanceId?clone(getRecord(potInstanceId)):null;
+    const selected=(Array.isArray(indices)?indices:[]).map(index=>({itemId:state.inventory[index],instanceId:getInventoryId(index)}));
+    const result=baseExecutePotBatch(potId,ordinal,action,indices,isWarehouse);
+    if(result&&action==="store"&&!isWarehouse&&getPotDefinition(potId)?.special?.mode==="identify"){
+      const contents=getPotInstance(potId,ordinal)?.contents||[];
+      for(const chosen of selected){
+        const stored=contents.find(entry=>entry?.itemInstanceId===chosen.instanceId);
+        if(chosen.instanceId)markStoredItemIdentified(chosen.instanceId,stored);
+      }
+    }
+    if(potInstanceId&&potPrior&&getRecord(potInstanceId))preserveIdentityOnly(getRecord(potInstanceId),potPrior,potInstanceId);
+    return result;
+  };
+  const baseSpillStoredFloorRecord=v166CreateFloorRecordFromStored;
+  v166CreateFloorRecordFromStored=function(stored,spot,...args){
+    const record=baseSpillStoredFloorRecord(stored,spot,...args);
+    const storedId=stored?.itemInstanceId;
+    if(!record||!storedId||!getRecord(storedId))return record;
+    const generatedId=record.itemInstanceId;
+    if(generatedId&&generatedId!==storedId){
+      delete state.itemInstancesById[generatedId];
+      if(state.gearInstancesById?.[generatedId])delete state.gearInstancesById[generatedId];
+    }
+    record.itemInstanceId=storedId;
+    record.itemInstance=clone(getRecord(storedId));
+    const kind=category(stored.itemId);
+    if(["weapon","shield","ring","amulet"].includes(kind)){
+      record.gearInstanceId=storedId;
+      record.gearEnhancement=Number.isInteger(getRecord(storedId)?.enhancement)?getRecord(storedId).enhancement:0;
+      record.gearIdentified=getRecord(storedId)?.identified===true;
+    }
+    if(kind==="wand"&&Number.isInteger(stored.wandCharges))record.wandCharges=stored.wandCharges;
+    if(kind==="scroll"&&stored.wet===true)record.wet=true;
+    return record;
+  };
+  const baseExecutePot=executePotAction;
+  executePotAction=function(potId,ordinal,action,...args){
+    const index=(()=>{let n=0;for(let i=0;i<state.inventory.length;i++)if(state.inventory[i]===potId){if(n===ordinal)return i;n++;}return -1;})();
+    const id=getInventoryId(index),prior=id?clone(getRecord(id)):null;
+    const result=baseExecutePot(potId,ordinal,action,...args);
+    if(result===true&&id&&prior&&getRecord(id))preserveIdentityOnly(getRecord(id),prior,id);
+    return result;
+  };
+
+  // Wearing an unknown ring/amulet reveals only whether that individual copy is cursed.
+  const baseEquipAccessory=equipAccessoryInSlot;
+  equipAccessoryInSlot=function(itemId,slot,kind,label,index=null,...args){
+    const ix=resolveIndex(itemId,index),id=getInventoryId(ix),prior=id?clone(getRecord(id)):null;
+    const oldSlotId=state.equipment?.[kind==="ring"?"ringInstanceId":"amuletInstanceId"];
+    const oldRec=getRecord(oldSlotId);
+    if(oldRec?.cursed&&oldSlotId!==id)return centralDialog(`呪われているので${kind==="ring"?"指輪":"お守り"}を変更できない。`);
+    const result=baseEquipAccessory(itemId,slot,kind,label,ix,...args);
+    if(result===true&&id&&prior){
+      const rec=getRecord(id);if(rec){rec.identified=prior.identified===true;rec.curseKnown=true;syncRecord(id);}
+    }
+    return result;
+  };
+  function markEquippedGearKnown(itemId,index,slotKey){
+    const id=getInventoryId(index),rec=getRecord(id);
+    if(!id||!rec)return false;
+    if(state.equipment?.[slotKey]!==itemId)return false;
+    const equipInstance=state.equipment?.[slotKey.replace("Id","InstanceId")];
+    if(equipInstance&&equipInstance!==id)return false;
+    fullyIdentifyInstance(id,true);if(inventoryList)renderInventoryMenu();return true;
+  }
+  const baseEquipWeapon=equipInventoryWeapon;
+  equipInventoryWeapon=function(itemId,gearInstanceId=null,...args){
+    const ix=Number.isInteger(pendingIndex)&&state.inventory[pendingIndex]===itemId?pendingIndex:
+      (gearInstanceId?state.inventoryItemInstanceIds?.indexOf(gearInstanceId):-1);
+    const index=ix>=0?ix:state.inventory.findIndex((id,i)=>id===itemId&&state.inventoryItemInstanceIds?.[i]!==state.equipment?.weaponInstanceId);
+    const instanceId=getInventoryId(index),prior=instanceId?clone(getRecord(instanceId)):null;
+    if(isEquippedCursed("weaponId")&&state.equipment.weaponInstanceId!==instanceId)return centralDialog("呪われているので武器を変更できない。");
+    const result=baseEquipWeapon(itemId,gearInstanceId,...args);
+    if(result===true)markEquippedGearKnown(itemId,index,"weaponId");
+    else if(prior&&instanceId&&getRecord(instanceId)){state.itemInstancesById[instanceId]=prior;syncRecord(instanceId);}
+    return result;
+  };
+  const baseEquipShield=equipInventoryShield;
+  equipInventoryShield=function(itemId,gearInstanceId=null,...args){
+    const ix=Number.isInteger(pendingIndex)&&state.inventory[pendingIndex]===itemId?pendingIndex:
+      (gearInstanceId?state.inventoryItemInstanceIds?.indexOf(gearInstanceId):-1);
+    const index=ix>=0?ix:state.inventory.findIndex((id,i)=>id===itemId&&state.inventoryItemInstanceIds?.[i]!==state.equipment?.shieldInstanceId);
+    const instanceId=getInventoryId(index),prior=instanceId?clone(getRecord(instanceId)):null;
+    if(isEquippedCursed("shieldId")&&state.equipment.shieldInstanceId!==instanceId)return centralDialog("呪われているので盾を変更できない。");
+    const result=baseEquipShield(itemId,gearInstanceId,...args);
+    if(result===true)markEquippedGearKnown(itemId,index,"shieldId");
+    else if(prior&&instanceId&&getRecord(instanceId)){state.itemInstancesById[instanceId]=prior;syncRecord(instanceId);}
+    return result;
+  };
+  const baseSetEnhancement=setItemEnhancement;
+  setItemEnhancement=function(itemId,value,instanceId=null,...args){
+    const rec=instanceId?getRecord(instanceId):null,wasKnown=rec?.identified===true;
+    const result=baseSetEnhancement(itemId,value,instanceId,...args);
+    if(result&&rec&&isCurrent()&&!wasKnown&&!typeKnown(itemId)){rec.identified=false;syncRecord(instanceId);}
+    return result;
+  };
+
+  // Central blocked-action feedback and slot-local curse enforcement.
+  const baseUnequipWeapon=unequipCurrentWeapon;
+  unequipCurrentWeapon=function(...args){if(isEquippedCursed("weaponId"))return centralDialog("呪われているので装備を外せない。");return baseUnequipWeapon(...args);};
+  const baseUnequipShield=unequipCurrentShield;
+  unequipCurrentShield=function(...args){if(isEquippedCursed("shieldId"))return centralDialog("呪われているので装備を外せない。");return baseUnequipShield(...args);};
+  const baseUnequipRing=unequipCurrentRing;
+  unequipCurrentRing=function(...args){if(isEquippedCursed("ringId"))return centralDialog("呪われているので装備を外せない。");return baseUnequipRing(...args);};
+  const baseUnequipAmulet=unequipCurrentAmulet;
+  unequipCurrentAmulet=function(...args){if(isEquippedCursed("amuletId"))return centralDialog("呪われているので装備を外せない。");return baseUnequipAmulet(...args);};
+  const baseDrop=dropInventoryItemToFloor;
+  dropInventoryItemToFloor=function(itemId,index=null,...args){
+    const ix=resolveIndex(itemId,index),slot=getEquippedSlotForItem(itemId,ix);
+    if(slot&&isItemCursed(itemId,ix))return centralDialog("呪われているので投げたり置いたりできない。");
+    return baseDrop(itemId,ix,...args);
+  };
+  const baseRemoveThrown=v166RemoveThrownInventoryInstance;
+  v166RemoveThrownInventoryInstance=function(itemId,index,meta,destroyed){
+    const slot=getEquippedSlotForItem(itemId,index);
+    if(slot&&isItemCursed(itemId,index)){centralDialog("呪われているので投げることができない。");return false;}
+    return baseRemoveThrown(itemId,index,meta,destroyed);
+  };
+
+  // Correctly render names, descriptions and individual hidden stats after the established V192/V179 inventory renderer.
+  const style=document.createElement("style");style.id="v193-identification-styles";
+  style.textContent=`.v193-unidentified-name{color:#ff9a3c!important;font-weight:700!important}.v193-feedback-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(0,0,0,.82);touch-action:manipulation}.v193-feedback-overlay[hidden]{display:none!important}.v193-feedback-panel{width:min(100%,420px);padding:22px 18px;border:3px solid #f1dfb8;background:#101d58;color:#fff;box-shadow:0 0 0 3px #080605,0 12px 38px #000b;text-align:center}.v193-feedback-message{font-size:18px;font-weight:800;line-height:1.7;margin-bottom:18px}.v193-feedback-close{min-width:140px;min-height:46px;border:2px solid #eee2c9;border-radius:5px;background:linear-gradient(#75412c,#492316);color:#fff;font:inherit;font-size:15px;font-weight:bold}.v193-contents-overlay{position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.82);touch-action:manipulation}.v193-contents-overlay[hidden]{display:none!important}.v193-contents-panel{width:min(100%,440px);max-height:min(82vh,620px);overflow:auto;padding:16px;border:3px solid #f1dfb8;background:#101d58;color:#fff;box-shadow:0 0 0 3px #080605,0 12px 38px #000b}.v193-contents-panel h2{margin:0 0 10px;color:#ffe7a8;text-align:center;font-size:18px}.v193-contents-list{display:flex;flex-direction:column;gap:7px;margin-bottom:14px}.v193-content-entry{padding:9px;border:1px solid #a99463;background:#17254f;font-size:13px;line-height:1.5}.v193-content-entry strong{display:block;color:#ffe4a3;font-size:14px}.v193-content-close{display:block;width:100%;min-height:44px;border:2px solid #eee2c9;background:linear-gradient(#75412c,#492316);color:#fff;font:inherit;font-weight:bold}`;
+  document.head.appendChild(style);
+  const baseSetMessage=setMessage;
+  setMessage=function(message,...args){
+    const id=actionContext?.instanceId,rec=id?getRecord(id):null;
+    const temporarilyExposeKnownType=!!rec&&typeKnown(actionContext?.itemId)&&rec.identified!==true;
+    const priorIdentified=rec?.identified;
+    if(temporarilyExposeKnownType)rec.identified=true;
+    try{return baseSetMessage(maskText(message,actionContext?.itemId),...args);}
+    finally{if(temporarilyExposeKnownType){rec.identified=priorIdentified;syncRecord(id);}}
+  };
+  const baseAnnounce=announceTurnOutcome;
+  announceTurnOutcome=function(outcome,...args){
+    if(pendingAccessoryContext&&!pendingAccessoryContext.processed){
+      const ctx=pendingAccessoryContext,slotKey=ctx.kind==="ring"?"ringId":"amuletId",instanceKey=ctx.kind==="ring"?"ringInstanceId":"amuletInstanceId";
+      if(state.equipment?.[slotKey]===ctx.itemId&&state.equipment?.[instanceKey]===ctx.instanceId){
+        const rec=getRecord(ctx.instanceId);
+        if(rec){rec.identified=ctx.identifiedBefore;rec.curseKnown=true;syncRecord(ctx.instanceId);}
+        if(ctx.kind==="amulet"&&ITEM_DEFINITIONS[ctx.itemId]?.special?.autoIdentifyOnPickup===true)identifyAllCarried(ctx.instanceId);
+        ctx.processed=true;
+        if(inventoryList)renderInventoryMenu();
+      }
+    }
+    if(outcome&&Array.isArray(outcome.playerEvents)){
+      const copy={...outcome,playerEvents:outcome.playerEvents.map(message=>maskText(message,actionContext?.itemId))};
+      return baseAnnounce(copy,...args);
+    }
+    return baseAnnounce(outcome,...args);
+  };
+  const basePickup=tryPickupFloorItemsAtPlayerPosition;
+  tryPickupFloorItemsAtPlayerPosition=function(...args){
+    const at=(state.floorItems||[]).filter(item=>item&&item.x===state.player.x&&item.y===state.player.y).map(item=>({...item,itemInstance:item.itemInstance?clone(item.itemInstance):item.itemInstance}));
+    // V192 masks any not-yet-identified copy. Temporarily expose the canonical name
+    // when this type was already identified earlier in the same expedition.
+    const temporary=[];
+    if(isCurrent())for(const item of at){
+      if(!typeKnown(item.itemId))continue;
+      const rec=getRecord(item.itemInstanceId);
+      if(rec&&rec.identified!==true){temporary.push({id:item.itemInstanceId,rec,identified:rec.identified});rec.identified=true;}
+    }
+    const messages=basePickup(...args);
+    const autoIdentify=getEquippedAmuletSpecial("autoIdentifyOnPickup")===true;
+    for(const entry of temporary){if(!autoIdentify){entry.rec.identified=entry.identified;syncRecord(entry.id);}}
+    if(isCurrent()&&Array.isArray(messages))for(let i=0;i<messages.length&&i<at.length;i++){
+      const item=at[i],rec=getRecord(item.itemInstanceId)||item.itemInstance;
+      const kindLabel=KIND_LABELS[category(item.itemId)];
+      if(autoIdentify&&rec?.id){fullyIdentifyInstance(rec.id,true);identifyType(item.itemId,rec.id,true);}
+      if(typeUnknown(item.itemId))messages[i]=maskText(messages[i],item.itemId);
+      else if(kindLabel)messages[i]=messages[i].split(`未識別の${kindLabel}`).join(ITEM_DEFINITIONS[item.itemId].name);
+    }
+    return messages;
+  };
+  const baseDropMessage=formatMonsterDropMessage;
+  formatMonsterDropMessage=function(drop){
+    if(isCurrent()&&drop?.dropType==="gold")return baseDropMessage(drop);
+    if(isCurrent()&&drop?.itemId&&ITEM_DEFINITIONS[drop.itemId]){
+      const def=ITEM_DEFINITIONS[drop.itemId];
+      const name=typeUnknown(drop.itemId)?orangeMarkup(displayName(drop.itemId,null)):def.name;
+      return def.kind==="arrow"?` ${name}${Number.isInteger(drop.quantity)?drop.quantity:1}本を落とした！`:` ${name}を落とした！`;
+    }
+    return maskText(baseDropMessage(drop));
+  };
+  const baseInventoryName=v129InventoryGearName;
+  v129InventoryGearName=function(itemId,index,...args){
+    const id=getInventoryId(index),rec=getRecord(id);
+    if(eligible(itemId)&&typeUnknown(itemId))return displayName(itemId,rec,id);
+    if(rec&&["weapon","shield","ring","amulet"].includes(category(itemId))&&!rec.identified)
+      return rec.favorite?`★ ${ITEM_DEFINITIONS[itemId].name}`:ITEM_DEFINITIONS[itemId].name;
+    return baseInventoryName(itemId,index,...args);
+  };
+  const baseStoredName=v129StoredGearName;
+  v129StoredGearName=function(entry,...args){
+    const id=entry?.itemInstanceId||entry?.gearInstanceId||entry?.itemInstance?.id;
+    const rec=getRecord(id)||entry?.itemInstance;
+    if(eligible(entry?.itemId)&&typeUnknown(entry.itemId))return displayName(entry.itemId,rec,id);
+    if(rec&&["weapon","shield","ring","amulet"].includes(category(entry?.itemId))&&!rec.identified)
+      return rec.favorite?`★ ${ITEM_DEFINITIONS[entry.itemId].name}`:ITEM_DEFINITIONS[entry.itemId].name;
+    return baseStoredName(entry,...args);
+  };
+  const baseGearName=v129GearName;
+  v129GearName=function(itemId,instanceId,...args){
+    const rec=getRecord(instanceId);
+    if(eligible(itemId)&&typeUnknown(itemId))return displayName(itemId,rec,instanceId);
+    if(rec&&!rec.identified)return rec.favorite?`★ ${ITEM_DEFINITIONS[itemId]?.name||itemId}`:(ITEM_DEFINITIONS[itemId]?.name||itemId);
+    return baseGearName(itemId,instanceId,...args);
+  };
+  const baseRenderInventory=renderInventoryMenu;
+  renderInventoryMenu=function(...args){
+    const result=baseRenderInventory(...args);
+    if(!inventoryList)return result;
+    // V129 may render weapon/shield instance rows without inventory data attributes.
+    const gearRows=[...inventoryList.querySelectorAll(":scope > .inventory-item-row:not([data-sakura-inventory-index])")]
+      .filter(row=>row.querySelector(".inventory-item-actions button")&&row.querySelector(".inventory-item-name"));
+    const usedGearRows=new Set();
+    for(let index=0;index<(state.inventory||[]).length;index++){
+      const itemId=state.inventory[index],kind=category(itemId);
+      if(kind!=="weapon"&&kind!=="shield")continue;
+      const instanceId=getInventoryId(index),rec=getRecord(instanceId);
+      const expected=displayName(itemId,rec,instanceId);
+      const match=gearRows.find(row=>!usedGearRows.has(row)&&row.querySelector(".inventory-item-name")?.textContent?.replace(/[＋+－-]\d+$/g,"").trim()===expected.replace(/[＋+－-]\d+$/g,"").trim())||
+        gearRows.find(row=>!usedGearRows.has(row));
+      if(match){match.dataset.sakuraInventoryIndex=String(index);match.dataset.sakuraItemId=itemId;usedGearRows.add(match);}
+    }
+    for(const row of inventoryList.querySelectorAll(".inventory-item-row[data-sakura-inventory-index]")){
+      const index=Number(row.dataset.sakuraInventoryIndex),itemId=state.inventory?.[index],def=ITEM_DEFINITIONS[itemId];
+      if(!def)continue;
+      const id=getInventoryId(index),rec=getRecord(id),unknown=typeUnknown(itemId);
+      const name=row.querySelector(".inventory-item-name"),descriptions=[...row.querySelectorAll(".inventory-item-description")],count=row.querySelector(".inventory-item-count"),actions=row.querySelector(".inventory-item-actions");
+      if(name){
+        const potOrdinal=def.kind==="pot"?(name.textContent.match(/#\d+/)?.[0]||""):"";
+        name.textContent=`${displayName(itemId,rec,id)}${potOrdinal?` ${potOrdinal}`:""}`;
+        name.classList.toggle("v193-unidentified-name",unknown);
+        if(unknown)name.style.color="#ff9a3c";else name.style.removeProperty("color");
+      }
+      if(unknown){
+        if(descriptions[0])descriptions[0].textContent="???";
+        for(const extra of descriptions.slice(1))extra.remove();
+        if(count){
+          if(def.kind==="pot")count.textContent=`中身：${getPotInstance(itemId,(state.inventory.slice(0,index).filter(x=>x===itemId).length))?.contents?.length||0}/${def.special?.capacity||POT_DEFAULT_CAPACITY}`;
+          else if(["weapon","shield","ring","amulet"].includes(def.kind)&&rec?.curseKnown===true){
+            const stat=def.kind==="weapon"?"攻撃力":def.kind==="shield"?"守備力":def.kind==="ring"?"強化値":null;
+            count.textContent=`${stat?`${stat}：未識別　`:""}${rec.cursed?"呪われている":"呪われていない"}`;
+          }else count.textContent="所持数：1個（個別管理）";
+        }
+      }else{
+        // Once the item type is known, reveal its true description even when this exact
+        // gear copy still has its own unknown enhancement / curse state.
+        if(descriptions[0])descriptions[0].textContent=def.description||"";
+        if(def.abilityDescription&&descriptions[1])descriptions[1].textContent=`特殊能力：${def.abilityDescription}`;
+        if(itemId==="identify-pot"&&descriptions[1])
+          descriptions[1].textContent="特殊能力：最大5個のアイテムを収納し、入れた個体を正式に識別する。強化値と呪いの有無も判明する。中身は閲覧できるが個別には取り出せず、壁に投げて割ると取り出せる。";
+      }
+      if(!unknown&&["weapon","shield","ring","amulet"].includes(def.kind)&&rec&&!rec.identified){
+        // The exact copy's attack/defense, enhancement and curse status are hidden until it is identified/worn.
+        if(count){
+          const stat=def.kind==="weapon"?"攻撃力":def.kind==="shield"?"守備力":def.kind==="ring"?"強化値":null;
+          const blessed=rec.blessed===true?"　祝福":"";
+          count.textContent=`${stat?`${stat}：未識別`:""}${rec.curseKnown===true?(rec.cursed?"　呪い":"　呪いなし"):""}${blessed}`;
+        }
+      }else if(!unknown&&count&&["weapon","shield","ring","amulet"].includes(def.kind)&&rec){
+        if(rec.curseKnown!==true&&rec.cursed===true)count.textContent=count.textContent.replace(/　呪い/g,"");
+      }
+      if(unknown&&actions){
+        if(def.kind==="pot"){
+          // Preserve each pot's real commands; the V192 label masking is replaced from its actual mode.
+          const mode=def.special?.mode;
+          const buttons=[...actions.querySelectorAll("button:not(.inventory-drop-btn):not(.v193-view-contents-btn):not(.v193-rename-item-btn)")];
+          const throwButton=actions.querySelector(".inventory-throw-btn");
+          const actionButtons=buttons.filter(button=>button!==throwButton);
+          const actionLabels=mode==="storage"?["まとめて入れる","まとめて取り出す","中身を使う"]:
+            mode==="identify"?["まとめて入れる"]:
+            mode==="warehouse"?["倉庫へ預ける"]:
+            mode==="heal"?["こする"]:
+            mode==="capture"?["吸い込む","仲間として出す"]:
+            mode==="spawnMonsters"?["こする"]:[mode==="duplicateAndBreak"?"複製する":"対象を選ぶ"];
+          actionButtons.forEach((button,i)=>{if(actionLabels[i])button.textContent=actionLabels[i];});
+          if(throwButton)throwButton.textContent="投げる";
+          if(mode==="identify"){
+            // The identify pot has no individual retrieval operation: the only exit is breaking it against a wall.
+            for(const button of [...actions.querySelectorAll("button")])
+              if(["取り出す","まとめて取り出す"].includes(button.textContent.trim()))button.remove();
+          }
+        }
+        let rename=actions.querySelector(".v193-rename-item-btn");
+        if(!rename){rename=document.createElement("button");rename.type="button";rename.className="inventory-use-btn v193-rename-item-btn";rename.textContent="名前を付ける";rename.addEventListener("click",()=>renameUnidentifiedItem(itemId));actions.insertBefore(rename,actions.querySelector(".inventory-drop-btn")||null);}
+      }else if(actions){
+        actions.querySelector(".v193-rename-item-btn")?.remove();
+      }
+      if(def.kind==="pot"&&def.special?.mode==="identify"&&actions){
+        let view=actions.querySelector(".v193-view-contents-btn");
+        if(!view){
+          view=document.createElement("button");view.type="button";view.className="inventory-use-btn v193-view-contents-btn";view.textContent="中身を見る";
+          view.addEventListener("click",()=>{
+            const ordinal=state.inventory.slice(0,index).filter(value=>value===itemId).length;
+            showImpasPotContents(itemId,ordinal);
+          });
+          actions.insertBefore(view,actions.querySelector(".inventory-drop-btn")||null);
+        }
+      }else if(actions)actions.querySelector(".v193-view-contents-btn")?.remove();
+      const equippedSlot=getEquippedSlotForItem(itemId,index);
+      if(equippedSlot&&isItemCursed(itemId,index)&&actions){
+        const thrown=actions.querySelector(".inventory-throw-btn");if(thrown)thrown.disabled=state.scene!=="dungeon";
+        const drop=actions.querySelector(".inventory-drop-btn");if(drop)drop.disabled=state.scene!=="dungeon";
+      }
+    }
+    // Keep the equipment rows' displayed names masked too when a worn ring/amulet is not identified.
+    for(const row of inventoryList.querySelectorAll(":scope > .inventory-item-row:not([data-sakura-inventory-index])")){
+      const text=row.querySelector(".inventory-item-description");if(!text)continue;
+      for(const slot of ["weapon","shield","ring","amulet"]){
+        const itemId=state.equipment?.[`${slot}Id`],instanceId=state.equipment?.[`${slot}InstanceId`];
+        if(itemId&&instanceId&&typeUnknown(itemId))text.textContent=text.textContent.replace(ITEM_DEFINITIONS[itemId].name,displayName(itemId,getRecord(instanceId),instanceId));
+      }
+    }
+    return result;
+  };
+
+  // Player-provided aliases are notes for this expedition only; they never count as formal identification.
+  function renameUnidentifiedItem(itemId){
+    if(!typeUnknown(itemId))return false;
+    const current=customNames()[itemId]||runNames()[itemId]||ITEM_DEFINITIONS[itemId].name;
+    const value=window.prompt("このアイテムに名前を付けてください。正式に識別されるわけではありません。",current);
+    if(value===null)return false;
+    const trimmed=String(value).trim();if(!trimmed)return false;
+    state.unidentifiedCustomNames=state.unidentifiedCustomNames||{};state.unidentifiedCustomNames[itemId]=trimmed;
+    renderInventoryMenu();return true;
+  }
+  function showImpasPotContents(potId,ordinal){
+    const instance=getPotInstance(potId,ordinal);if(!instance)return false;
+    let overlay=document.getElementById("v193-contents-overlay");
+    if(!overlay){
+      overlay=document.createElement("div");overlay.id="v193-contents-overlay";overlay.className="v193-contents-overlay";overlay.hidden=true;
+      overlay.innerHTML='<section class="v193-contents-panel" role="dialog" aria-modal="true"><h2 class="v193-contents-title"></h2><div class="v193-contents-list"></div><button type="button" class="v193-content-close">閉じる</button></section>';
+      document.body.appendChild(overlay);
+      overlay.querySelector(".v193-content-close").addEventListener("click",()=>{overlay.hidden=true;});
+      overlay.addEventListener("click",event=>{if(event.target===overlay)overlay.hidden=true;});
+    }
+    const potIndex=getInventoryItemIndexByOrdinal(potId,ordinal),potIdInstance=getInventoryId(potIndex);
+    const heading=overlay.querySelector(".v193-contents-title");if(heading)heading.textContent=`${displayName(potId,getRecord(potIdInstance),potIdInstance)}の中身`;
+    const list=overlay.querySelector(".v193-contents-list");list.replaceChildren();
+    const contents=Array.isArray(instance.contents)?instance.contents:[];
+    if(!contents.length){const empty=document.createElement("div");empty.className="v193-content-entry";empty.textContent="壺の中身は空です。";list.appendChild(empty);}
+    for(const stored of contents){
+      const def=ITEM_DEFINITIONS[stored.itemId];if(!def)continue;
+      const entry=document.createElement("div");entry.className="v193-content-entry";
+      const title=document.createElement("strong");title.textContent=def.name;entry.appendChild(title);
+      const facts=[];const rec=getRecord(stored.itemInstanceId)||stored.itemInstance;
+      if(["weapon","shield","ring","amulet"].includes(def.kind)&&rec){
+        if(Number.isInteger(rec.enhancement)&&rec.enhancement!==0)facts.push(`強化値：${rec.enhancement>0?"+":""}${rec.enhancement}`);
+        facts.push(rec.cursed===true?"呪われている":"呪われていない");
+      }
+      if(def.kind==="wand"&&Number.isInteger(stored.wandCharges))facts.push(`残り使用回数：${stored.wandCharges}回`);
+      if(stored.wet===true)facts.push("ぬれた巻物");
+      const detail=document.createElement("div");detail.textContent=facts.join("　")||"識別済み";entry.appendChild(detail);list.appendChild(entry);
+    }
+    overlay.hidden=false;overlay.querySelector(".v193-content-close").focus({preventScroll:true});return true;
+  }
+  window.showSakuraImpasPotContents=showImpasPotContents;
+  window.renameSakuraUnidentifiedItem=renameUnidentifiedItem;
+  const baseOpenPotSelection=v121OpenPotSelectionDialog;
+  v121OpenPotSelectionDialog=function(potId,ordinal,action,...args){
+    const result=baseOpenPotSelection(potId,ordinal,action,...args);
+    if(isCurrent()){
+      const index=getInventoryItemIndexByOrdinal(potId,ordinal),id=getInventoryId(index),title=document.querySelector("#v121-pot-selection-overlay h2");
+      if(title&&eligible(potId))title.textContent=`${displayName(potId,getRecord(id),id)}：${action==="store"?"入れる":"取り出す"}アイテムを選択`;
+    }
+    return result;
+  };
+
+  // The Impas Amulet reveals all carried items when equipped and each future pickup while worn.
+  const baseGetEquippedAmuletSpecial=getEquippedAmuletSpecial;
+  getEquippedAmuletSpecial=function(name,...args){return baseGetEquippedAmuletSpecial(name,...args);};
+  const baseEquipAmulet=equipAccessoryInSlot;
+  // The wrapper above is the final accessory handler; wrap it once more to run the Impas inventory sweep after a successful equip.
+  equipAccessoryInSlot=function(itemId,slot,kind,label,index=null,...args){
+    const result=baseEquipAmulet(itemId,slot,kind,label,index,...args);
+    if(result===true&&kind==="amulet"&&ITEM_DEFINITIONS[itemId]?.special?.autoIdentifyOnPickup===true){
+      const ix=resolveIndex(itemId,index),ownId=getInventoryId(ix);
+      identifyAllCarried(ownId);
+    }
+    return result;
+  };
+
+  // Ensure Impas auto-identification applies to the new pickup as well as all nested pot contents.
+  const baseShouldAutoIdentify=shouldAutoIdentifyPickedUpItem;
+  shouldAutoIdentifyPickedUpItem=function(itemId){return baseShouldAutoIdentify(itemId)||getEquippedAmuletSpecial("autoIdentifyOnPickup")===true;};
+
+  // Preserve mappings/custom names across autosaves and portable backup restores without changing format versions.
+  function validRunData(data){
+    const validMap=value=>value===undefined||(value&&typeof value==="object"&&!Array.isArray(value)&&Object.entries(value).every(([id,name])=>
+      !!ITEM_DEFINITIONS[id]&&eligible(id)&&typeof name==="string"&&name.length>0&&name.length<=80));
+    if(data?.identificationRunActive!==undefined&&typeof data.identificationRunActive!=="boolean")return false;
+    if(data?.identificationRunDungeonId!==undefined&&data.identificationRunDungeonId!==null&&data.identificationRunDungeonId!==DUNGEON_ID)return false;
+    if(!validMap(data?.unidentifiedRunNames)||!validMap(data?.unidentifiedCustomNames))return false;
+    if(data?.identifiedItemIdsThisRun!==undefined&&(!Array.isArray(data.identifiedItemIdsThisRun)||data.identifiedItemIdsThisRun.length>Object.keys(ITEM_DEFINITIONS).length||
+       data.identifiedItemIdsThisRun.some(id=>typeof id!=="string"||!eligible(id))||new Set(data.identifiedItemIdsThisRun).size!==data.identifiedItemIdsThisRun.length))return false;
+    if(data?.itemInstancesById&&typeof data.itemInstancesById==="object")for(const rec of Object.values(data.itemInstancesById))
+      if(rec?.curseKnown!==undefined&&typeof rec.curseKnown!=="boolean")return false;
+    return true;
+  }
+  const baseValidateSave=validateSaveData;
+  validateSaveData=function(data){return validRunData(data)&&baseValidateSave(data);};
+  const baseCreateSave=createSaveSnapshot;
+  createSaveSnapshot=function(...args){
+    const data=baseCreateSave(...args);if(!data)return data;
+    data.identificationRunActive=state.identificationRunActive===true;
+    data.identificationRunDungeonId=state.identificationRunDungeonId||null;
+    data.unidentifiedRunNames=clone(state.unidentifiedRunNames||{});
+    data.unidentifiedCustomNames=clone(state.unidentifiedCustomNames||{});
+    data.identifiedItemIdsThisRun=(state.identifiedItemIdsThisRun||[]).slice();return data;
+  };
+  const baseCreateVillage=createVillageSaveSnapshot;
+  createVillageSaveSnapshot=function(...args){
+    const data=baseCreateVillage(...args);if(!data)return data;
+    data.identificationRunActive=false;data.identificationRunDungeonId=null;data.unidentifiedRunNames={};data.unidentifiedCustomNames={};data.identifiedItemIdsThisRun=[];return data;
+  };
+  const baseNormalizeSave=normalizeSaveData;
+  normalizeSaveData=function(data,...args){
+    const out=baseNormalizeSave(data,...args);if(!out)return out;
+    if(out.scene==="dungeon"&&out.dungeonId===DUNGEON_ID){
+      out.identificationRunActive=data?.identificationRunActive===true;
+      out.identificationRunDungeonId=data?.identificationRunDungeonId===DUNGEON_ID?DUNGEON_ID:null;
+      out.unidentifiedRunNames=validRunData(data)?clone(data?.unidentifiedRunNames||{}):{};
+      out.unidentifiedCustomNames=validRunData(data)?clone(data?.unidentifiedCustomNames||{}):{};
+      out.identifiedItemIdsThisRun=validRunData(data)?(data?.identifiedItemIdsThisRun||[]).slice():[];
+    }else{
+      out.identificationRunActive=false;out.identificationRunDungeonId=null;out.unidentifiedRunNames={};out.unidentifiedCustomNames={};out.identifiedItemIdsThisRun=[];
+    }
+    return out;
+  };
+
+  // Update diagnostics and regression checks.
+  window.getSakuraV193IdentificationDiagnostics=()=>({
+    version:VERSION_ID,active:isCurrent(),dungeonId:DUNGEON_ID,
+    aliasCount:Object.keys(runNames()).length,customNameCount:Object.keys(customNames()).length,
+    identifiedTypes:(state.identifiedItemIdsThisRun||[]).slice(),
+    unidentifiedInstances:Object.values(state.itemInstancesById||{}).filter(rec=>rec?.identificationEnabled===true&&rec.identified!==true).length,
+    cursedEquipment:Object.fromEntries(["weaponId","shieldId","ringId","amuletId"].map(slot=>[slot,isEquippedCursed(slot)])),
+    impasCapacity:getPotDefinition("identify-pot")?.special?.capacity||null,
+    saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  });
+  window.runSakuraV193IdentificationChecks=function(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const saved={scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,active:state.identificationRunActive,runId:state.identificationRunDungeonId,
+      names:clone(state.unidentifiedRunNames||{}),custom:clone(state.unidentifiedCustomNames||{}),known:(state.identifiedItemIdsThisRun||[]).slice(),
+      inventory:state.inventory.slice(),ids:(state.inventoryItemInstanceIds||[]).slice(),instances:clone(state.itemInstancesById||{}),gear:clone(state.gearInstancesById||{}),
+      identified:state.identifiedItemIds.slice(),floorItems:clone(state.floorItems||[]),pots:clone(state.potInstancesById||{}),warehouse:clone(state.warehouseItems||[]),
+      equipment:clone(state.equipment||{}),tiles:state.tiles,explored:state.explored,rooms:state.rooms,player:state.player,stairs:state.stairs,
+      gameStarted,inventoryMenuOpen};
+    const serial=floorItemSerial;
+    try{
+      state.scene="dungeon";state.dungeonId=DUNGEON_ID;initializeRun(true);state.floor=1;
+      state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));state.explored=Array.from({length:MAP_H},()=>Array(MAP_W).fill(true));state.rooms=[];
+      state.player={...(state.player||{}),x:5,y:5,dir:"down"};state.stairs={x:0,y:0};
+      state.inventory=[];state.inventoryItemInstanceIds=[];state.itemInstancesById={};state.gearInstancesById={};state.floorItems=[];state.potInstancesById={"identify-pot":[createPotInstanceState("identify-pot")]};
+      const aliasesByKind={};for(const [id,alias] of Object.entries(state.unidentifiedRunNames)){const kind=category(id);(aliasesByKind[kind]??=new Set()).add(alias);}
+      add("各カテゴリの未識別名に同一名の重複がない",Object.entries(aliasesByKind).every(([kind,set])=>set.size===Object.keys(state.unidentifiedRunNames).filter(id=>category(id)===kind).length));
+      add("パン系・矢系・ブーメラン系の全アイテムと指定例外は未識別名テーブルから除外",
+        Object.keys(ITEM_DEFINITIONS).filter(id=>preidentified(id)).every(id=>!Object.prototype.hasOwnProperty.call(state.unidentifiedRunNames,id))&&
+        ["molly-pot","upper-molly-pot","special-molly-pot","riremito-scroll","explosion-wand","friendly-amulet"].every(id=>preidentified(id)));
+      const grass=createFloorItemRecord("healing-grass",5,5,"floor"),grassId=grass?.itemInstanceId;
+      add("忘却の城の草は個体IDごとに未識別で生成",!!grassId&&getRecord(grassId)?.identificationEnabled===true&&getRecord(grassId)?.identified===false&&!!state.unidentifiedRunNames["healing-grass"]);
+      add("未識別の草は正式名ではなく割り当て名で表示",displayName("healing-grass",getRecord(grassId),grassId)===state.unidentifiedRunNames["healing-grass"]);
+      const bread=createFloorItemRecord("bread",6,5,"floor"),molly=createFloorItemRecord("molly-pot",7,5,"floor"),riremito=createFloorItemRecord("riremito-scroll",8,5,"floor"),boom=createFloorItemRecord("wood-boomerang",9,5,"floor");
+      add("パン系・モリーの壺・リレミト・ブーメランは識別済みで登場",[bread,molly,riremito,boom].every(r=>!r?.itemInstanceId||getRecord(r.itemInstanceId)?.identificationEnabled!==true),[bread,molly,riremito,boom].map(r=>r?.itemInstanceId?getRecord(r.itemInstanceId)?.identificationEnabled:null).join("/"));
+      const sword=createFloorItemRecord("copper-sword",10,5,"floor"),swordId=sword?.itemInstanceId,swordRec=getRecord(swordId);
+      add("武器は個体別の強化値・呪い情報を持つ",!!swordRec&&typeof swordRec.cursed==="boolean"&&swordRec.identified===false&&swordRec.curseKnown===false);
+      const originalRandom=Math.random;let curseLow=null,curseHigh=null;
+      try{Math.random=()=>0.099999;const low=createFloorItemRecord("steel-sword",13,5,"floor");curseLow=getRecord(low?.itemInstanceId)?.cursed;
+        Math.random=()=>0.100001;const high=createFloorItemRecord("steel-sword",14,5,"floor");curseHigh=getRecord(high?.itemInstanceId)?.cursed;
+      }finally{Math.random=originalRandom;}
+      add("未識別の武器・盾・指輪・お守りは個体ごとに10%で呪われている",curseLow===true&&curseHigh===false,`${curseLow}/${curseHigh}`);
+      const curseGuardRec=getRecord(swordId);if(curseGuardRec)curseGuardRec.cursed=true;
+      state.equipment={...(state.equipment||{}),weaponId:"copper-sword",weaponInstanceId:swordId,shieldId:null,shieldInstanceId:null};
+      const blockedUnequip=unequipCurrentWeapon(),curseOverlay=document.getElementById("v193-feedback-overlay");
+      const curseFeedback=curseOverlay?.querySelector(".v193-feedback-message")?.textContent||"";
+      add("呪われた武器は装備解除できず、別装備枠の変更制限には波及しない",blockedUnequip===false&&curseFeedback.includes("呪われているので装備を外せない")&&!isEquippedCursed("shieldId"),curseFeedback);
+      if(curseOverlay)curseOverlay.hidden=true;
+      identifyType("healing-grass",grassId,true);
+      add("草を識別すると同種類の今後のコピーも名前が正式名になる",typeKnown("healing-grass")&&displayName("healing-grass",getRecord(grassId),grassId)===ITEM_DEFINITIONS["healing-grass"].name,JSON.stringify({known:typeKnown("healing-grass"),identified:getRecord(grassId)?.identified,ids:state.identifiedItemIdsThisRun,name:displayName("healing-grass",getRecord(grassId),grassId)}));
+      const customItem=createFloorItemRecord("healing-pot",11,5,"floor");state.inventory=["healing-pot"];state.inventoryItemInstanceIds=[customItem.itemInstanceId];
+      state.unidentifiedCustomNames["healing-pot"]="ほぞん";
+      add("プレイヤーの名前メモは個体ではなく同種アイテムの今後の表示へ反映",displayName("healing-pot",getRecord(customItem.itemInstanceId),customItem.itemInstanceId)==="ほぞん");
+
+      // Verify the actual inventory renderer, not just the naming helper.
+      const oldGameStarted=gameStarted,oldInventoryOpen=inventoryMenuOpen;
+      gameStarted=true;inventoryMenuOpen=true;renderInventoryMenu();
+      const memoRow=inventoryList?.querySelector('.inventory-item-row[data-sakura-inventory-index="0"]');
+      const memoName=memoRow?.querySelector(".inventory-item-name"),memoDescription=memoRow?.querySelector(".inventory-item-description");
+      add("道具欄の未識別アイテムはプレイヤーの仮名をオレンジ色で表示し、説明文を???にする",
+        memoName?.textContent?.startsWith("ほぞん")&&memoName?.classList?.contains("v193-unidentified-name")&&memoDescription?.textContent==="???");
+      state.inventory.push("identify-pot");
+      state.potInstancesById={"identify-pot":[createPotInstanceState("identify-pot")]};
+      renderInventoryMenu();
+      const impasRow=inventoryList?.querySelector('.inventory-item-row[data-sakura-inventory-index="1"]');
+      const impasButtons=[...(impasRow?.querySelectorAll(".inventory-item-actions button")||[])].map(button=>button.textContent.trim());
+      add("未識別のインパスの壺にも収納・中身閲覧・投擲があり、個別取り出しは表示しない",
+        impasButtons.includes("まとめて入れる")&&impasButtons.includes("投げる")&&impasButtons.includes("中身を見る")&&impasButtons.includes("置く")&&
+        !impasButtons.includes("取り出す")&&!impasButtons.includes("まとめて取り出す"),impasButtons.join(" / "));
+      const viewed=showImpasPotContents("identify-pot",0),contentsOverlay=document.getElementById("v193-contents-overlay");
+      add("インパスの壺の中身閲覧画面を開ける",viewed===true&&contentsOverlay&&!contentsOverlay.hidden);
+      if(contentsOverlay)contentsOverlay.hidden=true;
+
+      // Impas storage identifies exactly the selected physical copy (including its curse / enhancement metadata).
+      state.inventory=[];state.inventoryItemInstanceIds=[];state.itemInstancesById={};state.gearInstancesById={};
+      state.inventory.push("identify-pot","sleep-grass","sleep-grass");
+      const targetA=getInventoryId(1),targetB=getInventoryId(2),potId=getInventoryId(0);
+      for(const id of [targetA,targetB]){const rec=getRecord(id);if(rec){rec.identificationEnabled=true;rec.identified=false;rec.curseKnown=false;}}
+      state.potInstancesById={"identify-pot":[createPotInstanceState("identify-pot")]};
+      const storedResult=applyPotItemAction("identify-pot",0,"sleep-grass",null,()=>0,1);
+      const storedPot=getPotInstance("identify-pot",0),storedSleep=storedPot?.contents?.find(entry=>entry.itemInstanceId===targetA);
+      add("インパスの壺へ入れた個体だけを＋値・呪い情報まで正式識別し、同種の別個体は未識別のまま保持",
+        storedResult?.ok===true&&getRecord(targetA)?.identified===true&&getRecord(targetA)?.curseKnown===true&&
+        getRecord(targetB)?.identified===false&&typeKnown("sleep-grass")&&storedSleep?.itemInstanceId===targetA);
+
+      state.inventory=[];state.inventoryItemInstanceIds=[];state.inventory.push("copper-sword");
+      const knownTypeGearId=getInventoryId(0),knownTypeGear=getRecord(knownTypeGearId);
+      if(knownTypeGear){knownTypeGear.identificationEnabled=true;knownTypeGear.identified=false;knownTypeGear.cursed=false;knownTypeGear.curseKnown=false;}
+      addRunKnown("copper-sword");renderInventoryMenu();
+      const knownGearRow=inventoryList?.querySelector('.inventory-item-row[data-sakura-inventory-index="0"]');
+      add("種類を識別済みでも別個体の強化値・呪いは隠し、正式名と説明は表示",
+        knownGearRow?.querySelector(".inventory-item-name")?.textContent===ITEM_DEFINITIONS["copper-sword"].name&&
+        knownGearRow?.querySelector(".inventory-item-description")?.textContent===ITEM_DEFINITIONS["copper-sword"].description&&
+        knownGearRow?.querySelector(".inventory-item-count")?.textContent?.includes("攻撃力：未識別"));
+      const pot=getPotDefinition("identify-pot");add("インパスの壺は容量5・識別モード",pot?.special?.capacity===5&&pot?.special?.mode==="identify");
+      add("正式セーブ形式・ポータブルバックアップ形式は従来のまま",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2);
+      const snapshot=createSaveSnapshot();
+      add("探索中の識別名・カスタム名・識別済み種類をセーブに保存",!!snapshot&&snapshot.unidentifiedRunNames?.["healing-pot"]===state.unidentifiedRunNames?.["healing-pot"]&&snapshot.unidentifiedCustomNames?.["healing-pot"]==="ほぞん"&&snapshot.identifiedItemIdsThisRun.includes("healing-grass"));
+      add("識別情報の追加フィールドが既存セーブ形式のスキーマ検証を通過",!!snapshot&&validRunData(snapshot));
+      add("例外以外のカテゴリはそれぞれの指定ネーミングプールから割り当て",Object.keys(state.unidentifiedRunNames).every(id=>POOLS[category(id)]?.includes(state.unidentifiedRunNames[id])));
+      add("全ての未識別対象アイテムに割り当てがあり、各カテゴリの候補数が不足しない",Object.keys(ITEM_DEFINITIONS).filter(eligible).length===Object.keys(state.unidentifiedRunNames).length&&Object.keys(POOLS).every(kind=>Object.keys(ITEM_DEFINITIONS).filter(id=>eligible(id)&&category(id)===kind).length<=POOLS[kind].length));
+      add("パン系は未識別用の別名を一切持たない",Object.keys(ITEM_DEFINITIONS).filter(id=>category(id)==="food").every(id=>!state.unidentifiedRunNames[id]));
+      // Returning to the village identifies the full carried inventory, including pot contents, then clears temporary names.
+      state.inventory=[];state.inventoryItemInstanceIds=[];state.inventory.push("identify-pot","sleep-grass");
+      state.potInstancesById={"identify-pot":[createPotInstanceState("identify-pot")]};
+      const returnPotId=getInventoryId(0),returnGrassId=getInventoryId(1);
+      for(const id of [returnPotId,returnGrassId]){const rec=getRecord(id);if(rec){rec.identificationEnabled=true;rec.identified=false;rec.curseKnown=false;}}
+      const nestedReturnId="v193-return-nested";
+      const nestedReturnRecord={id:nestedReturnId,itemId:"poison-grass",enhancement:0,identified:false,identificationEnabled:true,cursed:false,curseKnown:false,blessed:false,rustproof:false,favorite:false,wandCharges:null,wet:false,charges:null};
+      state.itemInstancesById[nestedReturnId]=nestedReturnRecord;
+      state.potInstancesById["identify-pot"][0].contents.push({itemId:"poison-grass",itemInstanceId:nestedReturnId,itemInstance:clone(nestedReturnRecord),wandCharges:null});
+      identifyAllCarried();
+      const returnAllIdentified=[returnPotId,returnGrassId,nestedReturnId].every(id=>getRecord(id)?.identified===true&&getRecord(id)?.curseKnown===true);
+      clearRunState();
+      add("村帰還時の識別は道具袋と壺の中身まで及び、探索用の仮名をリセット",returnAllIdentified&&!state.identificationRunActive&&
+        Object.keys(state.unidentifiedRunNames||{}).length===0&&Object.keys(state.unidentifiedCustomNames||{}).length===0);
+      add("村帰還処理は探索専用の名前・カスタム名を消去する",commitDungeonReturnToVillage.toString().includes("clearRunState"));
+    }catch(error){add("v193回帰チェックが例外なく完了",false,error?.stack||error?.message||error);}
+    finally{
+      state.scene=saved.scene;state.dungeonId=saved.dungeonId;state.floor=saved.floor;state.identificationRunActive=saved.active;state.identificationRunDungeonId=saved.runId;
+      state.unidentifiedRunNames=saved.names;state.unidentifiedCustomNames=saved.custom;state.identifiedItemIdsThisRun=saved.known;
+      state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.ids;state.itemInstancesById=saved.instances;state.gearInstancesById=saved.gear;
+      state.identifiedItemIds=saved.identified;state.floorItems=saved.floorItems;state.potInstancesById=saved.pots;state.warehouseItems=saved.warehouse;
+      state.tiles=saved.tiles;state.explored=saved.explored;state.rooms=saved.rooms;state.player=saved.player;state.stairs=saved.stairs;floorItemSerial=serial;renderInventoryMenu();
+    }
+    return {version:VERSION_ID,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+  };
+  window.getSakuraV193UnidentifiedNamePools=()=>Object.fromEntries(Object.entries(POOLS).map(([kind,names])=>[kind,names.slice()]));
+  console.info("Sakura v0.193.0 full unidentified-item system installed",window.getSakuraV193IdentificationDiagnostics());
+})();
+
+
+/* =====================================================================
+   v0.194.0 — Forgotten Castle identification activation recovery
+   - Make the active dungeon context authoritative; do not rely on one entry
+     event having initialized transient run flags before floor generation.
+   - Rebuild incomplete alias maps on entry, resume, map generation, and pickup.
+   - Backfill old in-dungeon saves that were created before the run map existed.
+   ===================================================================== */
+(function installSakuraV194ForgottenCastleActivationRecovery(){
+  "use strict";
+  if(window.__SAKURA_V194_IDENTIFICATION_ACTIVATION__)return;
+  window.__SAKURA_V194_IDENTIFICATION_ACTIVATION__=true;
+  const VERSION_ID="v0.194.0";
+  const ID=FORGOTTEN_CASTLE_DUNGEON_ID;
+  const EXEMPT_IDS=new Set([
+    "molly-pot","upper-molly-pot","special-molly-pot",
+    "riremito-scroll","explosion-wand","friendly-amulet"
+  ]);
+  const EXEMPT_KINDS=new Set(["food","arrow","boomerang"]);
+  let isInitializing=false;
+  const clone=value=>{try{return JSON.parse(JSON.stringify(value));}catch(_){return value&&typeof value==="object"?{...value}:value;}};
+  const inForgottenCastle=()=>state?.scene==="dungeon"&&state?.dungeonId===ID;
+  const pools=()=>window.getSakuraV193UnidentifiedNamePools?.()||{};
+  const category=itemId=>ITEM_DEFINITIONS?.[itemId]?.kind||null;
+  const eligible=itemId=>{
+    const kind=category(itemId);
+    return !!pools()[kind]&&!EXEMPT_IDS.has(itemId)&&!EXEMPT_KINDS.has(kind);
+  };
+  function shuffled(values){
+    const result=values.slice();
+    for(let i=result.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[result[i],result[j]]=[result[j],result[i]];}
+    return result;
+  }
+  function repairAliasMap(forceNew=false){
+    const availablePools=pools();
+    const current=state.unidentifiedRunNames&&typeof state.unidentifiedRunNames==="object"&&!Array.isArray(state.unidentifiedRunNames)
+      ?state.unidentifiedRunNames:{};
+    const next={};
+    for(const [kind,pool] of Object.entries(availablePools)){
+      const ids=Object.keys(ITEM_DEFINITIONS).filter(itemId=>category(itemId)===kind&&eligible(itemId)).sort();
+      const source=Array.isArray(pool)?pool.slice():[];
+      const used=new Set();
+      if(!forceNew){
+        for(const itemId of ids){
+          const name=current[itemId];
+          if(typeof name==="string"&&source.includes(name)&&!used.has(name)){
+            next[itemId]=name;used.add(name);
+          }
+        }
+      }
+      const remaining=shuffled(source.filter(name=>!used.has(name)));
+      for(const itemId of ids){
+        if(next[itemId])continue;
+        const name=remaining.shift();
+        if(name)next[itemId]=name;
+      }
+    }
+    state.unidentifiedRunNames=next;
+    return next;
+  }
+  function markRecoveredInstance(itemId,record){
+    if(!eligible(itemId)||!record)return false;
+    if(record.identified===true){
+      if(!Array.isArray(state.identifiedItemIdsThisRun))state.identifiedItemIdsThisRun=[];
+      if(!state.identifiedItemIdsThisRun.includes(itemId))state.identifiedItemIdsThisRun.push(itemId);
+      record.identificationEnabled=true;
+      if(typeof record.curseKnown!=="boolean")record.curseKnown=true;
+      return false;
+    }
+    const wasEnabled=record.identificationEnabled===true;
+    record.identificationEnabled=true;
+    record.identified=false;
+    if(typeof record.curseKnown!=="boolean")record.curseKnown=false;
+    // Only legacy records lacking the v193 flag need the individual 10% curse roll.
+    if(!wasEnabled&&["weapon","shield","ring","amulet"].includes(category(itemId))){
+      if(typeof record.cursed!=="boolean")record.cursed=Math.random()<0.10;
+      else if(record.cursed!==true&&record.cursed!==false)record.cursed=Math.random()<0.10;
+      record.curseKnown=false;
+    }
+    return true;
+  }
+  function recoverExistingRunItems(){
+    // The carry-in restriction means all current-run bag items (apart from
+    // guaranteed exceptions) were obtained during this Forgotten Castle trip.
+    for(let i=0;i<(state.inventory||[]).length;i++){
+      const itemId=state.inventory[i],instanceId=state.inventoryItemInstanceIds?.[i];
+      const record=instanceId?state.itemInstancesById?.[instanceId]:null;
+      if(record&&record.itemId===itemId)markRecoveredInstance(itemId,record);
+    }
+    for(const floorItem of state.floorItems||[]){
+      if(!floorItem||floorItem.source==="player-drop")continue;
+      let record=floorItem.itemInstanceId?state.itemInstancesById?.[floorItem.itemInstanceId]:null;
+      if(!record&&floorItem.itemInstance&&typeof floorItem.itemInstance==="object")record=floorItem.itemInstance;
+      if(record){
+        markRecoveredInstance(floorItem.itemId,record);
+        if(floorItem.itemInstanceId&&state.itemInstancesById?.[floorItem.itemInstanceId])floorItem.itemInstance=clone(state.itemInstancesById[floorItem.itemInstanceId]);
+        else if(floorItem.itemInstance)floorItem.itemInstance=clone(record);
+      }
+    }
+    const visitPot=pot=>{
+      for(const stored of pot?.contents||[]){
+        const record=stored?.itemInstanceId?state.itemInstancesById?.[stored.itemInstanceId]:stored?.itemInstance;
+        if(record){
+          markRecoveredInstance(stored.itemId,record);
+          stored.itemInstance=clone(record);
+          if(!stored.itemInstanceId&&record.id)stored.itemInstanceId=record.id;
+        }
+        if(stored?.potInstance)visitPot(stored.potInstance);
+      }
+    };
+    for(const list of Object.values(state.potInstancesById||{}))for(const pot of Array.isArray(list)?list:[])visitPot(pot);
+  }
+  function ensureRunActive(options={}){
+    // A new expedition is prepared while Sakura is still on the village screen.
+    // Existing in-dungeon operations are gated by the exact dungeon context.
+    const forceNew=options.newExpedition===true;
+    const preparingFromVillage=forceNew&&state?.scene==="village";
+    if(!inForgottenCastle()&&!preparingFromVillage)return false;
+    if(isInitializing)return true;
+    const priorNames=state.unidentifiedRunNames&&typeof state.unidentifiedRunNames==="object"&&!Array.isArray(state.unidentifiedRunNames)
+      ?state.unidentifiedRunNames:{};
+    const expectedIds=Object.keys(ITEM_DEFINITIONS).filter(eligible);
+    const expectedByKind={};
+    for(const itemId of expectedIds)(expectedByKind[category(itemId)]??=[]).push(itemId);
+    const availablePools=pools();
+    const mapComplete=expectedIds.every(itemId=>typeof priorNames[itemId]==="string"&&priorNames[itemId].length>0&&
+      Array.isArray(availablePools[category(itemId)])&&availablePools[category(itemId)].includes(priorNames[itemId]))&&
+      Object.entries(expectedByKind).every(([kind,ids])=>new Set(ids.map(itemId=>priorNames[itemId])).size===ids.length);
+    const wasActive=state.identificationRunActive===true&&state.identificationRunDungeonId===ID;
+    const needsRecovery=forceNew||!wasActive||!mapComplete;
+    isInitializing=true;
+    try{
+      state.identificationRunActive=true;
+      state.identificationRunDungeonId=ID;
+      if(forceNew){
+        state.unidentifiedCustomNames={};
+        state.identifiedItemIdsThisRun=[];
+      }else{
+        if(!state.unidentifiedCustomNames||typeof state.unidentifiedCustomNames!=="object"||Array.isArray(state.unidentifiedCustomNames))
+          state.unidentifiedCustomNames={};
+        if(!Array.isArray(state.identifiedItemIdsThisRun))state.identifiedItemIdsThisRun=[];
+      }
+      repairAliasMap(forceNew);
+      if(needsRecovery&&!forceNew)recoverExistingRunItems();
+      // Keep previously identified individual copies and their now-known type
+      // names stable after an interrupted or legacy save is resumed.
+      for(let i=0;i<(state.inventory||[]).length;i++){
+        const itemId=state.inventory[i],instanceId=state.inventoryItemInstanceIds?.[i],record=instanceId?state.itemInstancesById?.[instanceId]:null;
+        if(record?.identified===true&&eligible(itemId)&&!state.identifiedItemIdsThisRun.includes(itemId))
+          state.identifiedItemIdsThisRun.push(itemId);
+      }
+      return true;
+    }finally{isInitializing=false;}
+  }
+  function isRunReady(){
+    if(!inForgottenCastle())return false;
+    if(!isInitializing&&(state.identificationRunActive!==true||state.identificationRunDungeonId!==ID||
+       !state.unidentifiedRunNames||!Object.keys(state.unidentifiedRunNames).length))ensureRunActive();
+    return state.identificationRunActive===true&&state.identificationRunDungeonId===ID&&
+      !!state.unidentifiedRunNames&&Object.keys(state.unidentifiedRunNames).length>0;
+  }
+
+  // Fresh village entry always gets a new randomized mapping. This wrapper is
+  // outermost, so it also covers the extra-dungeon confirmation workflow.
+  const baseStart=startDungeonFromVillage;
+  startDungeonFromVillage=function(dungeonId=NOVIS_FOREST_DUNGEON_ID,...args){
+    if(state.scene==="village"&&dungeonId===ID)ensureRunActive({newExpedition:true});
+    const result=baseStart.call(this,dungeonId,...args);
+    if(result===true&&dungeonId===ID)ensureRunActive();
+    return result;
+  };
+
+  // The generator is the definitive entry to every first/new floor, including
+  // debug starts and resumed floors that bypass the village button handler.
+  const baseGenerate=generateDungeon;
+  generateDungeon=function(...args){
+    if(inForgottenCastle())ensureRunActive();
+    return baseGenerate.apply(this,args);
+  };
+
+  // Ensure the guard is ready before lower-level v193/v192 item hooks run.
+  const baseCreateFloorItem=createFloorItemRecord;
+  createFloorItemRecord=function(itemId,x,y,source="floor",...args){
+    if(inForgottenCastle())ensureRunActive();
+    return baseCreateFloorItem.call(this,itemId,x,y,source,...args);
+  };
+  const baseApplySaved=applySavedGame;
+  applySavedGame=function(data,...args){
+    const result=baseApplySaved.call(this,data,...args);
+    if(result&&inForgottenCastle()){
+      ensureRunActive();
+      // Re-render after any legacy/incomplete run data has been repaired.
+      baseRenderInventory.apply(this,[]);
+    }
+    return result;
+  };
+  const baseRenderInventory=renderInventoryMenu;
+  renderInventoryMenu=function(...args){
+    if(inForgottenCastle())ensureRunActive();
+    return baseRenderInventory.apply(this,args);
+  };
+  const basePickup=tryPickupFloorItemsAtPlayerPosition;
+  tryPickupFloorItemsAtPlayerPosition=function(...args){
+    if(inForgottenCastle())ensureRunActive();
+    return basePickup.apply(this,args);
+  };
+  const baseMessage=setMessage;
+  setMessage=function(message,...args){
+    if(inForgottenCastle())ensureRunActive();
+    return baseMessage.call(this,message,...args);
+  };
+
+  window.getSakuraV194ActivationDiagnostics=()=>{
+    const map=state.unidentifiedRunNames&&typeof state.unidentifiedRunNames==="object"?state.unidentifiedRunNames:{};
+    const eligibleIds=Object.keys(ITEM_DEFINITIONS).filter(eligible);
+    const covered=eligibleIds.filter(itemId=>typeof map[itemId]==="string"&&map[itemId].length>0);
+    const duplicateGroups={};
+    for(const itemId of eligibleIds){const kind=category(itemId);(duplicateGroups[kind]??=new Set()).add(map[itemId]);}
+    return {version:VERSION_ID,inForgottenCastle:inForgottenCastle(),runReady:isRunReady(),
+      runActive:state.identificationRunActive===true,runDungeonId:state.identificationRunDungeonId||null,
+      aliasCount:Object.keys(map).length,eligibleItemCount:eligibleIds.length,coveredItemCount:covered.length,
+      aliasCoverage:eligibleIds.length?covered.length/eligibleIds.length:1,
+      categoryNamesUnique:Object.entries(duplicateGroups).every(([kind,set])=>set.size===eligibleIds.filter(itemId=>category(itemId)===kind).length),
+      unidentifiedInstanceCount:Object.values(state.itemInstancesById||{}).filter(record=>record?.identificationEnabled===true&&record.identified!==true).length};
+  };
+
+  window.runSakuraV194ActivationChecks=()=>{
+    const saved={scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,
+      active:state.identificationRunActive,runId:state.identificationRunDungeonId,
+      names:clone(state.unidentifiedRunNames||{}),custom:clone(state.unidentifiedCustomNames||{}),known:(state.identifiedItemIdsThisRun||[]).slice(),
+      inventory:state.inventory.slice(),inventoryIds:(state.inventoryItemInstanceIds||[]).slice(),
+      instances:clone(state.itemInstancesById||{}),gear:clone(state.gearInstancesById||{}),floorItems:clone(state.floorItems||[]),
+      pots:clone(state.potInstancesById||{}),warehouse:clone(state.warehouseItems||[]),serial:floorItemSerial};
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    try{
+      // Simulate the exact failure mode: the scene is already Forgotten Castle,
+      // but the v193 run flags and randomized table have been lost.
+      state.scene="dungeon";state.dungeonId=ID;state.floor=1;
+      state.identificationRunActive=false;state.identificationRunDungeonId=null;
+      state.unidentifiedRunNames={};state.unidentifiedCustomNames={};state.identifiedItemIdsThisRun=[];
+      state.inventory=[];state.inventoryItemInstanceIds=[];state.itemInstancesById={};state.gearInstancesById={};state.floorItems=[];
+      const recovered=ensureRunActive();
+      add("忘却の城の探索フラグ欠落時に自動復旧する",recovered&&isRunReady()&&Object.keys(state.unidentifiedRunNames).length>0);
+      const grass=createFloorItemRecord("healing-grass",4,4,"floor");
+      const grassRecord=grass?.itemInstanceId?state.itemInstancesById[grass.itemInstanceId]:null;
+      add("復旧直後の自然生成アイテムも未識別個体として作成される",
+        !!grassRecord&&grassRecord.identificationEnabled===true&&grassRecord.identified===false&&!!state.unidentifiedRunNames["healing-grass"]);
+      const stableAlias=state.unidentifiedRunNames["healing-grass"];
+      state.floor=2;
+      const secondGrass=createFloorItemRecord("healing-grass",5,4,"floor");
+      add("階層移動後も同じ探索のネーミング割り当てが維持される",
+        state.unidentifiedRunNames["healing-grass"]===stableAlias&&secondGrass?.itemInstanceId&&
+        state.itemInstancesById[secondGrass.itemInstanceId]?.identificationEnabled===true);
+      const bread=createFloorItemRecord("bread",6,4,"floor"),molly=createFloorItemRecord("molly-pot",7,4,"floor"),boom=createFloorItemRecord("wood-boomerang",8,4,"floor");
+      add("食料・モリーの壺・ブーメランの例外アイテムを未識別化しない",
+        [bread,molly,boom].every(record=>!record?.itemInstanceId||state.itemInstancesById[record.itemInstanceId]?.identificationEnabled!==true));
+      add("全対象アイテムにネーミング表があり、カテゴリ内で重複しない",(()=>{
+        const diag=window.getSakuraV194ActivationDiagnostics();return diag.coveredItemCount===diag.eligibleItemCount&&diag.categoryNamesUnique;
+      })());
+      const rememberedName=state.unidentifiedRunNames["healing-grass"];
+      const legacyId="v194-recovery-test-instance";
+      state.inventory=["healing-grass"];state.inventoryItemInstanceIds=[legacyId];
+      state.itemInstancesById={[legacyId]:{id:legacyId,itemId:"healing-grass",identified:false,identificationEnabled:false}};
+      state.identificationRunActive=true;state.identificationRunDungeonId=ID;
+      state.unidentifiedRunNames={"healing-grass":rememberedName};
+      const partialRecovered=ensureRunActive();
+      add("有効フラグが残った不完全なネーミング表も補完し、既存所持品を未識別個体へ復旧する",
+        partialRecovered&&Object.keys(state.unidentifiedRunNames).length===Object.keys(ITEM_DEFINITIONS).filter(eligible).length&&
+        state.unidentifiedRunNames["healing-grass"]===rememberedName&&state.itemInstancesById[legacyId].identificationEnabled===true);
+      state.scene="dungeon";state.dungeonId="mystic-tower";
+      state.identificationRunActive=false;state.identificationRunDungeonId=null;
+      const unrelated=ensureRunActive();
+      add("神秘の塔など対象外ダンジョンでは自動復旧・未識別化しない",!unrelated&&state.identificationRunActive===false);
+    }catch(error){add("v194起動経路回帰テストが例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{
+      state.scene=saved.scene;state.dungeonId=saved.dungeonId;state.floor=saved.floor;
+      state.identificationRunActive=saved.active;state.identificationRunDungeonId=saved.runId;
+      state.unidentifiedRunNames=saved.names;state.unidentifiedCustomNames=saved.custom;state.identifiedItemIdsThisRun=saved.known;
+      state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.inventoryIds;state.itemInstancesById=saved.instances;
+      state.gearInstancesById=saved.gear;state.floorItems=saved.floorItems;state.potInstancesById=saved.pots;
+      state.warehouseItems=saved.warehouse;floorItemSerial=saved.serial;
+    }
+    return {version:VERSION_ID,total:checks.length,passed:checks.filter(check=>check.pass).length,
+      failed:checks.filter(check=>!check.pass),checks};
+  };
+
+  // Wrap the earlier diagnostics so they reveal the repaired state instead of
+  // reporting a false inactive result after an older/incomplete checkpoint.
+  if(typeof window.getSakuraV193IdentificationDiagnostics==="function"){
+    const baseDiagnostics=window.getSakuraV193IdentificationDiagnostics;
+    window.getSakuraV193IdentificationDiagnostics=function(...args){if(inForgottenCastle())ensureRunActive();return baseDiagnostics.apply(this,args);};
+  }
+  console.info("Sakura v0.194.0 Forgotten Castle identification activation recovery installed",window.getSakuraV194ActivationDiagnostics());
+})();
+
+
+/* =====================================================================
+   v0.195.0 — Warehouse Pot cumulative five-item transfer limit
+   ===================================================================== */
+(function installSakuraV195WarehousePotAndMollyPrices(){
+  "use strict";
+  if(window.__SAKURA_V195_WAREHOUSE_POT__)return;
+  window.__SAKURA_V195_WAREHOUSE_POT__=true;
+  const VERSION_ID="v0.195.0";
+  const WAREHOUSE_POT_SEND_CAPACITY=5;
+  let noticeTimer=null;
+
+  // Store the transfer count on each physical Warehouse Pot instance.
+  const v195BaseCreatePotInstanceState=createPotInstanceState;
+  createPotInstanceState=function(potId){
+    const instance=v195BaseCreatePotInstanceState(potId);
+    if(instance&&potId==="warehouse-pot")instance.warehouseSentCount=0;
+    return instance;
+  };
+  const v195BaseNormalizeStoredPotInstance=normalizeStoredPotInstance;
+  normalizeStoredPotInstance=function(potId,instance){
+    const normalized=v195BaseNormalizeStoredPotInstance(potId,instance);
+    if(normalized&&potId==="warehouse-pot"){
+      const count=instance?.warehouseSentCount;
+      normalized.warehouseSentCount=Number.isInteger(count)&&count>=0&&count<=WAREHOUSE_POT_SEND_CAPACITY?count:0;
+    }
+    return normalized;
+  };
+  const v195BaseIsValidStoredPotInstance=isValidStoredPotInstance;
+  isValidStoredPotInstance=function(potId,instance){
+    if(!v195BaseIsValidStoredPotInstance(potId,instance))return false;
+    if(instance?.warehouseSentCount!==undefined&&(
+      potId!=="warehouse-pot"||!Number.isInteger(instance.warehouseSentCount)||
+      instance.warehouseSentCount<0||instance.warehouseSentCount>WAREHOUSE_POT_SEND_CAPACITY))return false;
+    return true;
+  };
+
+  // The dungeon-save normalizer historically reconstructs pot records and
+  // drops unknown fields. Restore the count from the source record afterward.
+  function v195ValidPotTransferCounts(data){
+    const map=data?.potInstancesById;
+    if(map===undefined)return true;
+    if(!map||typeof map!=="object"||Array.isArray(map))return false;
+    for(const [potId,instances] of Object.entries(map)){
+      if(!Array.isArray(instances))return false;
+      for(const instance of instances){
+        if(!instance||typeof instance!=="object")return false;
+        if(instance.warehouseSentCount!==undefined&&(
+          potId!=="warehouse-pot"||!Number.isInteger(instance.warehouseSentCount)||
+          instance.warehouseSentCount<0||instance.warehouseSentCount>WAREHOUSE_POT_SEND_CAPACITY))return false;
+      }
+    }
+    return true;
+  }
+  const v195BaseValidateVillageSaveData=validateVillageSaveData;
+  validateVillageSaveData=function(data){
+    return v195ValidPotTransferCounts(data)&&v195BaseValidateVillageSaveData.call(this,data);
+  };
+  const v195BaseValidateSaveData=validateSaveData;
+  validateSaveData=function(data){
+    return v195ValidPotTransferCounts(data)&&v195BaseValidateSaveData.call(this,data);
+  };
+
+  const v195BaseNormalizeSaveData=normalizeSaveData;
+  normalizeSaveData=function(data,...args){
+    const normalized=v195BaseNormalizeSaveData.call(this,data,...args);
+    if(!normalized||typeof normalized!=="object")return normalized;
+    const sourceMap=data?.potInstancesById;
+    if(sourceMap&&typeof sourceMap==="object"&&!Array.isArray(sourceMap)){
+      const targetMap=normalized.potInstancesById;
+      if(targetMap&&Array.isArray(targetMap["warehouse-pot"])){
+        const source=Array.isArray(sourceMap["warehouse-pot"])?sourceMap["warehouse-pot"]:[];
+        targetMap["warehouse-pot"].forEach((instance,index)=>{
+          const saved=source[index]?.warehouseSentCount;
+          instance.warehouseSentCount=Number.isInteger(saved)&&saved>=0&&saved<=WAREHOUSE_POT_SEND_CAPACITY?saved:0;
+        });
+      }
+    }
+    return normalized;
+  };
+
+  function v195WarehouseSentCount(instance){
+    if(!instance)return 0;
+    const count=instance.warehouseSentCount;
+    if(Number.isInteger(count)&&count>=0&&count<=WAREHOUSE_POT_SEND_CAPACITY)return count;
+    // Old saves have no count and are migrated with all five transfers unused.
+    instance.warehouseSentCount=count===undefined?0:(count>WAREHOUSE_POT_SEND_CAPACITY?WAREHOUSE_POT_SEND_CAPACITY:0);
+    return instance.warehouseSentCount;
+  }
+  function v195WarehouseRemaining(instance){
+    return Math.max(0,WAREHOUSE_POT_SEND_CAPACITY-v195WarehouseSentCount(instance));
+  }
+  function v195IsUnpaidShopItem(index,itemId){
+    return (Array.isArray(state.gargoyleShopPurchaseItems)?state.gargoyleShopPurchaseItems:[])
+      .some(entry=>entry&&entry.itemId===itemId);
+  }
+  function v195CanStoreInventoryIndex(index,activePotIndex){
+    if(!Number.isInteger(index)||index<0||index>=state.inventory.length||index===activePotIndex)return false;
+    const itemId=state.inventory[index],definition=ITEM_DEFINITIONS[itemId];
+    if(!definition||definition.kind==="pot"||definition.kind==="gold")return false;
+    if(v195IsUnpaidShopItem(index,itemId))return false;
+    if(typeof v169IsEquippedCursedAtIndex==="function"&&v169IsEquippedCursedAtIndex(itemId,index))return false;
+    return isPotItemStorable(itemId);
+  }
+  function v195WarehouseBlockMessage(instance,requestedCount=1){
+    const remaining=v195WarehouseRemaining(instance);
+    if(remaining<=0)return "もうこれ以上は倉庫に送ることはできない";
+    if(state.thiefActive===true)return "泥棒状態では倉庫の壺を使えない。";
+    if(requestedCount>remaining)return "倉庫の壺の残り容量を超えて選択できない。";
+    const warehouseCount=Array.isArray(state.warehouseItems)?state.warehouseItems.length:0;
+    if(warehouseCount>=POT_WAREHOUSE_CAPACITY||warehouseCount+requestedCount>POT_WAREHOUSE_CAPACITY)
+      return "村の倉庫がいっぱいで、これ以上アイテムを送ることはできない。";
+    return "";
+  }
+  function v195ShowCenteredNotice(message){
+    if(!message||typeof document==="undefined"||!document.body)return false;
+    let overlay=document.getElementById("v195-warehouse-notice");
+    if(!overlay){
+      overlay=document.createElement("div");overlay.id="v195-warehouse-notice";
+      overlay.setAttribute("role","alert");overlay.setAttribute("aria-live","assertive");
+      overlay.style.cssText="position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,.52);pointer-events:none;box-sizing:border-box;";
+      const panel=document.createElement("div");panel.className="v195-warehouse-notice-panel";
+      panel.style.cssText="box-sizing:border-box;width:min(100%,440px);padding:20px 18px;border:3px solid #f4d27a;border-radius:14px;background:linear-gradient(160deg,#182e69,#08133d);box-shadow:0 8px 32px rgba(0,0,0,.65);color:#fff;text-align:center;font-size:clamp(17px,4.6vw,21px);font-weight:800;line-height:1.65;text-shadow:0 2px 3px #000;";
+      overlay.appendChild(panel);document.body.appendChild(overlay);
+    }
+    const panel=overlay.querySelector(".v195-warehouse-notice-panel");
+    if(panel)panel.textContent=message;
+    overlay.hidden=false;
+    if(noticeTimer!==null)clearTimeout(noticeTimer);
+    noticeTimer=setTimeout(()=>{if(overlay)overlay.hidden=true;noticeTimer=null;},1900);
+    return true;
+  }
+
+  function v195OpenWarehouseSelectionDialog(potId,ordinal){
+    if(!gameStarted||!inventoryMenuOpen||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen)return false;
+    const definition=getPotDefinition(potId),pot=getPotInstance(potId,ordinal);
+    if(!definition||definition.special?.mode!=="warehouse"||!pot)return false;
+    const block=v195WarehouseBlockMessage(pot,1);
+    if(block){v195ShowCenteredNotice(block);return false;}
+    const activePotIndex=getInventoryItemIndexByOrdinal(potId,ordinal);
+    const options=[];
+    state.inventory.forEach((itemId,index)=>{
+      if(!v195CanStoreInventoryIndex(index,activePotIndex))return;
+      options.push({index,itemId,arrowCount:ITEM_DEFINITIONS[itemId]?.kind==="arrow"?getArrowStackCount(itemId):1,
+        displayName:v129InventoryGearName(itemId,index)});
+    });
+    if(!options.length){v195ShowCenteredNotice("倉庫へ送れるアイテムがありません。");return false;}
+    const warehouseRemaining=Math.max(0,POT_WAREHOUSE_CAPACITY-(state.warehouseItems?.length||0));
+    const potRemaining=v195WarehouseRemaining(pot);
+    const maxSelectable=Math.min(potRemaining,warehouseRemaining);
+    if(maxSelectable<=0){
+      v195ShowCenteredNotice(v195WarehouseBlockMessage(pot,1)||"村の倉庫がいっぱいで、これ以上アイテムを送ることはできない。");
+      return false;
+    }
+
+    document.getElementById("v195-warehouse-pot-selection-overlay")?.remove();
+    const overlay=document.createElement("div");overlay.id="v195-warehouse-pot-selection-overlay";
+    overlay.style.cssText="position:fixed;inset:0;z-index:222;display:flex;align-items:center;justify-content:center;padding:12px;background:rgba(0,0,0,.84);touch-action:manipulation;box-sizing:border-box;";
+    const panel=document.createElement("section");panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");
+    panel.style.cssText="box-sizing:border-box;width:min(100%,440px);max-height:calc(100dvh - 24px);overflow:hidden;display:flex;flex-direction:column;gap:10px;padding:14px;background:#0c1a6b;border:3px solid #f4efe0;border-radius:10px;box-shadow:0 0 0 3px #0a0705;color:#fff;";
+    const title=document.createElement("h2");title.textContent="倉庫の壺：送るアイテムを選択";
+    title.style.cssText="margin:0;text-align:center;color:#ffe9a3;font-size:17px;";
+    const help=document.createElement("p");
+    help.textContent=`この壺の残り容量 ${potRemaining}/5個　｜　村の倉庫の空き ${warehouseRemaining}/${POT_WAREHOUSE_CAPACITY}個。矢の束は本数に関係なく1個として数えます。`;
+    help.style.cssText="margin:0;color:#d8e2ff;font-size:12px;text-align:center;line-height:1.6;";
+    const list=document.createElement("div");list.style.cssText="display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;flex:1;padding:2px;";
+    const selected=new Set(),selectableRows=new Map();
+    const footer=document.createElement("p");footer.style.cssText="margin:0;color:#ffdf82;text-align:center;font-size:12px;";
+    let confirm;
+    const update=()=>{
+      footer.textContent=`選択中：${selected.size}個／あと${Math.max(0,maxSelectable-selected.size)}個選択可能`;
+      if(confirm)confirm.disabled=selected.size===0;
+      for(const option of options){
+        const row=selectableRows.get(option.index);if(!row)continue;
+        const disabled=!selected.has(option.index)&&selected.size>=maxSelectable;
+        row.disabled=disabled;row.style.opacity=disabled?".42":"1";
+      }
+    };
+    for(const option of options){
+      const row=document.createElement("button");row.type="button";row.dataset.index=String(option.index);
+      row.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:48px;padding:8px 10px;text-align:left;border:2px solid #8c9ab9;border-radius:5px;background:#1b2d68;color:#fff;font:inherit;touch-action:manipulation;";
+      const label=document.createElement("span");
+      label.textContent=`${option.displayName||ITEM_DEFINITIONS[option.itemId].name}${ITEM_DEFINITIONS[option.itemId].kind==="arrow"?`　${option.arrowCount}本（1個扱い）`:""}`;
+      const mark=document.createElement("strong");mark.textContent="□";row.append(label,mark);selectableRows.set(option.index,row);
+      row.addEventListener("click",()=>{
+        if(selected.has(option.index))selected.delete(option.index);
+        else if(selected.size<maxSelectable)selected.add(option.index);
+        else return;
+        row.style.background=selected.has(option.index)?"#355c39":"#1b2d68";
+        row.style.borderColor=selected.has(option.index)?"#ffe36e":"#8c9ab9";
+        mark.textContent=selected.has(option.index)?"☑":"□";update();
+      });
+      list.append(row);
+    }
+    const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;";
+    confirm=v121CreatePotSelectionButton("決定","",()=>{
+      const indices=[...selected].sort((a,b)=>a-b);if(!indices.length)return;
+      const ok=v121ExecutePotBatch(potId,ordinal,"store",indices,true);
+      if(ok)overlay.remove();
+    });
+    confirm.style.cssText="flex:1;min-height:46px;border:2px solid #d7cba9;background:linear-gradient(#495d46,#263526);color:white;font:inherit;font-weight:bold;";
+    const cancel=v121CreatePotSelectionButton("キャンセル","",()=>overlay.remove());
+    cancel.style.cssText="flex:1;min-height:46px;border:2px solid #d7cba9;background:#51483c;color:white;font:inherit;font-weight:bold;";
+    actions.append(confirm,cancel);panel.append(title,help,list,footer,actions);overlay.append(panel);document.body.append(overlay);
+    if(typeof v121PotSelectionOverlay!=="undefined")v121PotSelectionOverlay=overlay;
+    update();cancel.focus({preventScroll:true});return true;
+  }
+
+  // All Warehouse-Pot bulk selection entry points use the capped picker.
+  const v195BaseOpenPotSelectionDialog=v121OpenPotSelectionDialog;
+  v121OpenPotSelectionDialog=function(potId,ordinal,action,...args){
+    if(getPotDefinition(potId)?.special?.mode==="warehouse"&&["store","bulk-store"].includes(action))
+      return v195OpenWarehouseSelectionDialog(potId,ordinal);
+    return v195BaseOpenPotSelectionDialog.call(this,potId,ordinal,action,...args);
+  };
+  const v195BasePromptPotItemAction=promptPotItemAction;
+  promptPotItemAction=function(potId,ordinal,action="item",...args){
+    if(getPotDefinition(potId)?.special?.mode==="warehouse"&&["store","bulk-store","item"].includes(action))
+      return v195OpenWarehouseSelectionDialog(potId,ordinal);
+    return v195BasePromptPotItemAction.call(this,potId,ordinal,action,...args);
+  };
+
+  // Validate and account bulk transfers before the existing transaction saves.
+  const v195BaseExecutePotBatch=v121ExecutePotBatch;
+  v121ExecutePotBatch=function(potId,ordinal,action,indices,isWarehouse=false,...args){
+    const definition=getPotDefinition(potId);
+    if(definition?.special?.mode!=="warehouse"||action!=="store")
+      return v195BaseExecutePotBatch.call(this,potId,ordinal,action,indices,isWarehouse,...args);
+    const pot=getPotInstance(potId,ordinal);
+    if(!pot||!Array.isArray(indices)||!indices.length)return false;
+    const block=v195WarehouseBlockMessage(pot,indices.length);
+    if(block){v195ShowCenteredNotice(block);return false;}
+    const activePotIndex=getInventoryItemIndexByOrdinal(potId,ordinal);
+    const unique=[...new Set(indices)];
+    if(unique.length!==indices.length||unique.some(index=>!v195CanStoreInventoryIndex(index,activePotIndex))){
+      v195ShowCenteredNotice("選択したアイテムには倉庫へ送れないものが含まれています。");return false;
+    }
+    const oldCount=v195WarehouseSentCount(pot);
+    pot.warehouseSentCount=oldCount+indices.length;
+    let result=false;
+    try{result=v195BaseExecutePotBatch.call(this,potId,ordinal,action,indices,true,...args);}
+    catch(error){
+      const current=getPotInstance(potId,ordinal);if(current)current.warehouseSentCount=oldCount;
+      throw error;
+    }
+    if(!result){const current=getPotInstance(potId,ordinal);if(current)current.warehouseSentCount=oldCount;}
+    return result;
+  };
+
+  // Also guard the single-item API so callers cannot bypass bulk-picker rules.
+  const v195BaseApplyPotItemAction=applyPotItemAction;
+  applyPotItemAction=function(potId,ordinal,targetItemId,secondItemId=null,randomFn=Math.random,targetInventoryIndex=null,secondInventoryIndex=null,...args){
+    if(getPotDefinition(potId)?.special?.mode!=="warehouse")
+      return v195BaseApplyPotItemAction.call(this,potId,ordinal,targetItemId,secondItemId,randomFn,targetInventoryIndex,secondInventoryIndex,...args);
+    const pot=getPotInstance(potId,ordinal);
+    const index=Number.isInteger(targetInventoryIndex)&&state.inventory[targetInventoryIndex]===targetItemId
+      ?targetInventoryIndex:state.inventory.indexOf(targetItemId);
+    const block=v195WarehouseBlockMessage(pot,1);
+    if(block){v195ShowCenteredNotice(block);return {ok:false,message:block};}
+    const activePotIndex=getInventoryItemIndexByOrdinal(potId,ordinal);
+    if(!pot||!v195CanStoreInventoryIndex(index,activePotIndex)){
+      const message="そのアイテムは倉庫へ送れない。";v195ShowCenteredNotice(message);return {ok:false,message};
+    }
+    const oldCount=v195WarehouseSentCount(pot);pot.warehouseSentCount=oldCount+1;
+    let result;
+    try{result=v195BaseApplyPotItemAction.call(this,potId,ordinal,targetItemId,secondItemId,randomFn,targetInventoryIndex,secondInventoryIndex,...args);}
+    catch(error){pot.warehouseSentCount=oldCount;throw error;}
+    if(!result?.ok){const current=getPotInstance(potId,ordinal);if(current)current.warehouseSentCount=oldCount;}
+    return result;
+  };
+
+  // The action remains enabled even at 0/5 so the player can see the reason.
+  const v195BaseRenderInventoryMenu=renderInventoryMenu;
+  renderInventoryMenu=function(...args){
+    const result=v195BaseRenderInventoryMenu.apply(this,args);
+    if(typeof inventoryList==="undefined"||!inventoryList)return result;
+    const rows=[...inventoryList.querySelectorAll(".inventory-item-row")];
+    for(const row of rows){
+      const name=row.querySelector(".inventory-item-name");
+      if(!name||!name.textContent.startsWith("倉庫の壷 #"))continue;
+      const match=name.textContent.match(/#(\d+)/);if(!match)continue;
+      const currentOrdinal=Math.max(0,Number(match[1])-1);
+      const pot=getPotInstance("warehouse-pot",currentOrdinal);if(!pot)continue;
+      const count=v195WarehouseSentCount(pot),remaining=WAREHOUSE_POT_SEND_CAPACITY-count;
+      const status=row.querySelector(".inventory-item-count");
+      if(status&&!status.dataset.v195WarehouseCount){
+        status.textContent+=`　倉庫送信：${count}/5`;
+        status.dataset.v195WarehouseCount="1";
+      }
+      const actions=row.querySelector(".inventory-item-actions");if(!actions)continue;
+      for(const button of [...actions.querySelectorAll("button")])
+        if(["倉庫へ預ける","まとめて預ける"].some(label=>button.textContent.trim().startsWith(label)))button.remove();
+      const button=document.createElement("button");button.type="button";button.className="inventory-use-btn";
+      button.textContent=`まとめて預ける（残り${remaining}/5）`;
+      button.addEventListener("click",()=>promptPotItemAction("warehouse-pot",currentOrdinal,"store"));
+      actions.insertBefore(button,actions.querySelector(".inventory-drop-btn")||null);
+    }
+    return result;
+  };
+
+  window.runSakuraV195WarehousePotChecks=()=>{
+    const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    try{
+      const fresh=createPotInstanceState("warehouse-pot");
+      add("新規の倉庫の壺は送信済み0個で開始する",fresh.warehouseSentCount===0);
+      const restored=normalizeStoredPotInstance("warehouse-pot",{contents:[],capturedMonsters:[],usesRemaining:null,warehouseSentCount:3});
+      add("保存・復元正規化で送信済み回数を維持する",restored.warehouseSentCount===3);
+      const legacy=normalizeStoredPotInstance("warehouse-pot",{contents:[],capturedMonsters:[],usesRemaining:null});
+      add("旧セーブの回数未記録データは残り5個として移行する",legacy.warehouseSentCount===0);
+      const valid=isValidStoredPotInstance("warehouse-pot",{contents:[],capturedMonsters:[],usesRemaining:null,warehouseSentCount:5});
+      const invalid=isValidStoredPotInstance("warehouse-pot",{contents:[],capturedMonsters:[],usesRemaining:null,warehouseSentCount:6});
+      add("容量5は有効、容量超過は不正データとして拒否する",valid&&!invalid);
+      add("モリー系3種の買値・売値が指定どおり",[
+        getItemBaseTradePrices("molly-pot"),getItemBaseTradePrices("upper-molly-pot"),getItemBaseTradePrices("special-molly-pot")
+      ].every((price,index)=>price&&price.buyPrice===[100,800,1800][index]&&price.sellPrice===[50,400,900][index]));
+      const saved=state.potInstancesById;
+      try{
+        state.potInstancesById={"warehouse-pot":[{contents:[],capturedMonsters:[],usesRemaining:null,warehouseSentCount:5}]};
+        const diag=window.getSakuraV195WarehousePotDiagnostics();
+        add("5回送信済みの壺は残り容量0として診断される",diag.pots[0]?.sent===5&&diag.pots[0]?.remaining===0);
+      }finally{state.potInstancesById=saved;}
+    }catch(error){add("倉庫の壺回帰テストが例外なく完了する",false,error?.stack||error?.message||error);}
+    return {version:VERSION_ID,total:checks.length,passed:checks.filter(check=>check.pass).length,failed:checks.filter(check=>!check.pass),checks};
+  };
+
+  window.getSakuraV195WarehousePotDiagnostics=()=>({
+    version:VERSION_ID,perPotCapacity:WAREHOUSE_POT_SEND_CAPACITY,
+    warehouseCapacity:POT_WAREHOUSE_CAPACITY,
+    mollyPrices:{molly:getItemBaseTradePrices("molly-pot"),upper:getItemBaseTradePrices("upper-molly-pot"),special:getItemBaseTradePrices("special-molly-pot")},
+    pots:(state.potInstancesById?.["warehouse-pot"]||[]).map((pot,index)=>({index,sent:v195WarehouseSentCount(pot),remaining:v195WarehouseRemaining(pot)}))
+  });
+  console.info("Sakura v0.195.0 Warehouse Pot transfer limit installed",window.getSakuraV195WarehousePotDiagnostics());
+})();
 
 
 })();
