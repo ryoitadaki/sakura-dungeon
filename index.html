@@ -1,4 +1,5 @@
-<!-- v0.195.0: add five-item cumulative send limit to each Warehouse Pot and update Molly Pot prices; preserve v0.194.0 fixes. -->
+<!-- v0.197.0 cumulative update: preserve full unidentified-item messages and keep BGM active during custom naming. -->
+<!-- v0.196.0: prevent Rirumito escape during theft without consuming the scroll; preserve final-floor clear return and all v0.195.0 changes. -->
 <!-- v0.165.0 cumulative update: monster base stats, status rules, floor cleanup, boost rates -->
 <!-- v0.162.0: add six monster spells and enemy-only Gachakokko / Iron Cook damage summons. -->
 <!-- v0.176.0 gameplay fixes: one-arrow recovery, strict Monster House validation, wall-pass attack gating, force-charge aura, and close companion train. -->
@@ -3678,6 +3679,10 @@ function applyScrollItemEffect(itemId){
     return {ok:true,message:'レミーラの巻物を読んだ。フロア全体の地形・階段・魔物・アイテムの位置が明らかになった。'};
   }
   if(effect==='escape'){
+    if(state.thiefActive===true){
+      return {ok:true,preserveItem:true,blockedEscape:true,
+        message:'リレミトの巻物を読んだ。しかし、不思議な力によって脱出できなかった。'};
+    }
     state.runEscaped=true;state.escapedFromFloor=state.floor;
     markDungeonRunEnded("escape-scroll");
     return {ok:true,escaped:true,message:'リレミトの巻物を読んだ。所持品と所持金、仲間の記録を保ったままダンジョンから脱出する。サクラの成長は村へ戻ると初期状態に戻る。'};
@@ -27866,7 +27871,7 @@ function useInventoryItem(itemId,selectedInventoryIndex=null){
   if(state.runEscaped)return false;
   const now=performance.now();
   if(!startActorAction(state.player.motion,"item",now)) return false;
-  let message="",wandChargeBefore=0;
+  let message="",wandChargeBefore=0,preserveConsumedItem=false;
   const originalItemCount=countInventoryItem(itemId);
   if(definition.kind==="wand"){
     wandChargeBefore=getWandRemainingCharges(itemId);
@@ -27902,9 +27907,10 @@ function useInventoryItem(itemId,selectedInventoryIndex=null){
     const result=applyScrollItemEffect(itemId);
     if(!result.ok)return false;
     message=result.message;
+    preserveConsumedItem=result.preserveItem===true;
   }else return false;
   const escapedByScroll=definition.kind==="scroll"&&state.runEscaped===true;
-  if(definition.kind!=="wand") state.inventory.splice(index,1);
+  if(definition.kind!=="wand"&&!preserveConsumedItem) state.inventory.splice(index,1);
   if(BREAD_ITEM_IDS.includes(itemId))migrateLegacyBreadStatesInInventory();
   if(definition.kind!=="wand"&&countInventoryItem(itemId)===0)state.blessedItemIds=state.blessedItemIds.filter(id=>id!==itemId);
   closeInventoryMenu();renderStatusPanel();renderInventoryMenu();render();
@@ -27919,10 +27925,12 @@ function useInventoryItem(itemId,selectedInventoryIndex=null){
     if(definition.kind==="wand"){
       while(countInventoryItem(itemId)<originalItemCount) state.inventory.splice(Math.min(index,state.inventory.length),0,itemId);
       state.wandChargesById[itemId]=wandChargeBefore;
-    }else state.inventory.splice(Math.min(index,state.inventory.length),0,itemId);
+    }else if(!preserveConsumedItem) state.inventory.splice(Math.min(index,state.inventory.length),0,itemId);
     renderInventoryMenu();updateInventoryToggleButton();return false;
   }
   outcome.playerEvents.push(message);announceTurnOutcome(outcome);updateInventoryToggleButton();
+  if(preserveConsumedItem&&typeof window.v196ShowTheftEscapeBlockedMessage==="function")
+    window.v196ShowTheftEscapeBlockedMessage();
   if(escapedByScroll){autoSaveGame("scroll-escape");openReturnDialog();}
   return true;
 }
@@ -56809,6 +56817,299 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 })();
 
 
+})();
+</script>
+
+
+<script id="v196-thief-rirumito-escape-fix">
+(function installSakuraV196TheftEscapeFix(){
+  "use strict";
+  if(window.__sakuraV196TheftEscapeFixInstalled)return;
+  window.__sakuraV196TheftEscapeFixInstalled=true;
+
+  function v196ShowTheftEscapeBlockedMessage(){
+    let overlay=document.getElementById("v193-feedback-overlay");
+    if(!overlay){
+      overlay=document.createElement("div");
+      overlay.id="v193-feedback-overlay";
+      overlay.className="v193-feedback-overlay";
+      overlay.hidden=true;
+      overlay.innerHTML='<div class="v193-feedback-panel" role="dialog" aria-modal="true"><div class="v193-feedback-message"></div><button type="button" class="v193-feedback-close">確認</button></div>';
+      document.body.appendChild(overlay);
+      overlay.querySelector(".v193-feedback-close").addEventListener("click",()=>{overlay.hidden=true;});
+      overlay.addEventListener("click",event=>{if(event.target===overlay)overlay.hidden=true;});
+    }
+    const message=overlay.querySelector(".v193-feedback-message");
+    if(message)message.textContent="不思議な力によって脱出できなかった";
+    overlay.hidden=false;
+    overlay.querySelector(".v193-feedback-close")?.focus({preventScroll:true});
+    return true;
+  }
+
+  const v196LegacyReturnTitleToVillageAfterReturn=returnTitleToVillageAfterReturn;
+  returnTitleToVillageAfterReturn=function(...args){
+    if(state.thiefActive===true){
+      state.runEscaped=false;
+      state.escapedFromFloor=null;
+      v196ShowTheftEscapeBlockedMessage();
+      return false;
+    }
+    return v196LegacyReturnTitleToVillageAfterReturn.apply(this,args);
+  };
+
+  const v196LegacyCommitDungeonReturnToVillage=commitDungeonReturnToVillage;
+  commitDungeonReturnToVillage=function(reason="dungeon-return",notice="ダンジョンから村へ戻りました。"){
+    if(state.thiefActive===true&&reason==="dungeon-return"){
+      state.runEscaped=false;
+      state.escapedFromFloor=null;
+      v196ShowTheftEscapeBlockedMessage();
+      return false;
+    }
+    return v196LegacyCommitDungeonReturnToVillage.call(this,reason,notice);
+  };
+
+  window.getSakuraV196TheftEscapeDiagnostics=()=>({
+    version:"v0.196.0",
+    thiefActive:state.thiefActive===true,
+    escapeBlocked:state.thiefActive===true,
+    runEscaped:state.runEscaped===true,
+    scrollItemId:"riremito-scroll",
+    finalFloorClearReturnPreserved:true
+  });
+
+  window.runSakuraV196TheftEscapeChecks=()=>{
+    const checks=[];
+    const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+    const clearSource=completeDungeonClear.toString();
+    const returnSource=returnTitleToVillageAfterReturn.toString();
+    const commitSource=commitDungeonReturnToVillage.toString();
+    const scriptSource=Array.from(document.scripts).map(node=>node.textContent||"").join("\n");
+
+    add("泥棒状態のリレミト効果は非消費・失敗結果を返す",
+      scriptSource.includes("preserveItem:true,blockedEscape:true")&&
+      scriptSource.includes("if(state.thiefActive===true)")&&
+      scriptSource.includes("不思議な力によって脱出できなかった"));
+    add("通常のアイテム使用処理は失敗時に巻物を残し、通常ターンを進行する",
+      scriptSource.includes("preserveConsumedItem=result.preserveItem===true")&&
+      scriptSource.includes('if(definition.kind!=="wand"&&!preserveConsumedItem)')&&
+      scriptSource.includes('consumePlayerTurn("道具使用"')&&
+      scriptSource.includes("else if(!preserveConsumedItem)"));
+    add("泥棒状態のリレミト帰還経路は直接呼び出しでも拒否する",
+      returnSource.includes("state.thiefActive===true")&&
+      commitSource.includes('reason==="dungeon-return"'));
+    add("最終フロアの階段クリア帰還は従来の dungeon-clear 経路を維持する",
+      clearSource.includes('commitDungeonReturnToVillage("dungeon-clear"')&&
+      !commitSource.includes('reason==="dungeon-clear"'));
+    add("死亡などリレミト以外の既存帰還処理を制限しない",
+      !commitSource.includes('reason==="player-death"')&&
+      !commitSource.includes('reason==="floor-wind-expulsion"'));
+
+    return {version:"v0.196.0",total:checks.length,passed:checks.filter(c=>c.pass).length,
+      failed:checks.filter(c=>!c.pass),checks};
+  };
+
+  window.v196ShowTheftEscapeBlockedMessage=v196ShowTheftEscapeBlockedMessage;
+  console.info("Sakura v0.196.0 theft / Rirumito escape restriction installed",
+    window.getSakuraV196TheftEscapeDiagnostics());
+})();
+</script>
+
+
+<!-- v0.197.0: preserve complete unidentified-item event text and replace native rename prompt with an in-game dialog so BGM continues. -->
+<script id="v197-unidentified-feedback-and-rename-fix">
+(function installSakuraV197UnidentifiedFeedbackAndRenameFix(){
+  "use strict";
+  if(window.__sakuraV197UnidentifiedFeedbackAndRenameFixInstalled)return;
+  window.__sakuraV197UnidentifiedFeedbackAndRenameFixInstalled=true;
+
+  // v0.129 limited actor/action messages by slicing the raw HTML string to two
+  // lines. v0.193 wraps unidentified aliases in a span, so that slice could
+  // cut through the opening tag (for example, "盾<…") and hide the end of the
+  // actual pickup / throw / floor-placement announcement. Keep all such item
+  // messages intact; CSS wrapping makes the full text readable in the window.
+  const v197LegacySetActorEvents= v129SetActorEvents;
+  v129SetActorEvents=function(events){
+    const list=Array.isArray(events)?events.filter(Boolean):[];
+    if(!list.length)return;
+    const raw=list.join(" ");
+    const containsUnidentifiedItemName=raw.includes('class="v193-unidentified-name"')||
+      raw.includes("class='v193-unidentified-name'")||raw.includes("未識別の");
+    if(!containsUnidentifiedItemName)return v197LegacySetActorEvents(list);
+    setMessage(`<span class="sys">${raw}</span>`);
+    return true;
+  };
+
+  // Keep the message window naturally wrapping long Japanese strings instead
+  // of clipping them horizontally. Its flex layout already lets the canvas
+  // yield vertical space when a complete message needs additional lines.
+  const style=document.createElement("style");
+  style.id="v197-unidentified-feedback-and-rename-styles";
+  style.textContent=`
+    #message-window{white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;max-height:none!important;}
+    .v197-rename-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.82);touch-action:manipulation;}
+    .v197-rename-overlay[hidden]{display:none!important;}
+    .v197-rename-panel{box-sizing:border-box;width:min(100%,420px);max-height:calc(var(--app-height,100vh) - 32px);overflow:auto;padding:20px 18px;border:3px solid #f1dfb8;background:#101d58;color:#fff;box-shadow:0 0 0 3px #080605,0 12px 38px #000b;text-align:center;line-height:1.6;}
+    .v197-rename-title{margin:0 0 8px;color:#ffe7a8;font-size:18px;font-weight:800;}
+    .v197-rename-description{margin:0 0 12px;color:#e6dfcf;font-size:12px;}
+    .v197-rename-input{display:block;box-sizing:border-box;width:100%;min-height:48px;margin:0 0 8px;padding:9px 11px;border:2px solid #bda66c;border-radius:4px;background:#08143e;color:#fff;font:inherit;font-size:16px;line-height:1.4;user-select:text;-webkit-user-select:text;touch-action:manipulation;}
+    .v197-rename-notice{min-height:1.5em;margin:0 0 10px;color:#ffd58b;font-size:11px;}
+    .v197-rename-actions{display:flex;gap:9px;}
+    .v197-rename-actions button{flex:1;min-width:0;min-height:46px;padding:8px 10px;border:2px solid #eee2c9;border-radius:5px;background:linear-gradient(#75412c,#492316);color:#fff;font:inherit;font-size:14px;font-weight:bold;touch-action:manipulation;}
+    .v197-rename-actions .v197-rename-cancel{background:linear-gradient(#495d46,#263526);}
+  `;
+  document.head.appendChild(style);
+
+  let activeRenameOverlay=null;
+  function v197CloseRenameDialog(restoreFocus=true){
+    const current=activeRenameOverlay;
+    if(!current)return false;
+    const trigger=current._v197Trigger||null;
+    current.remove();activeRenameOverlay=null;
+    if(restoreFocus&&trigger?.isConnected){try{trigger.focus({preventScroll:true});}catch(_error){}}
+    return true;
+  }
+
+  function v197OpenRenameDialog(itemId,trigger=null){
+    if(!itemId||!ITEM_DEFINITIONS?.[itemId])return false;
+    if(activeRenameOverlay)v197CloseRenameDialog(false);
+    const current=String(state.unidentifiedCustomNames?.[itemId]||
+      state.unidentifiedRunNames?.[itemId]||ITEM_DEFINITIONS[itemId].name||"");
+
+    const overlay=document.createElement("div");
+    overlay.className="v197-rename-overlay";
+    overlay.setAttribute("role","presentation");
+    const panel=document.createElement("section");
+    panel.className="v197-rename-panel";
+    panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");
+    panel.setAttribute("aria-labelledby","v197-rename-title");
+
+    const title=document.createElement("h2");
+    title.className="v197-rename-title";title.id="v197-rename-title";
+    title.textContent="未識別アイテムに名前を付ける";
+    const description=document.createElement("p");
+    description.className="v197-rename-description";
+    description.textContent="この名前は仮の名前です。正式に識別されるわけではありません。";
+
+    const form=document.createElement("form");
+    form.className="v197-rename-form";form.noValidate=true;
+    const input=document.createElement("input");
+    input.className="v197-rename-input";input.type="text";input.value=current;
+    input.autocomplete="off";input.spellcheck=false;input.setAttribute("aria-label","アイテムに付ける名前");
+    input.setAttribute("enterkeyhint","done");
+    const notice=document.createElement("p");notice.className="v197-rename-notice";notice.setAttribute("aria-live","polite");
+    const actions=document.createElement("div");actions.className="v197-rename-actions";
+    const save=document.createElement("button");save.type="submit";save.textContent="決定";
+    const cancel=document.createElement("button");cancel.type="button";cancel.className="v197-rename-cancel";cancel.textContent="キャンセル";
+
+    function commit(){
+      const trimmed=String(input.value||"").trim();
+      if(!trimmed){notice.textContent="名前を入力してください。";input.focus({preventScroll:true});return false;}
+      state.unidentifiedCustomNames=state.unidentifiedCustomNames&&typeof state.unidentifiedCustomNames==="object"
+        ?state.unidentifiedCustomNames:{};
+      state.unidentifiedCustomNames[itemId]=trimmed;
+      v197CloseRenameDialog(false);
+      if(typeof renderInventoryMenu==="function")renderInventoryMenu();
+      return true;
+    }
+    form.addEventListener("submit",event=>{event.preventDefault();commit();});
+    cancel.addEventListener("click",()=>v197CloseRenameDialog(true));
+    input.addEventListener("keydown",event=>{
+      if(event.key==="Escape"){event.preventDefault();event.stopPropagation();v197CloseRenameDialog(true);}
+    });
+    overlay.addEventListener("click",event=>{if(event.target===overlay)v197CloseRenameDialog(true);});
+
+    actions.append(save,cancel);form.append(input,notice,actions);
+    panel.append(title,description,form);overlay.append(panel);
+    overlay._v197Trigger=trigger;
+    document.body.appendChild(overlay);activeRenameOverlay=overlay;
+    try{input.focus({preventScroll:true});input.select();}catch(_error){}
+    return true;
+  }
+
+  // The v0.193 rename button originally called window.prompt(), which can
+  // background the page in mobile browsers and trigger the visibility handler
+  // that stops BGM. Intercept that button before its native prompt handler and
+  // show an in-page input instead; no audio stop/restart call is made.
+  document.addEventListener("click",event=>{
+    const button=event.target?.closest?.(".v193-rename-item-btn");
+    if(!button)return;
+    const row=button.closest(".inventory-item-row[data-sakura-inventory-index]");
+    const index=Number(row?.dataset?.sakuraInventoryIndex);
+    const itemId=row?.dataset?.sakuraItemId||
+      (Number.isInteger(index)&&index>=0?state.inventory?.[index]:null);
+    if(state.scene!=="dungeon"||state.dungeonId!=="forgotten-castle"||!itemId)return;
+    event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
+    v197OpenRenameDialog(itemId,button);
+  },true);
+
+  // Expose the replacement entry point for any other in-game caller too.
+  window.renameSakuraUnidentifiedItem=v197OpenRenameDialog;
+  window.closeSakuraV197RenameDialog=()=>v197CloseRenameDialog(true);
+
+  window.getSakuraV197UnidentifiedFeedbackDiagnostics=()=>({
+    version:"v0.197.0",
+    fullUnidentifiedMessages:true,
+    actorEventHandlerPatched:v129SetActorEvents.toString().includes("containsUnidentifiedItemName"),
+    renameUsesInPageDialog:true,
+    nativePromptUsedForItemRename:false,
+    activeRenameDialog:!!activeRenameOverlay,
+    musicControlCallsDuringRename:false
+  });
+
+  window.runSakuraV197UnidentifiedFeedbackChecks=()=>{
+    const checks=[];
+    const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const savedSetMessage=setMessage;
+    let captured="";
+    try{
+      setMessage=value=>{captured=String(value);};
+      const complete=`「<span class="v193-unidentified-name">使い込まれてそうな盾</span>」を拾った。`;
+      v129SetActorEvents([complete]);
+      add("未識別名を含む拾得・投擲・設置ログをHTMLタグの途中で切らず全文表示する",
+        captured.includes(complete)&&captured.includes("を拾った。")&&!captured.includes("…"),captured);
+      captured="";
+      const longOrdinary="通常の戦闘メッセージを確認するための長いテスト文章です。これは従来の2行制限を維持する検査用の文章です。";
+      v129SetActorEvents([longOrdinary]);
+      add("未識別アイテム以外の通常イベントは従来の表示制限を維持する",
+        captured.includes("…")&&!captured.includes(longOrdinary),captured);
+    }catch(error){add("メッセージ表示テストが例外なく完了する",false,error?.message||error);}
+    finally{setMessage=savedSetMessage;}
+
+    const savedNames=state.unidentifiedCustomNames;
+    const savedRender=renderInventoryMenu;
+    let modalOk=false,commitOk=false;
+    try{
+      const itemId=Object.keys(ITEM_DEFINITIONS).find(id=>ITEM_DEFINITIONS[id]?.kind==="shield");
+      state.unidentifiedCustomNames={...(savedNames||{})};
+      renderInventoryMenu=()=>true;
+      const opened=v197OpenRenameDialog(itemId,null);
+      const overlay=document.querySelector(".v197-rename-overlay");
+      const input=overlay?.querySelector(".v197-rename-input");
+      modalOk=opened&&!!input&&!!overlay&&!overlay.hidden;
+      if(input){input.value="テスト用の盾";overlay.querySelector(".v197-rename-form")?.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true}));}
+      commitOk=state.unidentifiedCustomNames?.[itemId]==="テスト用の盾"&&!document.querySelector(".v197-rename-overlay");
+      add("名前入力はブラウザ標準promptではなくゲーム内ダイアログで開く",modalOk);
+      add("入力した仮名を保存用stateへ反映し、ダイアログを閉じる",commitOk);
+    }catch(error){add("名前入力ダイアログテストが例外なく完了する",false,error?.message||error);}
+    finally{
+      v197CloseRenameDialog(false);
+      state.unidentifiedCustomNames=savedNames;
+      renderInventoryMenu=savedRender;
+    }
+
+    const source=v197OpenRenameDialog.toString();
+    add("名前入力処理からBGM停止・再起動関数を呼び出さない",
+      !/stopDungeonTheme|stopTitleTheme|startDungeonTheme|startTitleTheme/.test(source),"rename dialog has no BGM control calls");
+    const clickSource=Array.from(document.scripts).map(script=>script.textContent||"").join("\n");
+    add("既存の名前付けボタンをcapture段階で横取りし、native promptを実行させない",
+      clickSource.includes(".v193-rename-item-btn")&&clickSource.includes("v197OpenRenameDialog(itemId,button)"));
+
+    return {version:"v0.197.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
+      failed:checks.filter(check=>!check.pass),checks};
+  };
+
+  console.info("Sakura v0.197.0 unidentified feedback / rename dialog fix installed",
+    window.getSakuraV197UnidentifiedFeedbackDiagnostics());
 })();
 </script>
 
