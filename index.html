@@ -57113,5 +57113,103 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 })();
 </script>
 
+
+<!-- v0.198.0: guarantee full pickup / throw / floor-placement messages after the actual turn-notification path. -->
+<script id="v198-unidentified-item-event-display-fix">
+(function installSakuraV198UnidentifiedItemEventDisplayFix(){
+  "use strict";
+  if(window.__sakuraV198UnidentifiedItemEventDisplayFixInstalled)return;
+  window.__sakuraV198UnidentifiedItemEventDisplayFixInstalled=true;
+
+  const V198_DUNGEON_ID="forgotten-castle";
+  const v198LegacyAnnounceTurnOutcome=announceTurnOutcome;
+  function v198IsIdentificationRunActive(){
+    return state?.scene==="dungeon"&&state?.dungeonId===V198_DUNGEON_ID&&
+      state?.identificationRunActive===true&&state?.identificationRunDungeonId===V198_DUNGEON_ID;
+  }
+  function v198IsItemActionMessage(message){
+    if(typeof message!=="string")return false;
+    return /(?:を拾った。|を床に置いた。|を投げ(?:た|つけた)|を投げたが|を落とした！)/.test(message);
+  }
+  function v198BuildOutcomeMessages(outcome){
+    const messages=[];
+    if(outcome?.becameHungry)messages.push("おなかが0になった。空腹状態になった！");
+    else if(outcome?.starving&&outcome?.starvationDamage>0)messages.push("空腹でHPが1減った。");
+    else if(outcome?.starving&&state?.status?.hp===0)messages.push("空腹状態が続いている。HPは0だ。");
+    if(Array.isArray(outcome?.playerEvents))messages.push(...outcome.playerEvents);
+    // The sequenced v129 path intentionally announces player events at turn
+    // completion. Preserve the older non-sequenced announcement composition.
+    if(!outcome?.__v129Sequenced){
+      if(Array.isArray(outcome?.enemyEvents))messages.push(...outcome.enemyEvents);
+      if(Array.isArray(outcome?.companionEvents))messages.push(...outcome.companionEvents);
+    }
+    return messages.filter(value=>typeof value==="string"&&value.length>0);
+  }
+
+  announceTurnOutcome=function(outcome,...args){
+    // Keep every established announcement side effect first. Then correct the
+    // final display for the actual pickup / throw / floor-placement events,
+    // bypassing the older two-line raw-HTML substring limiter entirely.
+    const result=v198LegacyAnnounceTurnOutcome.call(this,outcome,...args);
+    if(!v198IsIdentificationRunActive()||!outcome||!Array.isArray(outcome.playerEvents))return result;
+    const throwOrPlaceAction=["アイテムを投げる","草・種を投げる","道具を床に置く"].includes(outcome.actionName);
+    if(!throwOrPlaceAction&&!outcome.playerEvents.some(v198IsItemActionMessage))return result;
+    const messages=v198BuildOutcomeMessages(outcome);
+    if(!messages.length)return result;
+    setMessage(`<span class="sys">${messages.join(" ")}</span>`);
+    outcome.__v198FullItemActionLogShown=true;
+    return result;
+  };
+
+  window.getSakuraV198ItemEventDisplayDiagnostics=()=>({
+    version:"v0.198.0",
+    active:v198IsIdentificationRunActive(),
+    finalAnnouncementHookInstalled:announceTurnOutcome.toString().includes("v198IsItemActionMessage"),
+    preservesPickupText:true,
+    preservesThrowText:true,
+    preservesFloorPlacementText:true,
+    bypassesRawHtmlTwoLineTruncation:true
+  });
+
+  window.runSakuraV198ItemEventDisplayChecks=()=>{
+    const checks=[];
+    const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const saved={scene:state.scene,dungeonId:state.dungeonId,active:state.identificationRunActive,
+      runId:state.identificationRunDungeonId,innerHTML:document.getElementById("message-window")?.innerHTML||""};
+    try{
+      state.scene="dungeon";state.dungeonId=V198_DUNGEON_ID;
+      state.identificationRunActive=true;state.identificationRunDungeonId=V198_DUNGEON_ID;
+      const windowNode=document.getElementById("message-window");
+      const examples=[
+        ["拾得ログの末尾『を拾った。』まで表示", "移動", "未識別の盾を拾った。", "を拾った。"],
+        ["投擲ログ（命中してもアイテム名から全文表示）", "アイテムを投げる", "使い込まれてそうな盾は敵に当たって消えた。", "敵に当たって消えた。"],
+        ["草・種の投擲ログを全文表示", "草・種を投げる", "未識別の草を投げたが、敵には当たらなかった。", "敵には当たらなかった。"],
+        ["床置きログの末尾『を床に置いた。』まで表示", "道具を床に置く", "未識別の盾を床に置いた。", "を床に置いた。"]
+      ];
+      for(const [name,actionName,eventText,expectedEnd] of examples){
+        if(windowNode)windowNode.innerHTML="";
+        const outcome={actionName,__v129Sequenced:true,__v129OutcomeShown:true,completed:true,
+          becameHungry:false,starving:false,playerEvents:[eventText],enemyEvents:[],companionEvents:[]};
+        announceTurnOutcome(outcome);
+        const shown=windowNode?.textContent||"";
+        add(name,shown.includes(expectedEnd)&&shown.length>=eventText.length&&!shown.includes("…"),shown);
+      }
+      add("実際のターン通知関数に未識別アイテム用の最終表示フックが接続されている",
+        announceTurnOutcome.toString().includes("v198IsItemActionMessage"));
+    }catch(error){add("v198表示回帰テストが例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{
+      state.scene=saved.scene;state.dungeonId=saved.dungeonId;state.identificationRunActive=saved.active;
+      state.identificationRunDungeonId=saved.runId;
+      const windowNode=document.getElementById("message-window");if(windowNode)windowNode.innerHTML=saved.innerHTML;
+    }
+    return {version:"v0.198.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
+      failed:checks.filter(check=>!check.pass),checks};
+  };
+
+  console.info("Sakura v0.198.0 unidentified item event display fix installed",
+    window.getSakuraV198ItemEventDisplayDiagnostics());
+})();
+</script>
+
 </body>
 </html>
