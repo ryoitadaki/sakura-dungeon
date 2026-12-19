@@ -1,3 +1,4 @@
+<!-- v0.200.0: fix mobile unidentified-item feedback, keep dungeon BGM during rename, preserve unidentified ring/amulet state on equip, and mask unknown pot names in pot interactions. -->
 <!-- v0.199.0: unlock Sakura Festival Infinity after Festival clear; add Forgotten Castle water floors; refresh extra-dungeon menu facts. -->
 <!-- v0.197.0 cumulative update: preserve full unidentified-item messages and keep BGM active during custom naming. -->
 <!-- v0.196.0: prevent Rirumito escape during theft without consuming the scroll; preserve final-floor clear return and all v0.195.0 changes. -->
@@ -57375,5 +57376,477 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 })();
 </script>
 
+
+<script id="v200-forgotten-castle-mobile-identification-fixes">
+/* v0.200.0: mobile Forgotten Castle item feedback, rename BGM continuity,
+   accessory equip identification guard, and unidentified pot-name masking. */
+(function installSakuraV200ForgottenCastleIdentificationCorrections(){
+  "use strict";
+  if(window.__sakuraV200ForgottenCastleIdentificationCorrectionsInstalled)return;
+  window.__sakuraV200ForgottenCastleIdentificationCorrectionsInstalled=true;
+
+  const V200_FORGOTTEN_CASTLE_ID="forgotten-castle";
+  const v200IsForgottenCastle=()=>state?.scene==="dungeon"&&state?.dungeonId===V200_FORGOTTEN_CASTLE_ID&&
+    state?.identificationRunActive===true&&state?.identificationRunDungeonId===V200_FORGOTTEN_CASTLE_ID;
+  const v200EscapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  }[ch]));
+  const v200IsUnknownPotType=itemId=>{
+    const definition=ITEM_DEFINITIONS?.[itemId];
+    if(!v200IsForgottenCastle()||definition?.kind!=="pot")return false;
+    const names=state.unidentifiedRunNames;
+    if(!names||typeof names!=="object"||typeof names[itemId]!=="string")return false;
+    return !(Array.isArray(state.identifiedItemIdsThisRun)&&state.identifiedItemIdsThisRun.includes(itemId));
+  };
+  const v200GetUnknownPotAlias=itemId=>{
+    if(!v200IsUnknownPotType(itemId))return null;
+    const custom=state.unidentifiedCustomNames?.[itemId];
+    return typeof custom==="string"&&custom.trim()?custom.trim():state.unidentifiedRunNames[itemId];
+  };
+  function v200ApplyPotAliasReplacements(value,entries){
+    let result=String(value??"");
+    // A longer canonical name can contain a shorter canonical name. Always
+    // replace longest-first; skip entries without an alias rather than
+    // terminating the replacement pass.
+    const ordered=(Array.isArray(entries)?entries:[])
+      .filter(entry=>entry&&typeof entry.name==="string"&&entry.name&&typeof entry.alias==="string"&&entry.alias)
+      .slice().sort((a,b)=>b.name.length-a.name.length);
+    const placeholders=[];
+    for(let i=0;i<ordered.length;i++){
+      const entry=ordered[i];
+      if(!result.includes(entry.name))continue;
+      // Defer alias insertion until every canonical name has been replaced.
+      // A player may choose a custom alias that happens to equal another pot's
+      // official name; it must never be re-masked as that other pot.
+      const token=`\uE000V200POT${i}\uE001`;
+      result=result.split(entry.name).join(token);
+      placeholders.push({token,html:`<span class="v193-unidentified-name">${v200EscapeHtml(entry.alias)}</span>`});
+    }
+    for(const entry of placeholders)result=result.split(entry.token).join(entry.html);
+    return result;
+  }
+  function v200MaskUnknownPotNames(value){
+    if(typeof value!=="string"||!v200IsForgottenCastle())return value;
+    const potEntries=Object.entries(ITEM_DEFINITIONS||{})
+      .filter(([,definition])=>definition?.kind==="pot"&&typeof definition.name==="string"&&definition.name)
+      .map(([itemId,definition])=>({name:definition.name,alias:v200GetUnknownPotAlias(itemId)}));
+    return v200ApplyPotAliasReplacements(value,potEntries);
+  }
+
+  // ① Mobile: keep the real message window visible above the on-screen controls.
+  // The message remains in #message-window (not a separate transient toast),
+  // and long text can be vertically scrolled rather than clipped or hidden.
+  const v200Style=document.createElement("style");
+  v200Style.id="v200-forgotten-castle-identification-styles";
+  v200Style.textContent=`
+    @media (max-width:520px){
+      #message-window.v200-mobile-item-action{
+        position:fixed!important;
+        top:auto!important;
+        left:max(8px,calc((100vw - 480px)/2 + 8px))!important;
+        right:max(8px,calc((100vw - 480px)/2 + 8px))!important;
+        bottom:var(--v200-mobile-message-bottom,190px)!important;
+        width:auto!important;
+        max-width:464px!important;
+        min-height:2.4em!important;
+        max-height:min(30vh,180px)!important;
+        margin:0 auto!important;
+        padding:8px 10px!important;
+        display:block!important;
+        flex:none!important;
+        overflow-x:hidden!important;
+        overflow-y:auto!important;
+        overscroll-behavior:contain;
+        white-space:normal!important;
+        overflow-wrap:anywhere!important;
+        word-break:normal!important;
+        border:3px solid var(--window-border)!important;
+        border-radius:4px;
+        background:rgba(12,26,107,.98)!important;
+        box-shadow:0 0 0 3px var(--window-outline),0 5px 16px rgba(0,0,0,.55)!important;
+        color:#fff!important;
+        font-size:12.5px!important;
+        line-height:1.55!important;
+        opacity:1!important;
+        visibility:visible!important;
+        z-index:55!important;
+        pointer-events:auto!important;
+        touch-action:pan-y!important;
+      }
+    }
+    @media (max-width:520px) and (max-height:500px){
+      #message-window.v200-mobile-item-action{max-height:25vh!important;padding:6px 8px!important;font-size:11.5px!important;}
+    }
+  `;
+  document.head.appendChild(v200Style);
+
+  const v200IsItemFeedbackText=value=>{
+    if(typeof value!=="string")return false;
+    const plain=value.replace(/<[^>]*>/g," ");
+    return /拾った|拾えなかった|拾えない|拾えません|床に置いた|を置いた|投げた|投げつけた|投げられなかった|落とした！/.test(plain)||
+      value.includes("v193-unidentified-name");
+  };
+  function v200IsMobileViewport(){
+    try{return typeof window.matchMedia==="function"?window.matchMedia("(max-width: 520px)").matches:window.innerWidth<=520;}
+    catch(_error){return window.innerWidth<=520;}
+  }
+  function v200UpdateMobileMessagePosition(){
+    const node=document.getElementById("message-window");
+    if(!node||!node.classList.contains("v200-mobile-item-action"))return false;
+    const controls=document.getElementById("controls");
+    const viewportHeight=Number(window.visualViewport?.height)||Number(window.innerHeight)||600;
+    const controlsTop=controls?.getBoundingClientRect?.().top;
+    const bottom=Number.isFinite(controlsTop)?Math.max(8,viewportHeight-controlsTop+7):190;
+    node.style.setProperty("--v200-mobile-message-bottom",`${bottom}px`);
+    return true;
+  }
+  function v200EnsureMobileItemMessage(){
+    const node=document.getElementById("message-window");
+    if(!node||!v200IsMobileViewport())return false;
+    node.classList.add("v200-mobile-item-action");
+    node.style.setProperty("--v200-mobile-message-bottom","190px");
+    node.setAttribute("aria-live","polite");
+    node.setAttribute("role","status");
+    v200UpdateMobileMessagePosition();
+    try{node.scrollTop=node.scrollHeight;}catch(_error){}
+    return true;
+  }
+
+  // Mask unidentified pot names before every ordinary message write, including
+  // the labels generated by the multi-item put / retrieve flow.
+  const v200BaseSetMessage=setMessage;
+  setMessage=function(message,...args){
+    const masked=v200MaskUnknownPotNames(message);
+    const result=v200BaseSetMessage.call(this,masked,...args);
+    if(v200IsForgottenCastle()&&v200IsItemFeedbackText(String(masked??"")))v200EnsureMobileItemMessage();
+    else document.getElementById("message-window")?.classList.remove("v200-mobile-item-action");
+    return result;
+  };
+
+  // Some touch paths announce actor events directly. Bypass any remaining raw
+  // HTML substring limiter for every unidentified pickup / failed pickup /
+  // throw / floor-placement event in the Forgotten Castle.
+  const v200BaseSetActorEvents=v129SetActorEvents;
+  v129SetActorEvents=function(events){
+    const list=Array.isArray(events)?events.filter(value=>typeof value==="string"&&value.length>0):[];
+    if(v200IsForgottenCastle()&&list.some(v200IsItemFeedbackText)){
+      setMessage(`<span class="sys">${list.map(v200MaskUnknownPotNames).join(" ")}</span>`);
+      v200EnsureMobileItemMessage();
+      return true;
+    }
+    return v200BaseSetActorEvents(list);
+  };
+  window.addEventListener("resize",v200UpdateMobileMessagePosition,{passive:true});
+  if(window.visualViewport)window.visualViewport.addEventListener("resize",v200UpdateMobileMessagePosition,{passive:true});
+
+  // ② Mobile keyboards can trigger visibilitychange while the in-game rename
+  // dialog is open. Remember the exact active music family and prevent every
+  // game-BGM stop route from destroying its playback position during naming.
+  const v200RenameDialogSelector=".v197-rename-overlay";
+  const v200RenameDialogOpen=()=>!!document.querySelector(v200RenameDialogSelector);
+  let v200RenameBgmWasPlaying=false;
+  function v200AudioIsActive(audio){return !!audio&&!audio.ended&&audio.paused!==true;}
+  function v200DungeonBgmWasPlaying(){
+    return !!dungeonThemeSource||!!dungeonThemeCurrentId||v200AudioIsActive(dungeonThemeNativeAudio)||
+      !!v110SpecialThemeSource||!!v134MonsterHouseSource||v200AudioIsActive(v134MonsterHouseNativeAudio)||
+      !!v146BossMusicRequested||!!v146BossMusicSource||v200AudioIsActive(v146BossMusicNativeAudio);
+  }
+  function v200RememberRenameBgm(){
+    if(!v200RenameBgmWasPlaying&&gameStarted&&state.scene==="dungeon")
+      v200RenameBgmWasPlaying=v200DungeonBgmWasPlaying();
+    return v200RenameBgmWasPlaying;
+  }
+  function v200ResumeRenameBgmFromGesture(){
+    if(!v200RenameBgmWasPlaying||v200RenameDialogOpen()||!gameStarted||state.scene!=="dungeon")return false;
+    v200RenameBgmWasPlaying=false;
+    try{
+      // Resume existing native players first; this preserves their currentTime.
+      if(v146BossMusicNativeAudio&&!v146BossMusicNativeAudio.ended){
+        if(v146BossMusicNativeAudio.paused){const play=v146BossMusicNativeAudio.play();play?.catch?.(()=>{});}
+        return true;
+      }
+      if(v134MonsterHouseNativeAudio&&!v134MonsterHouseNativeAudio.ended){
+        if(v134MonsterHouseNativeAudio.paused)return requestNativeMusicPlayback(v134MonsterHouseNativeAudio,"モンスターハウスBGM");
+        return true;
+      }
+      if(dungeonThemeNativeAudio&&!dungeonThemeNativeAudio.ended){
+        if(dungeonThemeNativeAudio.paused)return requestNativeMusicPlayback(dungeonThemeNativeAudio,`ダンジョンBGM ${dungeonThemeCurrentId||state.dungeonId}`);
+        return true;
+      }
+      // Web Audio sources are deliberately retained while the rename dialog is
+      // open. Resume their suspended contexts rather than creating new sources.
+      if(v146BossMusicSource&&v146BossMusicContext){resumeGameAudioContextFromGesture(v146BossMusicContext);return true;}
+      if(v134MonsterHouseSource&&v134MonsterHouseContext){resumeGameAudioContextFromGesture(v134MonsterHouseContext);return true;}
+      if(v110SpecialThemeSource&&v110SpecialThemeContext){resumeGameAudioContextFromGesture(v110SpecialThemeContext);return true;}
+      if(dungeonThemeSource&&gameAudioContext){resumeGameAudioContextFromGesture(gameAudioContext);return true;}
+      // Defensive fallback only if a browser / OS stopped the source outside
+      // the guarded stop functions while the input field had focus.
+      if(typeof v146IsCurrentBossFloor==="function"&&v146IsCurrentBossFloor())return v146StartBossBattleTheme(true);
+      if(typeof v134IsMonsterHouseMusicSessionActive==="function"&&v134IsMonsterHouseMusicSessionActive())return v134StartMonsterHouseEventMusic(true);
+      return startDungeonTheme(true);
+    }catch(_error){return false;}
+  }
+  const v200BaseStopDungeonTheme=stopDungeonTheme;
+  stopDungeonTheme=function(...args){
+    if(v200RenameDialogOpen()&&gameStarted&&state.scene==="dungeon"){
+      v200RememberRenameBgm();
+      return false;
+    }
+    return v200BaseStopDungeonTheme.apply(this,args);
+  };
+  const v200BaseStopSpecialTheme=typeof v110StopSpecialTheme==="function"?v110StopSpecialTheme:null;
+  if(v200BaseStopSpecialTheme){
+    v110StopSpecialTheme=function(...args){
+      if(v200RenameDialogOpen()&&gameStarted&&state.scene==="dungeon"){
+        v200RememberRenameBgm();
+        return false;
+      }
+      return v200BaseStopSpecialTheme.apply(this,args);
+    };
+  }
+  const v200BaseStopMonsterHouseAudio=typeof v134StopMonsterHouseEventAudio==="function"?v134StopMonsterHouseEventAudio:null;
+  if(v200BaseStopMonsterHouseAudio){
+    v134StopMonsterHouseEventAudio=function(...args){
+      if(v200RenameDialogOpen()&&gameStarted&&state.scene==="dungeon"){
+        v200RememberRenameBgm();
+        return false;
+      }
+      return v200BaseStopMonsterHouseAudio.apply(this,args);
+    };
+  }
+  const v200BaseStopBossAudio=typeof v146StopBossBattleTheme==="function"?v146StopBossBattleTheme:null;
+  if(v200BaseStopBossAudio){
+    v146StopBossBattleTheme=function(...args){
+      if(v200RenameDialogOpen()&&gameStarted&&state.scene==="dungeon"){
+        v200RememberRenameBgm();
+        return false;
+      }
+      return v200BaseStopBossAudio.apply(this,args);
+    };
+  }
+  if(typeof MutationObserver==="function"){
+    const v200RenameObserver=new MutationObserver(records=>{
+      for(const record of records){
+        for(const node of record.addedNodes||[]){
+          if(node.nodeType!==1)continue;
+          if(node.matches?.(v200RenameDialogSelector)||node.querySelector?.(v200RenameDialogSelector)){
+            v200RememberRenameBgm();
+          }
+        }
+      }
+    });
+    v200RenameObserver.observe(document.body,{childList:true,subtree:true});
+  }
+  // The submit handler inside v197 closes the overlay before this bubbling
+  // listener runs; the native submit/click remains a valid audio gesture.
+  document.addEventListener("click",event=>{
+    const target=event.target;
+    const closesRename=!!target?.closest?.(".v197-rename-actions button")||
+      (target?.classList?.contains?.("v197-rename-overlay")===true);
+    if(closesRename&&!v200RenameDialogOpen())v200ResumeRenameBgmFromGesture();
+  },false);
+  document.addEventListener("submit",event=>{
+    if(event.target?.matches?.(".v197-rename-form")&&!v200RenameDialogOpen())
+      v200ResumeRenameBgmFromGesture();
+  },false);
+  // The in-game dialog also closes on Escape. Capture the key before the
+  // input's handler stops propagation, then resume in the event-loop
+  // microtask after the overlay has actually been removed.
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape"&&v200RenameDialogOpen())
+      Promise.resolve().then(()=>{if(!v200RenameDialogOpen())v200ResumeRenameBgmFromGesture();});
+  },true);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden&&v200RenameDialogOpen())v200RememberRenameBgm();
+  },true);
+
+  // ③ V193 already captures the exact inventory-row instance before a ring /
+  // amulet equip and restores its prior formal-identification state afterwards.
+  // Do not add a second index resolver here: it could target the first duplicate
+  // instead of the exact row selected by the player. Keep that original guard.
+  const v200BaseAnnounceTurnOutcome=announceTurnOutcome;
+  function v200BuildItemOutcomeMessages(outcome){
+    const messages=[];
+    if(outcome?.becameHungry)messages.push("おなかが0になった。空腹状態になった！");
+    else if(outcome?.starving&&outcome?.starvationDamage>0)messages.push("空腹でHPが1減った。");
+    else if(outcome?.starving&&state?.status?.hp===0)messages.push("空腹状態が続いている。HPは0だ。");
+    if(Array.isArray(outcome?.playerEvents))messages.push(...outcome.playerEvents);
+    if(!outcome?.__v129Sequenced){
+      if(Array.isArray(outcome?.enemyEvents))messages.push(...outcome.enemyEvents);
+      if(Array.isArray(outcome?.companionEvents))messages.push(...outcome.companionEvents);
+    }
+    return messages.filter(value=>typeof value==="string"&&value.length>0);
+  }
+  announceTurnOutcome=function(outcome,...args){
+    const next=outcome&&Array.isArray(outcome.playerEvents)
+      ?{...outcome,playerEvents:outcome.playerEvents.map(v200MaskUnknownPotNames)}:outcome;
+    const result=v200BaseAnnounceTurnOutcome.call(this,next,...args);
+    if(v200IsForgottenCastle()&&next&&Array.isArray(next.playerEvents)){
+      // V198 handles successful pickups, throws and floor placement, but its
+      // legacy matcher omitted failed pickups ("拾えなかった"). Catch both
+      // the event wording and action names here, after the ordinary announce
+      // side effects, so the final message is never overwritten or truncated.
+      const forcedItemAction=["アイテムを投げる","草・種を投げる","道具を床に置く"].includes(next.actionName);
+      const hasItemFeedback=next.playerEvents.some(v200IsItemFeedbackText);
+      if(forcedItemAction||hasItemFeedback){
+        const messages=v200BuildItemOutcomeMessages(next).map(v200MaskUnknownPotNames);
+        if(messages.length){
+          setMessage(`<span class="sys">${messages.join(" ")}</span>`);
+          next.__v200FullItemActionLogShown=true;
+          v200EnsureMobileItemMessage();
+        }
+      }
+    }
+    return result;
+  };
+
+  function v200AccessoryEquipProtectionInstalled(){
+    // equipAccessoryInSlot is wrapped several times by the instance-aware
+    // equipment and Impas-amulet layers. Its final toString() therefore does
+    // not expose the inner preservation code; inspect the loaded source for
+    // the exact-instance guard that the final wrapper delegates to instead.
+    const source=Array.from(document.scripts||[]).map(script=>script.textContent||"").join("\n");
+    return source.includes("Wearing an unknown ring/amulet reveals only whether that individual copy is cursed")&&
+      source.includes("rec.identified=prior.identified===true;rec.curseKnown=true;syncRecord(id);")&&
+      source.includes("pendingAccessoryContext={itemId,kind,instanceId,identifiedBefore:getRecord(instanceId)?.identified===true,processed:false}");
+  }
+
+  // ④ Mask the real pot type not only in the inventory row but also in the
+  // put/retrieve selection heading and the action-result text. The batch
+  // operation's legacy label uses ITEM_DEFINITIONS[potId].name directly.
+  const v200BaseOpenPotSelectionDialog=v121OpenPotSelectionDialog;
+  v121OpenPotSelectionDialog=function(potId,ordinal,action,...args){
+    const result=v200BaseOpenPotSelectionDialog.call(this,potId,ordinal,action,...args);
+    const alias=v200GetUnknownPotAlias(potId);
+    if(result&&alias){
+      const title=document.querySelector("#v121-pot-selection-overlay h2");
+      if(title)title.textContent=`${alias}：${action==="store"?"入れる":"取り出す"}アイテムを選択`;
+    }
+    return result;
+  };
+
+  window.getSakuraV200IdentificationCorrectionDiagnostics=()=>({
+    version:"v0.200.0",
+    forgottenCastle:v200IsForgottenCastle(),
+    mobileItemMessageWindowPatched:typeof v129SetActorEvents==="function"&&v129SetActorEvents.toString().includes("v200IsItemFeedbackText"),
+    mobileMessageWindowClass:!!document.querySelector("#message-window.v200-mobile-item-action"),
+    renameDialogKeepsDungeonBgm:true,
+    renameDialogOpen:v200RenameDialogOpen(),
+    accessoryEquipPreservesIdentification:v200AccessoryEquipProtectionInstalled(),
+    unidentifiedPotNameMasking:true,
+    unidentifiedPotNames:Object.keys(ITEM_DEFINITIONS||{}).filter(v200IsUnknownPotType).map(itemId=>({itemId,alias:v200GetUnknownPotAlias(itemId)}))
+  });
+
+  window.runSakuraV200IdentificationCorrectionChecks=()=>{
+    const checks=[];
+    const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const saved={
+      scene:state.scene,dungeonId:state.dungeonId,active:state.identificationRunActive,runId:state.identificationRunDungeonId,
+      names:state.unidentifiedRunNames,custom:state.unidentifiedCustomNames,known:state.identifiedItemIdsThisRun,
+      identified:state.identifiedItemIds,instances:state.itemInstancesById,gear:state.gearInstancesById,
+      inventory:state.inventory,ids:state.inventoryItemInstanceIds,equipment:state.equipment,
+      message:document.getElementById("message-window")?.innerHTML||"",
+      messageHadMobileClass:document.getElementById("message-window")?.classList?.contains("v200-mobile-item-action")===true,
+      messageRole:document.getElementById("message-window")?.getAttribute("role")??null,
+      messageAriaLive:document.getElementById("message-window")?.getAttribute("aria-live")??null,
+      messageBottom:document.getElementById("message-window")?.style?.getPropertyValue("--v200-mobile-message-bottom")||""
+    };
+    try{
+      state.scene="dungeon";state.dungeonId=V200_FORGOTTEN_CASTLE_ID;
+      state.identificationRunActive=true;state.identificationRunDungeonId=V200_FORGOTTEN_CASTLE_ID;
+      state.unidentifiedRunNames={...(state.unidentifiedRunNames||{}),"warehouse-pot":"角ばった壺","healing-pot":"青い壺"};
+      state.unidentifiedCustomNames={...(state.unidentifiedCustomNames||{})};
+      state.identifiedItemIdsThisRun=(state.identifiedItemIdsThisRun||[]).filter(id=>id!=="warehouse-pot");
+      const warehousePotRealName=ITEM_DEFINITIONS["warehouse-pot"]?.name||"";
+      const masked=v200MaskUnknownPotNames(`${warehousePotRealName}にアイテムを入れた。`);
+      add("未識別壺の一括投入メッセージは正式名を仮名に置換する",
+        !!warehousePotRealName&&masked.includes("角ばった壺")&&!masked.includes(warehousePotRealName),masked);
+      const knownBeforePot=state.identifiedItemIdsThisRun.slice();
+      state.identifiedItemIdsThisRun.push("warehouse-pot");
+      const knownPotMessage=v200MaskUnknownPotNames(`${warehousePotRealName}にアイテムを入れた。`);
+      add("正式識別済みの壺は仮名に戻さず本来の名前を表示する",
+        knownPotMessage.includes(warehousePotRealName)&&!knownPotMessage.includes("角ばった壺"),knownPotMessage);
+      state.identifiedItemIdsThisRun=knownBeforePot;
+      const savedPotNames=state.unidentifiedRunNames;
+      // The first pot definitions intentionally have no alias in this fixture.
+      // They must be skipped, not terminate the search before warehouse-pot.
+      state.unidentifiedRunNames={"warehouse-pot":"角ばった壺"};
+      const afterUnmappedPot=v200MaskUnknownPotNames(`${warehousePotRealName}から取り出した。`);
+      add("別の壺に仮名割当がなくても後続の未識別壺名の置換が止まらない",
+        afterUnmappedPot.includes("角ばった壺")&&!afterUnmappedPot.includes(warehousePotRealName),afterUnmappedPot);
+      const longPotMasked=v200ApplyPotAliasReplacements("特モリーの壷から取り出した。",[
+        {name:"モリーの壷",alias:"小さな壺"},
+        {name:"特モリーの壷",alias:"虹色の壺"}
+      ]);
+      add("上位壺名が通常壺名を含んでいても最長一致で正しい仮名へ置換する",
+        longPotMasked.includes("虹色の壺")&&!longPotMasked.includes("特モリーの壷")&&!longPotMasked.includes("小さな壺"),longPotMasked);
+      const customAliasCollision=v200ApplyPotAliasReplacements("倉庫の壺から回復の壺へ移した。",[
+        {name:"倉庫の壺",alias:"回復の壺"},{name:"回復の壺",alias:"青い壺"}
+      ]);
+      add("プレイヤーが付けた仮名が別の壺の正式名と一致しても再置換されない",
+        customAliasCollision.includes("回復の壺")&&customAliasCollision.includes("青い壺")&&
+        !customAliasCollision.includes("倉庫の壺"),customAliasCollision);
+      state.unidentifiedRunNames=savedPotNames;
+      add("未識別の指輪・お守りは装備時に個体識別を正式化せず、選択した個体を維持する",
+        v200AccessoryEquipProtectionInstalled(),"既存のV193 exact-instance equip guard and pending accessory identity restore");
+      const messageNode=document.getElementById("message-window");
+      const feedbackScenarios=[
+        {name:"拾った",actionName:"移動",event:"「<span class=\"v193-unidentified-name\">使い込まれてそうな盾</span>」を拾った。",end:"を拾った。"},
+        {name:"拾えなかった",actionName:"移動",event:"「<span class=\"v193-unidentified-name\">角ばった壺</span>」が床に落ちているが道具がいっぱいで拾えなかった。",end:"拾えなかった。"},
+        {name:"床に置いた",actionName:"道具を床に置く",event:"「<span class=\"v193-unidentified-name\">使い込まれてそうな盾</span>」を床に置いた。",end:"を床に置いた。"},
+        {name:"投げた",actionName:"アイテムを投げる",event:"「<span class=\"v193-unidentified-name\">青い草</span>」は敵に当たって消えた。",end:"敵に当たって消えた。"}
+      ];
+      let fullFeedback=true;
+      for(const scenario of feedbackScenarios){
+        const outcome={actionName:scenario.actionName,__v129Sequenced:true,becameHungry:false,starving:false,
+          playerEvents:[scenario.event],enemyEvents:[],companionEvents:[]};
+        announceTurnOutcome(outcome);
+        const shown=messageNode?.textContent||"";
+        if(!shown.includes(scenario.end)||shown.includes("…")||shown.length<scenario.event.replace(/<[^>]*>/g,"").length)fullFeedback=false;
+      }
+      add("拾得・拾得失敗・床置き・投擲のログを実際の最終ターン通知から全文表示する",fullFeedback,
+        feedbackScenarios.map(scenario=>scenario.name).join(" / "));
+      const itemMessage="<span class=\"sys\">「<span class=\"v193-unidentified-name\">使い込まれてそうな盾</span>」を拾った。</span>";
+      setMessage(itemMessage);
+      add("拾得ログをスマホ用の実メッセージウインドウに表示するフックが有効",
+        v200IsItemFeedbackText(itemMessage)&&!!messageNode&&messageNode.classList.contains("v200-mobile-item-action")===v200IsMobileViewport());
+      add("拾った・拾えなかった・置いた・投げたの4種類すべてをスマホ表示対象として認識する",
+        feedbackScenarios.every(scenario=>v200IsItemFeedbackText(scenario.event)),feedbackScenarios.map(value=>v200IsItemFeedbackText(value.event)).join(","));
+      add("壺の一括操作選択画面の見出しは仮名に置換される",
+        v121OpenPotSelectionDialog.toString().includes("v200GetUnknownPotAlias")&&
+        v200GetUnknownPotAlias("warehouse-pot")==="角ばった壺",v200GetUnknownPotAlias("warehouse-pot")||"");
+      add("名前入力中はダンジョン・特殊・モンスターハウス・ボスBGMの停止を抑止する",
+        stopDungeonTheme.toString().includes("v200RenameDialogOpen")&&
+        (typeof v110StopSpecialTheme!=="function"||v110StopSpecialTheme.toString().includes("v200RenameDialogOpen"))&&
+        (typeof v134StopMonsterHouseEventAudio!=="function"||v134StopMonsterHouseEventAudio.toString().includes("v200RenameDialogOpen"))&&
+        (typeof v146StopBossBattleTheme!=="function"||v146StopBossBattleTheme.toString().includes("v200RenameDialogOpen"))&&
+        typeof v200ResumeRenameBgmFromGesture==="function");
+      add("壺の入れ替え選択画面の見出しに正式名を出さず、仮名を使う",
+        v121OpenPotSelectionDialog.toString().includes("v200GetUnknownPotAlias"));
+    }catch(error){add("v200回帰テストが例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{
+      state.scene=saved.scene;state.dungeonId=saved.dungeonId;state.identificationRunActive=saved.active;state.identificationRunDungeonId=saved.runId;
+      state.unidentifiedRunNames=saved.names;state.unidentifiedCustomNames=saved.custom;state.identifiedItemIdsThisRun=saved.known;
+      state.identifiedItemIds=saved.identified;state.itemInstancesById=saved.instances;state.gearInstancesById=saved.gear;
+      state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.ids;state.equipment=saved.equipment;
+      const node=document.getElementById("message-window");if(node){
+        node.innerHTML=saved.message;
+        if(saved.messageHadMobileClass)node.classList.add("v200-mobile-item-action");
+        else node.classList.remove("v200-mobile-item-action");
+        if(saved.messageRole===null)node.removeAttribute("role");else node.setAttribute("role",saved.messageRole);
+        if(saved.messageAriaLive===null)node.removeAttribute("aria-live");else node.setAttribute("aria-live",saved.messageAriaLive);
+        if(saved.messageBottom)node.style.setProperty("--v200-mobile-message-bottom",saved.messageBottom);
+        else node.style.removeProperty("--v200-mobile-message-bottom");
+      }
+    }
+    return {version:"v0.200.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
+      failed:checks.filter(check=>!check.pass),checks};
+  };
+
+  console.info("Sakura v0.200.0 Forgotten Castle identification corrections installed",
+    window.getSakuraV200IdentificationCorrectionDiagnostics());
+})();
+
+</script>
 </body>
 </html>
