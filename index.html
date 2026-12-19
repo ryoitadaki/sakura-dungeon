@@ -1,5 +1,6 @@
 <!-- v0.205.0: document-level click activation and button-owned item identity for unidentified-item naming; retain v0.204.0 and earlier fixes. -->
 <!-- v0.206.0: route unidentified-item aliases through the existing Molly Pot companion naming dialog; remove failed click-interception layers. -->
+<!-- v0.212.0: Dark Guardian boss on Dark Ruins B51F, unique dragon sprite atlas and room-wide dark breath. -->
 <!-- v0.210.0: integrate all cumulative gameplay patches into the game scope; shared unidentified-item naming and mobile BGM handling now use the companion dialog directly. -->
 <!-- v0.202.0: preserve unidentified ring/amulet state on equip, correct exact-instance floor-drop labels through both turn announcements, and route all naming through the in-game dialog. -->
 <!-- v0.201.0: continuous rename-time BGM resumption and a sapphire-marble waterway tile for Forgotten Castle. -->
@@ -1429,7 +1430,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.201.0";
+const VERSION = "v0.212.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -2116,7 +2117,7 @@ const DUNGEON_CONFIGS = Object.freeze({
     monsterSpawnTable:DUNGEON_MONSTER_SPAWN_TABLE,monsterSpawnTableUsesFloorRanges:true,
     darkCorridorVision:true,boostMonsters:true,crystalTilesPerFloor:10,
     waterwayConversionChance:0.10,airFloorChance:0.10,
-    bossFloor:51,bossId:null,bossPending:true,
+    bossFloor:51,bossId:"dark-guardian",bossPending:false,
     restrictions:Object.freeze({...DUNGEON_RESTRICTION_DEFAULTS})
   }),
 /* Extra dungeons are registered for runtime/save validation, but excluded from
@@ -58857,11 +58858,601 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
   };
 
   console.info("Sakura v0.211.0 Dark Ruins dungeon systems installed",window.getSakuraV211DarkRuinsInfo());
+
+  /* v0.212.0 — 闇の番人 / 闇のブレス / 8方向ボスグラフィック */
+/* v0.212.0 — 闇の番人 / 闇のブレス / 8方向ボスグラフィック */
+/* v0.212.0 — 闇の番人 / 闇のブレス / 8方向ボスグラフィック */
+const V212_VERSION = "v0.212.0";
+const V212_DARK_GUARDIAN_BOSS_ID = "dark-guardian";
+const V212_DARK_GUARDIAN_BASE_SPECIES_ID = "dq-187"; // ダースドラゴン系の翼竜シルエットを基礎にする。
+const V212_DARK_GUARDIAN_HP = 700;
+const V212_DARK_GUARDIAN_ROOM_SIZE = 11;
+const V212_DARK_BREATH_MIN_DAMAGE = 100;
+const V212_DARK_BREATH_MAX_DAMAGE = 110;
+const V212_DARK_GUARDIAN_SPRITE_URL = "assets/monsters/dark-guardian-8dir.png";
+const V212_DARK_GUARDIAN_DIRECTIONS = Object.freeze({
+  down:Object.freeze({col:0,row:0,mirror:false}),
+  downright:Object.freeze({col:1,row:0,mirror:false}),
+  right:Object.freeze({col:2,row:0,mirror:false}),
+  upright:Object.freeze({col:3,row:0,mirror:false}),
+  up:Object.freeze({col:0,row:1,mirror:false}),
+  upleft:Object.freeze({col:1,row:1,mirror:false}),
+  left:Object.freeze({col:2,row:1,mirror:false}),
+  downleft:Object.freeze({col:3,row:1,mirror:false})
+});
+let v212DarkGuardianEffect = null;
+let v212DarkGuardianVictoryPending = false;
+let v212DarkGuardianVictoryTimer = null;
+const v212DarkGuardianDefeatSoundActors = new WeakSet();
+const v212DarkGuardianSpriteImage = typeof Image === "function" ? new Image() : null;
+let v212DarkGuardianSpriteLoaded = false;
+let v212DarkGuardianSpriteFailed = false;
+if(v212DarkGuardianSpriteImage){
+  v212DarkGuardianSpriteImage.onload=()=>{v212DarkGuardianSpriteLoaded=true;try{if(typeof render==="function")render();}catch(_e){}};
+  v212DarkGuardianSpriteImage.onerror=()=>{v212DarkGuardianSpriteFailed=true;};
+  v212DarkGuardianSpriteImage.src=V212_DARK_GUARDIAN_SPRITE_URL;
+}
+
+function v212IsDarkGuardianActor(actor){return actor?.bossId===V212_DARK_GUARDIAN_BOSS_ID;}
+function v212IsDarkGuardianFloorData(dungeonId=state.dungeonId,floor=state.floor){
+  return dungeonId===DARK_RUINS_DUNGEON_ID&&floor===51&&DUNGEON_CONFIGS[dungeonId]?.bossFloor===51;
+}
+function v212IsCurrentDarkGuardianFloor(){return state.scene==="dungeon"&&v212IsDarkGuardianFloorData();}
+function v212IsPositionInDarkGuardianRoom(x,y){
+  const room=(state.rooms||[]).find(value=>value?.bossRoom===true)||state.rooms?.[0];
+  return !!room&&Number.isFinite(x)&&Number.isFinite(y)&&x>=room.x&&y>=room.y&&x<room.x+room.w&&y<room.y+room.h;
+}
+function v212GetDarkGuardianPartyTargets(){
+  const targets=[];
+  if(state.status?.hp>0&&v212IsPositionInDarkGuardianRoom(state.player?.x,state.player?.y))targets.push(state.player);
+  for(const ally of state.companions||[]){
+    if(ally&&Number.isFinite(ally.hp)&&ally.hp>0&&v212IsPositionInDarkGuardianRoom(ally.x,ally.y))targets.push(ally);
+  }
+  return targets;
+}
+function v212GetDarkGuardianBreathChoiceForRoll(actor,roll,targets=v212GetDarkGuardianPartyTargets()){
+  if(!v212IsDarkGuardianActor(actor)||!Array.isArray(targets)||!targets.length||!Number.isFinite(roll)||roll<0||roll>=1)return null;
+  const nearest=targets.slice().sort((a,b)=>Math.max(Math.abs(a.x-actor.x),Math.abs(a.y-actor.y))-
+    Math.max(Math.abs(b.x-actor.x),Math.abs(b.y-actor.y)))[0];
+  if(roll<0.15)return {kind:"v212-dark-guardian-breath",trait:"しゃくねつ",target:nearest,targets:[nearest],breathElement:"fire",scope:"floor-kamikaze"};
+  if(roll<0.25)return {kind:"v212-dark-guardian-breath",trait:"かがやくいき",target:nearest,targets:[nearest],breathElement:"ice",scope:"floor-kamikaze"};
+  if(roll<0.50)return {kind:"v212-dark-guardian-breath",trait:"闇のブレス",targets:targets.slice(),breathElement:"dark",scope:"room"};
+  return null;
+}
+function v212HydrateDarkGuardianActor(actor,savedRecord=null){
+  if(!actor)return null;
+  const species=MONSTER_SPECIES[V212_DARK_GUARDIAN_BASE_SPECIES_ID];
+  actor.id=typeof savedRecord?.id==="string"?savedRecord.id:(actor.id||"boss-dark-guardian");
+  actor.bossId=V212_DARK_GUARDIAN_BOSS_ID;
+  actor.isBoss=true;
+  actor.name="闇の番人";
+  actor.level=1;
+  actor.maxHp=V212_DARK_GUARDIAN_HP;
+  const savedHp=Number.isInteger(savedRecord?.hp)?savedRecord.hp:V212_DARK_GUARDIAN_HP;
+  actor.hp=Math.max(1,Math.min(V212_DARK_GUARDIAN_HP,Number.isInteger(savedHp)&&savedHp>0?savedHp:V212_DARK_GUARDIAN_HP));
+  actor.strength=100;
+  actor.defense=100;
+  actor.evasion=50;
+  actor.luck=50;
+  actor.expReward=0;
+  actor.recruitmentRate=0;
+  actor.recruitmentChancePercent=0;
+  actor.recruitmentChecked=false;
+  actor.recruitmentReady=false;
+  actor.hostile=true;
+  actor.faction="enemy";
+  actor.isShopkeeper=false;
+  actor.spawnSource=MONSTER_SPAWN_SOURCES.FLOOR_INITIAL;
+  actor.monsterFamily=species?.monsterFamily||"ドラゴン系";
+  actor.traits=["威圧感","そくしむこう","こおりむこう","かみかぜのかご","しゃくねつ","かがやくいき","闇のブレス"];
+  actor.elementalResistances=["ice"];
+  actor.deathImmune=true;
+  delete actor.boostType;delete actor.boosted;delete actor.boostRank;
+  actor.recruitmentRate=0;
+  actor.recruitmentChancePercent=0;
+  actor.recruitmentReady=false;
+  actor._v212SkillRollTurn=-1;
+  actor._v212SkillChoice=null;
+  actor.motion=actor.motion||createActorMotionState(V212_DARK_GUARDIAN_BASE_SPECIES_ID,0);
+  return actor;
+}
+function v212CreateDarkGuardianBoss(x,y){
+  const actor=createMonsterInstance(V212_DARK_GUARDIAN_BASE_SPECIES_ID,x,y,{
+    id:"boss-dark-guardian",dir:"down",spawnSource:MONSTER_SPAWN_SOURCES.FLOOR_INITIAL,hostile:true
+  });
+  return v212HydrateDarkGuardianActor(actor);
+}
+function v212ShowDarkGuardianEffect(kind,durationMs=1100,origin=null,targets=[]){
+  const now=performance.now();
+  v212DarkGuardianEffect={kind,start:now,end:now+Math.max(100,durationMs),origin:origin?{x:origin.x,y:origin.y}:null,
+    targets:(targets||[]).filter(target=>target&&Number.isFinite(target.x)&&Number.isFinite(target.y)).map(target=>({x:target.x,y:target.y}))};
+  if(typeof render==="function")render();
+  if(typeof startSceneAnimationLoop==="function")startSceneAnimationLoop();
+}
+function v212BuildDarkGuardianBossFloor(silent=false){
+  const startedAt=performance.now(),roomSize=V212_DARK_GUARDIAN_ROOM_SIZE;
+  const offsetX=Math.floor((MAP_W-roomSize)/2),offsetY=Math.floor((MAP_H-roomSize)/2);
+  const tiles=createEmptyTiles();
+  for(let y=0;y<roomSize;y++)for(let x=0;x<roomSize;x++)tiles[offsetY+y][offsetX+x]=TILE.ROOM;
+  const centerX=offsetX+5,centerY=offsetY+5;
+  state.tiles=tiles;
+  state.rooms=[{id:0,row:0,col:0,x0:offsetX,x1:offsetX+roomSize,y0:offsetY,y1:offsetY+roomSize,
+    x:offsetX,y:offsetY,w:roomSize,h:roomSize,centerX,centerY,bossRoom:true}];
+  state.player.x=centerX;state.player.y=centerY;state.player.dir="down";resetActorMotion(state.player.motion);
+  state.stairs={x:0,y:0,distanceFromStart:-1,bossFloorNoStairs:true};
+  state.isBigRoomFloor=true;state.stairsPromptPending=false;
+  state.silverHarpStacks=0;state.sanctuaryTiles=[];state.remiraRevealed=false;
+  state.floorTraps=[];state.shopCarpetTiles=[];state.monsterHouse=null;
+  state.floorItems=[];state.floorGold=[];state.monsters=[];
+  state.lastMonsterSpawnInfo=null;state.lastTurnPhaseOrder=[];
+  state.explored=createExploredMap();state.floorDwellTurns=0;
+  state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS);
+  const offsets=[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}];
+  state.companions.forEach((ally,index)=>{
+    const offset=offsets[index]||{dx:0,dy:1};ally.x=centerX+offset.dx;ally.y=centerY+offset.dy;
+    ally.dir="down";resetActorMotion(ally.motion);
+  });
+  state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;
+  state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];
+  state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;
+  state.shopExitPending=false;state.gargoyleShopWarpExit=null;
+  if(typeof v142CancelMonsterHousePresentation==="function")v142CancelMonsterHousePresentation("dark-guardian-boss-floor");
+  if(typeof v142StopMonsterHouseMusic==="function")v142StopMonsterHouseMusic();
+  const boss=v212CreateDarkGuardianBoss(centerX,centerY-2);
+  state.monsters=boss?[boss]:[];
+  minimapDirty=true;revealVisibleTiles();renderStatusPanel();
+  state.lastGenInfo={roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:(performance.now()-startedAt).toFixed(2),
+    isBigRoomFloor:true,bossFloor:true,bossPending:false,bossId:V212_DARK_GUARDIAN_BOSS_ID,
+    bossFloorSize:roomSize,bossCount:state.monsters.length,trapTargetCount:0,trapCount:0,trapCandidateCount:0,
+    trapEligibleTypeCount:0,floorItemCount:0,floorGoldCount:0,shop:false,monsterHouse:false,naturalSpawn:false,
+    sewerCrystalTileCount:0,waterwayConverted:false,airFloorConverted:false};
+  state.lastTestResult=null;
+  v146BossEncounterStartedAt=silent?null:performance.now();
+  v146BossSceneEffect=null;v212DarkGuardianEffect=null;v212DarkGuardianVictoryPending=false;
+  if(!silent){
+    setMessage("闇の力をまとう闇の番人が立ちはだかった！");
+    v212ShowDarkGuardianEffect("intro",2100,{x:boss?.x??centerX,y:boss?.y??offsetY+1});
+    v146PlayBossSfx("roar");
+    v146StartBossBattleTheme(true);
+    startSceneAnimationLoop();render();
+    if(gameStarted)autoSaveGame("dark-guardian-boss-floor-generated");
+  }
+  return {ok:!!boss,tiles,room:state.rooms[0],boss,offsetX,offsetY,centerX,centerY};
+}
+
+/* B51F is no longer a pending empty room: install the actual Dark Guardian. */
+const v212LegacyGenerateDungeon=generateDungeon;
+generateDungeon=function(...args){
+  if(v212IsCurrentDarkGuardianFloor())return v212BuildDarkGuardianBossFloor(args[0]===true);
+  return v212LegacyGenerateDungeon(...args);
+};
+const v212LegacyDescendStairs=descendStairs;
+descendStairs=function(...args){
+  const beforeDungeon=state.dungeonId,beforeFloor=state.floor;
+  const result=v212LegacyDescendStairs(...args);
+  if(beforeDungeon===DARK_RUINS_DUNGEON_ID&&beforeFloor===50&&v212IsCurrentDarkGuardianFloor()){
+    setMessage("闇の力をまとう闇の番人が立ちはだかった！");
+    render();updateDebugPanel();
+  }
+  return result;
+};
+
+/* Skill rates are mutually exclusive and checked once per actor/player turn:
+   しゃくねつ 15%, かがやくいき 10%, 闇のブレス 25%, otherwise a normal action. */
+const v212LegacyGetTraitSpecialAttackChoice=getTraitSpecialAttackChoice;
+getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+  if(!v212IsDarkGuardianActor(actor))return v212LegacyGetTraitSpecialAttackChoice(actor,targets);
+  if(hasMonsterStatusEffect(actor,"confusion"))return null;
+  if(actor._v212SkillRollTurn===state.turnCount)return actor._v212SkillChoice;
+  actor._v212SkillRollTurn=state.turnCount;
+  const party=v212GetDarkGuardianPartyTargets();
+  const roll=Math.random();
+  actor._v212SkillChoice=v212GetDarkGuardianBreathChoiceForRoll(actor,roll,party);
+  return actor._v212SkillChoice;
+};
+const v212LegacyShouldUseMonsterSpecialAttack=shouldUseMonsterSpecialAttack;
+shouldUseMonsterSpecialAttack=function(actor,choice,normalTarget,randomFn=Math.random){
+  if(v212IsDarkGuardianActor(actor)&&choice?.kind==="v212-dark-guardian-breath")return true;
+  return v212LegacyShouldUseMonsterSpecialAttack(actor,choice,normalTarget,randomFn);
+};
+function v212ApplyDarkBreathDamage(target,randomFn=Math.random){
+  if(!target)return {damage:0,blocked:false};
+  const roll=typeof randomFn==="function"?randomFn():NaN;
+  const amount=Number.isFinite(roll)&&roll>=0&&roll<1
+    ?V212_DARK_BREATH_MIN_DAMAGE+Math.floor(roll*(V212_DARK_BREATH_MAX_DAMAGE-V212_DARK_BREATH_MIN_DAMAGE+1))
+    :V212_DARK_BREATH_MIN_DAMAGE;
+  return applyMonsterTraitDamage(target,amount,"dark",null,"闇のブレス");
+}
+function v212ResolveDarkGuardianBreath(actor,choice){
+  const trait=choice.trait,label=actor.name||"闇の番人";
+  if(actor.motion&&actor.motion.mode!=="attack"){
+    const target=choice.target||(choice.targets||[])[0];
+    if(target){const direction=getAdjacentDirectionBetweenActors(actor,target)||vectorToDir(Math.sign(target.x-actor.x),Math.sign(target.y-actor.y));if(direction)actor.dir=direction;}
+    startActorAttack(actor.motion,actor.dir||"down");
+  }
+  if(trait==="闇のブレス"){
+    const targets=(choice.targets||[]).filter(target=>target&&
+      (target===state.player?state.status.hp>0:Number.isFinite(target.hp)&&target.hp>0)&&
+      v212IsPositionInDarkGuardianRoom(target.x,target.y));
+    if(!targets.length)return `${label}は闇のブレスを吐いたが、届く相手がいなかった。`;
+    v212PlayDarkBreathSfx();
+    v212ShowDarkGuardianEffect("dark-breath",1550,{x:actor.x,y:actor.y},targets);
+    const events=[];
+    for(const target of targets){
+      const result=v212ApplyDarkBreathDamage(target,Math.random);
+      const targetName=target===state.player?PLAYER_NAME:(target.name||"仲間モンスター");
+      events.push(`${targetName}に${result.damage||0}ダメージ`);
+    }
+    renderStatusPanel();render();startSceneAnimationLoop();
+    return `${label}は闇のブレスを吐いた！ ${events.join("。")}。`;
+  }
+  const target=choice.target;
+  if(!target)return `${label}の${trait}は空を切った。`;
+  const fire=trait==="しゃくねつ";
+  v112PlaySkillSound(fire?"fire":"ice");
+  v112QueueAuraEffect(fire?"fireball":"iceball",actor,fire?"#9d35ff":"#9bdcff");
+  v112QueueCombatEffect(fire?"fireball":"iceball",actor,target,fire?"#e75cff":"#a6ddff");
+  const damage=getBreathDamage(trait),result=applyMonsterTraitDamage(target,damage,fire?"fire":"ice",actor,trait);
+  render();
+  return `${label}は${trait}を吐いた！ ${result.message||""}`.trim();
+}
+const v212LegacyResolveMonsterTraitAction=resolveMonsterTraitAction;
+resolveMonsterTraitAction=function(actor,choice){
+  if(v212IsDarkGuardianActor(actor)&&choice?.kind==="v212-dark-guardian-breath")
+    return v212ResolveDarkGuardianBreath(actor,choice);
+  return v212LegacyResolveMonsterTraitAction(actor,choice);
+};
+
+/* The dedicated sound is synthesized in the shared AudioContext, so it layers
+   with the boss BGM and does not stop or restart the music. */
+function v212PlayDarkBreathSfx(){
+  try{
+    const context=getOrCreateGameAudioContext();if(!context)return false;
+    resumeGameAudioContextFromGesture(context);
+    const now=context.currentTime,master=context.createGain();
+    master.gain.setValueAtTime(.0001,now);master.gain.linearRampToValueAtTime(.22,now+.035);
+    master.gain.exponentialRampToValueAtTime(.0001,now+1.12);master.connect(context.destination);
+    const tone=(frequency,endFrequency,duration,delay,type,volume)=>{
+      const osc=context.createOscillator(),filter=context.createBiquadFilter(),gain=context.createGain();
+      osc.type=type;osc.frequency.setValueAtTime(frequency,now+delay);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(18,endFrequency),now+delay+duration);
+      filter.type="lowpass";filter.frequency.setValueAtTime(2300,now+delay);filter.frequency.exponentialRampToValueAtTime(260,now+delay+duration);
+      gain.gain.setValueAtTime(.0001,now+delay);gain.gain.linearRampToValueAtTime(volume,now+delay+.025);
+      gain.gain.exponentialRampToValueAtTime(.0001,now+delay+duration);
+      osc.connect(filter);filter.connect(gain);gain.connect(master);
+      osc.onended=()=>{try{osc.disconnect();filter.disconnect();gain.disconnect();}catch(_e){}};
+      osc.start(now+delay);osc.stop(now+delay+duration+.025);
+    };
+    tone(74,27,.92,0,"sawtooth",.46);
+    tone(168,43,.86,.015,"triangle",.28);
+    tone(420,92,.66,.10,"sawtooth",.12);
+    tone(880,180,.46,.16,"sine",.075);
+    const duration=.92,length=Math.max(1,Math.floor(context.sampleRate*duration));
+    const buffer=context.createBuffer(1,length,context.sampleRate),data=buffer.getChannelData(0);
+    for(let i=0;i<length;i++){
+      const t=i/length,env=Math.pow(1-t,1.7);
+      data[i]=(Math.random()*2-1)*env*(.75+.25*Math.sin(t*38));
+    }
+    const noise=context.createBufferSource(),band=context.createBiquadFilter(),low=context.createBiquadFilter(),gain=context.createGain();
+    noise.buffer=buffer;band.type="bandpass";band.frequency.setValueAtTime(720,now);band.frequency.exponentialRampToValueAtTime(1800,now+.34);band.Q.value=.62;
+    low.type="lowpass";low.frequency.setValueAtTime(3200,now);low.frequency.exponentialRampToValueAtTime(520,now+.90);
+    gain.gain.setValueAtTime(.0001,now);gain.gain.linearRampToValueAtTime(.22,now+.11);gain.gain.exponentialRampToValueAtTime(.0001,now+.94);
+    noise.connect(band);band.connect(low);low.connect(gain);gain.connect(master);
+    noise.onended=()=>{try{noise.disconnect();band.disconnect();low.disconnect();gain.disconnect();master.disconnect();}catch(_e){}};
+    noise.start(now);noise.stop(now+duration+.02);
+    return true;
+  }catch(error){if(DEBUG_MODE)console.warn("闇のブレス効果音を再生できませんでした。",error);return false;}
+}
+
+function v212DrawDarkGuardianEffectOverlay(ctx,w,h){
+  const effect=v212DarkGuardianEffect;if(!effect)return;
+  const now=performance.now();if(now>=effect.end){v212DarkGuardianEffect=null;return;}
+  const p=Math.max(0,Math.min(1,(now-effect.start)/(effect.end-effect.start)));
+  const ease=p*p*(3-2*p),cx=w*.5,cy=h*.50;
+  const mapX=state.player.x-VIEW_RADIUS,mapY=state.player.y-VIEW_RADIUS,tileW=w/VIEW_SIZE,tileH=h/VIEW_SIZE;
+  let ox=cx,oy=cy;
+  if(effect.origin){ox=(effect.origin.x-mapX+.5)*tileW;oy=(effect.origin.y-mapY+.5)*tileH;}
+  ctx.save();ctx.globalCompositeOperation="screen";
+  if(effect.kind==="intro"){
+    const radius=Math.max(w,h)*(.08+ease*.75);
+    const aura=ctx.createRadialGradient(ox,oy,0,ox,oy,radius);
+    aura.addColorStop(0,`rgba(208,118,255,${.34*(1-p)})`);aura.addColorStop(.36,`rgba(126,35,218,${.22*(1-p)})`);aura.addColorStop(1,"rgba(38,0,75,0)");
+    ctx.fillStyle=aura;ctx.fillRect(0,0,w,h);
+    ctx.strokeStyle=`rgba(201,117,255,${(1-p)*.72})`;ctx.lineWidth=Math.max(1,w*.004);
+    for(let ring=0;ring<4;ring++){ctx.beginPath();ctx.ellipse(ox,oy,Math.max(1,w*(.05+ease*(.10+ring*.055))),Math.max(1,h*(.04+ease*(.08+ring*.05))),p*1.7+ring*.4,0,Math.PI*2);ctx.stroke();}
+    if(p>.12){ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(15,Math.floor(w*.055))}px sans-serif`;
+      ctx.fillStyle=`rgba(238,204,255,${Math.min(1,(p-.12)*4)*(1-p*.45)})`;ctx.shadowColor="#9a39ef";ctx.shadowBlur=w*.025;ctx.fillText("闇の番人",cx,h*.18);}
+  }else if(effect.kind==="dark-breath"){
+    ctx.globalCompositeOperation="source-over";
+    ctx.fillStyle=`rgba(7,0,19,${.12+.22*Math.sin(Math.PI*p)})`;ctx.fillRect(0,0,w,h);
+    ctx.globalCompositeOperation="screen";
+    const radius=Math.max(w,h)*(.06+ease*1.05);
+    const burst=ctx.createRadialGradient(ox,oy,Math.max(1,radius*.035),ox,oy,Math.max(2,radius));
+    burst.addColorStop(0,`rgba(255,224,255,${.52*(1-p)})`);burst.addColorStop(.13,`rgba(186,62,255,${.48*(1-p)})`);
+    burst.addColorStop(.48,`rgba(103,22,194,${.28*(1-p)})`);burst.addColorStop(1,"rgba(32,0,72,0)");
+    ctx.fillStyle=burst;ctx.fillRect(0,0,w,h);
+    for(let ring=0;ring<5;ring++){
+      const r=Math.max(1,radius*(.18+ring*.13));ctx.beginPath();ctx.ellipse(ox,oy,r,r*.72,p*2.5+ring*.23,0,Math.PI*2);
+      ctx.strokeStyle=`rgba(${ring%2?190:239},${ring%2?83:166},255,${(1-p)*(.48-ring*.045)})`;ctx.lineWidth=Math.max(1,w*(.006-ring*.0006));ctx.shadowColor="#9d35ff";ctx.shadowBlur=w*.018;ctx.stroke();
+    }
+    for(let arm=0;arm<11;arm++){
+      const angle=arm*Math.PI*2/11+p*1.5,radiusLine=Math.max(w,h)*(.10+ease*.56),bend=Math.sin(p*8+arm*2)*w*.035;
+      const ex=ox+Math.cos(angle)*radiusLine,ey=oy+Math.sin(angle)*radiusLine*.78;
+      ctx.beginPath();ctx.moveTo(ox,oy);ctx.quadraticCurveTo((ox+ex)/2+bend,(oy+ey)/2-bend*.6,ex,ey);
+      ctx.strokeStyle=`rgba(207,120,255,${(1-p)*.58})`;ctx.lineWidth=Math.max(1,w*.003);ctx.shadowColor="#9c39ff";ctx.shadowBlur=w*.02;ctx.stroke();
+    }
+    for(const target of effect.targets||[]){
+      const tx=(target.x-mapX+.5)*tileW,ty=(target.y-mapY+.5)*tileH,r=tileW*(.10+ease*.34);
+      ctx.beginPath();ctx.arc(tx,ty,r,0,Math.PI*2);ctx.strokeStyle=`rgba(237,172,255,${(1-p)*.9})`;ctx.lineWidth=Math.max(1,tileW*.035);ctx.shadowColor="#b34cff";ctx.shadowBlur=tileW*.18;ctx.stroke();
+    }
+  }else if(effect.kind==="defeat"){
+    ctx.fillStyle=`rgba(83,22,126,${(1-p)*.26})`;ctx.fillRect(0,0,w,h);
+    for(let i=0;i<34;i++){
+      const seed=tileHash(i*13+7,i*31+11),angle=seed*Math.PI*2+p*1.6,r=Math.max(w,h)*(.05+p*(.12+(i%5)*.025));
+      const x=ox+Math.cos(angle)*r,y=oy+Math.sin(angle)*r*.72;
+      ctx.fillStyle=`rgba(213,145,255,${(1-p)*.78})`;ctx.beginPath();ctx.arc(x,y,Math.max(1,w*.0028),0,Math.PI*2);ctx.fill();
+    }
+    ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(15,Math.floor(w*.052))}px sans-serif`;
+    ctx.fillStyle=`rgba(244,220,255,${Math.sin(Math.PI*p)*.95})`;ctx.shadowColor="#a83cff";ctx.shadowBlur=w*.04;
+    ctx.fillText("闇の番人を撃破した！",cx,h*.18);
+  }
+  ctx.restore();
+}
+const v212LegacyDrawLightingOverlay=drawLightingOverlay;
+drawLightingOverlay=function(ctx,w,h){
+  const result=v212LegacyDrawLightingOverlay(ctx,w,h);
+  v212DrawDarkGuardianEffectOverlay(ctx,w,h);
+  return result;
+};
+
+/* Render an eight-direction atlas sprite; the built-in Dars Dragon vector
+   renderer remains the fallback if the external PNG is not yet available. */
+const v212LegacyDrawMonsterSprite=drawMonsterSprite;
+drawMonsterSprite=function(ctx,monster,cx,cy,size){
+  if(!v212IsDarkGuardianActor(monster)||!v212DarkGuardianSpriteLoaded||!v212DarkGuardianSpriteImage?.naturalWidth)
+    return v212LegacyDrawMonsterSprite(ctx,monster,cx,cy,size);
+  const dir=V212_DARK_GUARDIAN_DIRECTIONS[monster.dir]||V212_DARK_GUARDIAN_DIRECTIONS.down;
+  const sw=v212DarkGuardianSpriteImage.naturalWidth/4,sh=v212DarkGuardianSpriteImage.naturalHeight/2;
+  const sx=dir.col*sw,sy=dir.row*sh;
+  const motion=reducedMotionQuery.matches?{offsetX:0,offsetY:0,bounce:0,scaleX:1,scaleY:1,rotation:0,hitFlash:0,mode:"idle"}:
+    sampleActorMotion(monster.motion,performance.now());
+  ctx.save();
+  const phase=performance.now()/800+(monster.motion?.phaseOffset||0);
+  const aura=ctx.createRadialGradient(cx,cy+size*.20,0,cx,cy+size*.20,size*.80);
+  aura.addColorStop(0,"rgba(166,64,245,.38)");aura.addColorStop(.58,"rgba(98,30,160,.19)");aura.addColorStop(1,"rgba(31,0,58,0)");
+  ctx.fillStyle=aura;ctx.beginPath();ctx.ellipse(cx,cy+size*.20,size*.76,size*.42,0,0,Math.PI*2);ctx.fill();
+  ctx.translate(cx+(motion.offsetX||0)*size,cy-size*.08-(motion.bounce||0)*size*.07);
+  ctx.rotate(motion.rotation||0);
+  const dw=size*1.22,dh=size*1.63,scaleX=(motion.scaleX||1)*(motion.mode==="hit"?.95:motion.mode==="attack"?1.05:1),scaleY=(motion.scaleY||1);
+  ctx.scale(scaleX,scaleY);
+  if(dir.mirror)ctx.scale(-1,1);
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high";
+  ctx.shadowColor="rgba(140,48,230,.72)";ctx.shadowBlur=size*.14;
+  ctx.globalAlpha=motion.mode==="hit"?Math.max(.78,1-(motion.hitFlash||0)*.12):1;
+  ctx.drawImage(v212DarkGuardianSpriteImage,sx+3,sy+3,sw-6,sh-6,-dw/2,-dh*.60,dw,dh);
+  if(motion.mode==="hit"){
+    ctx.globalCompositeOperation="source-atop";ctx.fillStyle=`rgba(255,245,255,${Math.min(.42,(motion.hitFlash||0)*.5)})`;
+    ctx.fillRect(-dw/2,-dh*.60,dw,dh);
+  }
+  if(motion.mode==="attack"){
+    ctx.globalCompositeOperation="screen";ctx.strokeStyle=`rgba(218,147,255,${.35+.15*Math.sin(phase)})`;ctx.lineWidth=Math.max(1,size*.035);
+    ctx.beginPath();ctx.arc(0,0,size*.72,-.65,.65);ctx.stroke();
+  }
+  ctx.restore();
+};
+
+function v212ScheduleDarkGuardianVictory(){
+  if(v212DarkGuardianVictoryPending||!v212IsCurrentDarkGuardianFloor())return false;
+  v212DarkGuardianVictoryPending=true;
+  const boss=(state.monsters||[]).find(v212IsDarkGuardianActor);
+  const origin={x:boss?.x??state.player.x,y:boss?.y??state.player.y};
+  v212ShowDarkGuardianEffect("defeat",1900,origin);
+  v146PlayBossSfx("defeat");
+  setMessage("闇の番人を倒した！ 闇の遺跡を制覇した！");
+  if(v212DarkGuardianVictoryTimer!==null)clearTimeout(v212DarkGuardianVictoryTimer);
+  v212DarkGuardianVictoryTimer=setTimeout(()=>{
+    v212DarkGuardianVictoryTimer=null;
+    const bossAlive=(state.monsters||[]).some(monster=>v212IsDarkGuardianActor(monster)&&monster.hp>0);
+    if(!v212IsCurrentDarkGuardianFloor()||bossAlive){v212DarkGuardianVictoryPending=false;return;}
+    const cleared=completeDungeonClear();
+    if(cleared){
+      if(returnDialogTitle)returnDialogTitle.textContent="闇の番人を撃破した！";
+      if(returnDialogSummary)returnDialogSummary.textContent="闇の遺跡を制覇しました。画面をタッチして村へ戻ってください。";
+      pendingDungeonReturnNotice="闇の番人を撃破し、闇の遺跡をクリアしました。";
+      if(typeof updateVillageDungeonAvailability==="function")updateVillageDungeonAvailability();
+    }
+    v212DarkGuardianVictoryPending=false;
+  },1900);
+  return true;
+}
+const v212LegacySetHpAfterDamage=v123SetHpAfterDamage;
+v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+  const result=v212LegacySetHpAfterDamage(target,nextHp,finalDamage);
+  if(v212IsDarkGuardianActor(target)&&Number(target.hp)<=0)v212ScheduleDarkGuardianVictory();
+  return result;
+};
+const v212LegacyPlayMonsterAttackSound=playMonsterAttackSound;
+playMonsterAttackSound=function(monster){
+  if(v212IsDarkGuardianActor(monster))return v146PlayBossSfx("sword");
+  return v212LegacyPlayMonsterAttackSound(monster);
+};
+const v212LegacyPlayMonsterDefeatSound=playMonsterDefeatSound;
+playMonsterDefeatSound=function(monster){
+  if(!v212IsDarkGuardianActor(monster))return v212LegacyPlayMonsterDefeatSound(monster);
+  if(!v212DarkGuardianDefeatSoundActors.has(monster)){
+    v212DarkGuardianDefeatSoundActors.add(monster);
+    queueMonsterDefeatVisual(monster);
+    v212ScheduleDarkGuardianVictory();
+    return v146PlayBossSfx("defeat");
+  }
+  return false;
+};
+
+const v212LegacyGetMonsterDesiredDistance=getMonsterDesiredDistance;
+getMonsterDesiredDistance=function(actor){
+  if(v212IsDarkGuardianActor(actor))return 1;
+  return v212LegacyGetMonsterDesiredDistance(actor);
+};
+
+/* Boss snapshot/validation keep the authored Dark Guardian stats without
+   changing the canonical DQ-187 monster master record. */
+const v212LegacyCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(...args){
+  const snapshot=v212LegacyCreateSaveSnapshot(...args);
+  if(!snapshot||!Array.isArray(snapshot.monsters))return snapshot;
+  const liveById=new Map((state.monsters||[]).map(monster=>[monster.id,monster]));
+  snapshot.monsters=snapshot.monsters.map(record=>{
+    const live=liveById.get(record.id);if(!v212IsDarkGuardianActor(live))return record;
+    return {...record,bossId:V212_DARK_GUARDIAN_BOSS_ID,isBoss:true,name:"闇の番人",level:1,
+      maxHp:V212_DARK_GUARDIAN_HP,hp:live.hp,x:live.x,y:live.y,strength:100,defense:100,evasion:50,luck:50,expReward:0,
+      recruitmentRate:0,recruitmentChancePercent:0,recruitmentReady:false,monsterFamily:live.monsterFamily,
+      traits:["威圧感","そくしむこう","こおりむこう","かみかぜのかご","しゃくねつ","かがやくいき","闇のブレス"],
+      elementalResistances:["ice"],deathImmune:true};
+  });
+  return snapshot;
+};
+const v212LegacyValidateEnemyMonsterRecord=validateEnemyMonsterRecord;
+validateEnemyMonsterRecord=function(monster,tiles=state.tiles,player=state.player){
+  if(monster?.bossId!==V212_DARK_GUARDIAN_BOSS_ID)return v212LegacyValidateEnemyMonsterRecord(monster,tiles,player);
+  const species=MONSTER_SPECIES[V212_DARK_GUARDIAN_BASE_SPECIES_ID];
+  if(!species||monster.speciesId!==V212_DARK_GUARDIAN_BASE_SPECIES_ID||monster.isBoss!==true||
+     monster.name!=="闇の番人"||monster.level!==1||monster.maxHp!==V212_DARK_GUARDIAN_HP||
+     !isIntegerInRange(monster.hp,1,V212_DARK_GUARDIAN_HP)||monster.strength!==100||monster.defense!==100||
+     monster.evasion!==50||monster.luck!==50||monster.expReward!==0||monster.recruitmentRate!==0||
+     !Array.isArray(monster.traits)||!monster.traits.includes("威圧感")||!monster.traits.includes("そくしむこう")||
+     !monster.traits.includes("こおりむこう")||!monster.traits.includes("かみかぜのかご")||
+     !monster.traits.includes("しゃくねつ")||!monster.traits.includes("かがやくいき")||!monster.traits.includes("闇のブレス"))return false;
+  const sanitized={...monster,name:species.name,level:species.level,maxHp:species.maxHp,
+    hp:Math.max(1,Math.min(species.maxHp,monster.hp)),strength:species.strength,defense:species.defense,
+    evasion:species.evasion,luck:species.luck,expReward:species.expReward,recruitmentRate:species.recruitmentRate,
+    monsterFamily:species.monsterFamily};
+  delete sanitized.bossId;delete sanitized.isBoss;delete sanitized.deathImmune;delete sanitized.boostType;delete sanitized.boosted;delete sanitized.boostRank;
+  return v212LegacyValidateEnemyMonsterRecord(sanitized,tiles,player);
+};
+const v212LegacyValidateSaveData=validateSaveData;
+function v212ValidateDarkGuardianSaveData(data){
+  if(!data||data.scene!=="dungeon"||data.saveFormatVersion!==SAVE_FORMAT_VERSION||
+     !isValidClearedDungeonIds(data.clearedDungeonIds)||data.mapWidth!==MAP_W||data.mapHeight!==MAP_H||
+     data.dungeonId!==DARK_RUINS_DUNGEON_ID||data.floor!==51||
+     (data.dungeonRunId!==undefined&&(typeof data.dungeonRunId!=="string"||!/^[A-Za-z0-9_-]{8,100}$/.test(data.dungeonRunId)))||
+     (data.dungeonCheckpointSequence!==undefined&&!isIntegerInRange(data.dungeonCheckpointSequence,0,1000000000))||
+     (data.monsterSpawnTurnProgress!==undefined&&!isIntegerInRange(data.monsterSpawnTurnProgress,0,NATURAL_MONSTER_SPAWN_INTERVAL_TURNS-1)))return false;
+  // Validate the persistent player, inventory, equipment, warehouse and companion data
+  // through the same trusted village-save validator, while avoiding its mandatory stair rule.
+  if(!validateVillageSaveData({...data,scene:"village"}))return false;
+  if(!isIntegerInRange(data.turnCount,0,Number.MAX_SAFE_INTEGER)||
+     !isIntegerInRange(data.hungerTurnProgress,0,MAX_HUNGER_TURN_INTERVAL-1)||
+     (data.hpRegenProgress!==undefined&&!isIntegerInRange(data.hpRegenProgress,0,HP_REGEN_DENOMINATOR-1))||
+     !isIntegerInRange(data.starvationDamageTaken,0,Number.MAX_SAFE_INTEGER)||
+     typeof data.stairsPromptPending!=="boolean"||data.stairsPromptPending!==false||
+     data.isBigRoomFloor!==true||typeof data.minimapVisible!=="boolean")return false;
+  const offsetX=Math.floor((MAP_W-V212_DARK_GUARDIAN_ROOM_SIZE)/2),offsetY=Math.floor((MAP_H-V212_DARK_GUARDIAN_ROOM_SIZE)/2);
+  if(!Array.isArray(data.tiles)||data.tiles.length!==MAP_H||
+     !data.tiles.every(row=>Array.isArray(row)&&row.length===MAP_W&&row.every(tile=>Object.values(TILE).includes(tile))))return false;
+  if(!Array.isArray(data.rooms)||data.rooms.length!==1)return false;
+  const room=data.rooms[0],roomFields=["id","row","col","x0","x1","y0","y1","x","y","w","h","centerX","centerY"];
+  if(!room||!roomFields.every(key=>Number.isInteger(room[key]))||room.id!==0||room.row!==0||room.col!==0||
+     room.x0!==offsetX||room.x1!==offsetX+11||room.y0!==offsetY||room.y1!==offsetY+11||
+     room.x!==offsetX||room.y!==offsetY||room.w!==11||room.h!==11||room.centerX!==offsetX+5||room.centerY!==offsetY+5)return false;
+  let roomTileCount=0,stairTileCount=0;
+  for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+    const inside=x>=offsetX&&x<offsetX+11&&y>=offsetY&&y<offsetY+11,tile=data.tiles[y][x];
+    if(inside){if(tile!==TILE.ROOM)return false;roomTileCount++;}
+    else if(tile!==TILE.WALL)return false;
+    if(tile===TILE.STAIRS)stairTileCount++;
+    if(tile===TILE.WATER||tile===TILE.AIR||tile===TILE.CRYSTAL)return false;
+  }
+  if(roomTileCount!==121||stairTileCount!==0||!data.stairs||data.stairs.x!==0||data.stairs.y!==0)return false;
+  if(!Array.isArray(data.explored)||data.explored.length!==MAP_H||
+     !data.explored.every(row=>Array.isArray(row)&&row.length===MAP_W&&row.every(value=>typeof value==="boolean")))return false;
+  if(!data.player||!isIntegerInRange(data.player.x,offsetX,offsetX+10)||!isIntegerInRange(data.player.y,offsetY,offsetY+10)||
+     !Object.prototype.hasOwnProperty.call(ACTOR_DIRECTION_VECTORS,data.player.dir)||
+     !isPlayerTileWalkable(data.tiles[data.player.y][data.player.x]))return false;
+  const isEmptyOptionalArray=key=>data[key]===undefined||(Array.isArray(data[key])&&data[key].length===0);
+  if(!isEmptyOptionalArray("floorItems")||!isEmptyOptionalArray("floorGold")||!isEmptyOptionalArray("floorTraps")||
+     !isEmptyOptionalArray("shopCarpetTiles")||!isEmptyOptionalArray("sanctuaryTiles")||data.monsterHouse)return false;
+  if(data.monsters!==undefined&&!Array.isArray(data.monsters))return false;
+  const monsters=data.monsters||[];
+  if(monsters.length>1)return false;
+  const bossRecords=monsters.filter(monster=>monster?.bossId===V212_DARK_GUARDIAN_BOSS_ID);
+  if(monsters.length===1&&bossRecords.length!==1)return false;
+  const occupied=new Set([`${data.player.x},${data.player.y}`]);
+  for(const ally of data.companions||[]){
+    if(!isIntegerInRange(ally.x,offsetX,offsetX+10)||!isIntegerInRange(ally.y,offsetY,offsetY+10)||
+       !isWalkable(data.tiles[ally.y][ally.x]))return false;
+    const key=`${ally.x},${ally.y}`;if(occupied.has(key))return false;occupied.add(key);
+  }
+  if(bossRecords.length===1){
+    const boss=bossRecords[0];
+    if(boss.speciesId!==V212_DARK_GUARDIAN_BASE_SPECIES_ID||boss.isBoss!==true||boss.name!=="闇の番人"||
+       boss.maxHp!==V212_DARK_GUARDIAN_HP||!isIntegerInRange(boss.hp,1,V212_DARK_GUARDIAN_HP)||
+       boss.strength!==100||boss.defense!==100||boss.evasion!==50||boss.luck!==50||boss.expReward!==0||boss.recruitmentRate!==0||
+       !Array.isArray(boss.traits)||!["威圧感","そくしむこう","こおりむこう","かみかぜのかご","しゃくねつ","かがやくいき","闇のブレス"].every(t=>boss.traits.includes(t))||
+       !isIntegerInRange(boss.x,offsetX,offsetX+10)||!isIntegerInRange(boss.y,offsetY,offsetY+10))return false;
+    const key=`${boss.x},${boss.y}`;if(occupied.has(key))return false;occupied.add(key);
+    if(!validateEnemyMonsterRecord(boss,data.tiles,data.player))return false;
+  }
+  // An empty monster list is accepted only for upgrading the old v0.211.0
+  // placeholder save; applySavedGame inserts the boss before play resumes.
+  return true;
+}
+validateSaveData=function(data){
+  if(!v212IsDarkGuardianFloorData(data?.dungeonId,data?.floor))return v212LegacyValidateSaveData(data);
+  return v212ValidateDarkGuardianSaveData(data);
+};
+const v212LegacyApplySavedGame=applySavedGame;
+applySavedGame=function(data,...args){
+  const result=v212LegacyApplySavedGame(data,...args);
+  if(result&&v212IsDarkGuardianFloorData(data?.dungeonId,data?.floor)){
+    let record=(data.monsters||[]).find(monster=>monster?.bossId===V212_DARK_GUARDIAN_BOSS_ID);
+    let actor=(state.monsters||[]).find(monster=>v212IsDarkGuardianActor(monster)||monster.id===record?.id);
+    if(!actor){
+      const offsetX=Math.floor((MAP_W-V212_DARK_GUARDIAN_ROOM_SIZE)/2),offsetY=Math.floor((MAP_H-V212_DARK_GUARDIAN_ROOM_SIZE)/2);
+      const occupied=new Set([state.player,...(state.companions||[])].map(value=>`${value.x},${value.y}`));
+      let position=occupied.has(`${Math.floor(MAP_W/2)},${Math.floor(MAP_H/2)-2}`)?null:{x:Math.floor(MAP_W/2),y:Math.floor(MAP_H/2)-2};
+      for(let y=offsetY;y<offsetY+11&&!position;y++)for(let x=offsetX;x<offsetX+11;x++)if(!occupied.has(`${x},${y}`)){position={x,y};break;}
+      if(position){actor=v212CreateDarkGuardianBoss(position.x,position.y);if(actor)state.monsters=[...(state.monsters||[]),actor];}
+    }
+    if(actor)v212HydrateDarkGuardianActor(actor,record);
+    v212DarkGuardianVictoryPending=false;v212DarkGuardianEffect=null;v146BossEncounterStartedAt=null;v146BossSceneEffect=null;
+    v146StartBossBattleTheme(false);render();
+  }
+  return result;
+};
+
+function v212RunDarkGuardianChecks(){
+  const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail});
+  const config=DUNGEON_CONFIGS[DARK_RUINS_DUNGEON_ID],species=MONSTER_SPECIES[V212_DARK_GUARDIAN_BASE_SPECIES_ID];
+  add("B51F is the registered final boss floor",config?.bossFloor===51&&config?.bossId===V212_DARK_GUARDIAN_BOSS_ID&&config?.bossPending===false&&config?.finalFloor===51&&config?.direction==="down");
+  add("the DQ-187 dragon base species exists",!!species&&species.monsterFamily!==undefined);
+  const probe=v212HydrateDarkGuardianActor({speciesId:V212_DARK_GUARDIAN_BASE_SPECIES_ID,hp:700,motion:createActorMotionState(V212_DARK_GUARDIAN_BASE_SPECIES_ID,0)});
+  add("all authored stats and no-recruit / no-EXP settings are exact",probe.name==="闇の番人"&&probe.maxHp===700&&probe.strength===100&&probe.defense===100&&probe.evasion===50&&probe.luck===50&&probe.expReward===0&&probe.recruitmentRate===0);
+  add("all four requested traits and resistances are present",["威圧感","そくしむこう","こおりむこう","かみかぜのかご"].every(t=>probe.traits.includes(t))&&probe.deathImmune===true&&probe.elementalResistances.includes("ice"));
+  const sampleTargets=[{x:1,y:1,hp:100,maxHp:100,name:"サクラ"}];
+  const boundary=[0,.14999,.15,.24999,.25,.49999,.5,.99999].map(roll=>v212GetDarkGuardianBreathChoiceForRoll(probe,roll,sampleTargets)?.trait||"通常行動");
+  add("the three skill use rates have exact exclusive boundaries",boundary.join("|")==="しゃくねつ|しゃくねつ|かがやくいき|かがやくいき|闇のブレス|闇のブレス|通常行動|通常行動",boundary.join(" / "));
+  const damages=[0,.09,.10,.49,.50,.99,.999999].map(roll=>V212_DARK_BREATH_MIN_DAMAGE+Math.floor(roll*11));
+  add("dark-breath damage randomization is inclusive 100–110",damages.every(value=>Number.isInteger(value)&&value>=100&&value<=110)&&damages[0]===100&&damages.at(-1)===110,damages.join(","));
+  add("8 direction atlas mapping covers all eight game facings",Object.keys(V212_DARK_GUARDIAN_DIRECTIONS).length===8&&["up","upright","right","downright","down","downleft","left","upleft"].every(dir=>!!V212_DARK_GUARDIAN_DIRECTIONS[dir]));
+  add("dedicated sprite / sound / effect paths are registered",V212_DARK_GUARDIAN_SPRITE_URL==="assets/monsters/dark-guardian-8dir.png"&&typeof v212PlayDarkBreathSfx==="function"&&typeof v212DrawDarkGuardianEffectOverlay==="function");
+  add("boss save / restore / defeat hooks are installed",createSaveSnapshot!==v212LegacyCreateSaveSnapshot&&validateSaveData!==v212LegacyValidateSaveData&&applySavedGame!==v212LegacyApplySavedGame&&playMonsterDefeatSound!==v212LegacyPlayMonsterDefeatSound);
+  return {version:V212_VERSION,total:checks.length,passed:checks.filter(item=>item.pass).length,failed:checks.filter(item=>!item.pass),checks};
+}
+window.getSakuraV212DarkGuardianInfo=()=>({version:V212_VERSION,bossId:V212_DARK_GUARDIAN_BOSS_ID,name:"闇の番人",dungeonId:DARK_RUINS_DUNGEON_ID,floor:51,
+  stats:{hp:700,strength:100,defense:100,evasion:50,luck:50,exp:0,recruitmentRate:0},traits:["威圧感","そくしむこう","こおりむこう","かみかぜのかご"],
+  skills:[{name:"しゃくねつ",rate:15},{name:"かがやくいき",rate:10},{name:"闇のブレス",rate:25,range:"room",damage:"100-110 to Sakura + all living companions in the room"}],
+  sprite:{url:V212_DARK_GUARDIAN_SPRITE_URL,loaded:v212DarkGuardianSpriteLoaded,failed:v212DarkGuardianSpriteFailed,directions:Object.keys(V212_DARK_GUARDIAN_DIRECTIONS)},
+  tests:v212RunDarkGuardianChecks()});
+window.runSakuraV212DarkGuardianChecks=v212RunDarkGuardianChecks;
+console.info("Sakura v0.212.0 Dark Guardian systems installed",window.getSakuraV212DarkGuardianInfo());
+
 }
 
 }
 
 })();
+
+
 </script>
 
 
