@@ -55920,7 +55920,13 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
           }
         }
         let rename=actions.querySelector(".v193-rename-item-btn");
-        if(!rename){rename=document.createElement("button");rename.type="button";rename.className="inventory-use-btn v193-rename-item-btn";rename.textContent="名前を付ける";rename.addEventListener("click",()=>renameUnidentifiedItem(itemId));actions.insertBefore(rename,actions.querySelector(".inventory-drop-btn")||null);}
+        if(!rename){
+          rename=document.createElement("button");rename.type="button";rename.className="inventory-use-btn v193-rename-item-btn";rename.textContent="名前を付ける";
+          // Use one direct route: the local guard delegates to the public in-game
+          // naming API, whose v0.201 wrapper also preserves the active BGM.
+          rename.addEventListener("click",event=>renameUnidentifiedItem(itemId,event.currentTarget));
+          actions.insertBefore(rename,actions.querySelector(".inventory-drop-btn")||null);
+        }
       }else if(actions){
         actions.querySelector(".v193-rename-item-btn")?.remove();
       }
@@ -55954,11 +55960,11 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 
   // Player aliases are temporary notes. Always route name entry through the
   // in-game dialog; never call the browser-native prompt (which can suspend BGM).
-  function renameUnidentifiedItem(itemId){
+  function renameUnidentifiedItem(itemId,trigger=null){
     if(!typeUnknown(itemId))return false;
     const inGameRename=window.renameSakuraUnidentifiedItem;
     if(typeof inGameRename==="function"&&inGameRename!==renameUnidentifiedItem)
-      return inGameRename(itemId);
+      return inGameRename(itemId,trigger);
     return false;
   }
   function showImpasPotContents(potId,ordinal){
@@ -57034,26 +57040,11 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     return true;
   }
 
-  // The v0.193 rename button originally called window.prompt(), which can
-  // background the page in mobile browsers and trigger the visibility handler
-  // that stops BGM. Intercept that button before its native prompt handler and
-  // show an in-page input instead; no audio stop/restart call is made.
-  document.addEventListener("click",event=>{
-    const button=event.target?.closest?.(".v193-rename-item-btn");
-    if(!button)return;
-    const row=button.closest(".inventory-item-row[data-sakura-inventory-index]");
-    const index=Number(row?.dataset?.sakuraInventoryIndex);
-    const itemId=row?.dataset?.sakuraItemId||
-      (Number.isInteger(index)&&index>=0?state.inventory?.[index]:null);
-    if(state.scene!=="dungeon"||state.dungeonId!=="forgotten-castle"||!itemId)return;
-    event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-    // v0.201.0: preserve / resume the currently playing dungeon track while
-    // the name-entry input takes focus (especially when a mobile keyboard opens).
-    if(typeof window.beforeSakuraUnidentifiedRenameDialog==="function"){
-      try{window.beforeSakuraUnidentifiedRenameDialog(itemId,button);}catch(error){if(DEBUG_MODE)console.warn("命名前のBGM復帰処理に失敗しました。",error);}
-    }
-    v197OpenRenameDialog(itemId,button);
-  },true);
+  // The rename button now uses its own item-specific handler. It delegates
+  // through renameUnidentifiedItem -> window.renameSakuraUnidentifiedItem,
+  // which is wrapped by v0.201 for BGM continuity. Do not add a second
+  // document-capture interceptor here: that used to compete with the button's
+  // handler and could resolve a stale / missing row index on mobile layouts.
 
   // Expose the replacement entry point for any other in-game caller too.
   window.renameSakuraUnidentifiedItem=v197OpenRenameDialog;
@@ -57114,8 +57105,10 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     add("名前入力処理からBGM停止・再起動関数を呼び出さない",
       !/stopDungeonTheme|stopTitleTheme|startDungeonTheme|startTitleTheme/.test(source),"rename dialog has no BGM control calls");
     const clickSource=Array.from(document.scripts).map(script=>script.textContent||"").join("\n");
-    add("既存の名前付けボタンをcapture段階で横取りし、native promptを実行させない",
-      clickSource.includes(".v193-rename-item-btn")&&clickSource.includes("v197OpenRenameDialog(itemId,button)"));
+    add("名前付けボタンは個体のitemIdを保持した個別処理から公開ゲーム内命名APIへ接続する",
+      clickSource.includes('rename.addEventListener("click",event=>renameUnidentifiedItem(itemId,event.currentTarget))')&&
+      clickSource.includes("const inGameRename=window.renameSakuraUnidentifiedItem;")&&
+      clickSource.includes("window.renameSakuraUnidentifiedItem=v197OpenRenameDialog"));
 
     return {version:"v0.197.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
       failed:checks.filter(check=>!check.pass),checks};
@@ -58127,6 +58120,7 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 
 
 
+<!-- v0.203.0: restore unidentified-item naming by unifying the per-item button and in-game rename API; retain v0.202.0 fixes. -->
 <!-- v0.202.0: keep unidentified accessories unknown when equipped, render floor-drop names from the exact dropped instance, and use only in-game naming. -->
 <script id="v202-unidentified-accessory-drop-message-and-rename-fix">
 (function installSakuraV202IdentificationDisplayCorrections(){
@@ -58205,7 +58199,7 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     const renameHandler=(source.match(/function renameUnidentifiedItem\(itemId\)\{[\s\S]*?\n  \}/)||[])[0]||"";
     const promptFallbackStillPresent=!renameHandler||renameHandler.includes("window.prompt");
     return {
-      version:"v0.202.0",
+      version:"v0.203.0",
       forgottenCastle:v202IsForgottenCastle(),
       accessoryEquipNoTransientIdentification:source.includes('if(state.scene==="dungeon"&&state.dungeonId==="forgotten-castle"&&state.identificationRunActive===true&&state.identificationRunDungeonId==="forgotten-castle")rec.curseKnown=true;else rec.identified=true;'),
       accessoryEquipTypeKnownStateRestored:source.includes("if(ctx.typeKnownBefore===false&&Array.isArray(state.identifiedItemIdsThisRun))"),
@@ -58271,11 +58265,20 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     add("装備だけでは個体の正式識別状態・種類の識別状態の両方を維持する",
       source.includes("typeKnownBefore:typeKnown(itemId),processed:false")&&
       source.includes("if(ctx.typeKnownBefore===false&&Array.isArray(state.identifiedItemIdsThisRun))"));
-    return {version:"v0.202.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
+    return {version:"v0.203.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
       failed:checks.filter(check=>!check.pass),checks};
   };
 
-  console.info("Sakura v0.202.0 unidentified accessory, exact floor-drop label, and in-game rename corrections installed");
+  window.getSakuraV203RenameDiagnostics=()=>({
+    version:"v0.203.0",
+    publicRenameApi:typeof window.renameSakuraUnidentifiedItem==="function",
+    preOpenBgmHook:typeof window.beforeSakuraUnidentifiedRenameDialog==="function",
+    activeDialog:!!document.querySelector(".v197-rename-overlay"),
+    captureInterceptorRemoved:!(document.getElementById("v197-unidentified-feedback-and-rename-fix")?.textContent||"")
+      .includes('const button=event.target?.closest?.(".v193-rename-item-btn")')
+  });
+
+  console.info("Sakura v0.203.0: unified in-game unidentified-item naming path installed");
 })();
 </script>
 
