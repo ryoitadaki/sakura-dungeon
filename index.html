@@ -1,5 +1,6 @@
 <!-- v0.205.0: document-level click activation and button-owned item identity for unidentified-item naming; retain v0.204.0 and earlier fixes. -->
 <!-- v0.206.0: route unidentified-item aliases through the existing Molly Pot companion naming dialog; remove failed click-interception layers. -->
+<!-- v0.210.0: integrate all cumulative gameplay patches into the game scope; shared unidentified-item naming and mobile BGM handling now use the companion dialog directly. -->
 <!-- v0.202.0: preserve unidentified ring/amulet state on equip, correct exact-instance floor-drop labels through both turn announcements, and route all naming through the in-game dialog. -->
 <!-- v0.201.0: continuous rename-time BGM resumption and a sapphire-marble waterway tile for Forgotten Castle. -->
 <!-- v0.200.0: fix mobile unidentified-item feedback, keep dungeon BGM during rename, preserve unidentified ring/amulet state on equip, and mask unknown pot names in pot interactions. -->
@@ -1335,6 +1336,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 </div>
 
 <script>
+
 
 /* =====================================================================
    少女サクラと不思議のダンジョン
@@ -56833,11 +56835,6 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 })();
 
 
-})();
-</script>
-
-
-<script id="v196-thief-rirumito-escape-fix">
 (function installSakuraV196TheftEscapeFix(){
   "use strict";
   if(window.__sakuraV196TheftEscapeFixInstalled)return;
@@ -56928,11 +56925,9 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
   console.info("Sakura v0.196.0 theft / Rirumito escape restriction installed",
     window.getSakuraV196TheftEscapeDiagnostics());
 })();
-</script>
 
 
-<!-- v0.197.0: preserve complete unidentified-item event text and replace native rename prompt with an in-game dialog so BGM continues. -->
-<script id="v197-unidentified-feedback-and-rename-fix">
+
 (function installSakuraV197UnidentifiedFeedbackAndRenameFix(){
   "use strict";
   if(window.__sakuraV197UnidentifiedFeedbackAndRenameFixInstalled)return;
@@ -57119,11 +57114,9 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
   console.info("Sakura v0.197.0 unidentified feedback / rename dialog fix installed",
     window.getSakuraV197UnidentifiedFeedbackDiagnostics());
 })();
-</script>
 
 
-<!-- v0.198.0: guarantee full pickup / throw / floor-placement messages after the actual turn-notification path. -->
-<script id="v198-unidentified-item-event-display-fix">
+
 (function installSakuraV198UnidentifiedItemEventDisplayFix(){
   "use strict";
   if(window.__sakuraV198UnidentifiedItemEventDisplayFixInstalled)return;
@@ -57217,9 +57210,9 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
   console.info("Sakura v0.198.0 unidentified item event display fix installed",
     window.getSakuraV198ItemEventDisplayDiagnostics());
 })();
-</script>
 
-<script>
+
+
 /* ========================================================================
    v0.199.0 — extra-dungeon progression, terrain and village-card refresh
    - Sakura Festival Infinity unlocks only after Sakura Festival clear.
@@ -57379,10 +57372,9 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 
   console.info("Sakura v0.199.0 extra-dungeon updates installed",window.getSakuraV199ExtraDungeonDiagnostics());
 })();
-</script>
 
 
-<script id="v200-forgotten-castle-mobile-identification-fixes">
+
 /* v0.200.0: mobile Forgotten Castle item feedback, rename BGM continuity,
    accessory equip identification guard, and unidentified pot-name masking. */
 (function installSakuraV200ForgottenCastleIdentificationCorrections(){
@@ -57547,7 +57539,7 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
   // ② Mobile keyboards can trigger visibilitychange while the in-game rename
   // dialog is open. Remember the exact active music family and prevent every
   // game-BGM stop route from destroying its playback position during naming.
-  const v200RenameDialogSelector=".v197-rename-overlay,#companion-name-dialog.is-unidentified-item-rename";
+  const v200RenameDialogSelector=".v197-rename-overlay,#companion-name-dialog.is-unidentified-item-rename,#companion-name-dialog.is-item-alias-name-entry";
   const v200RenameDialogOpen=()=>!!document.querySelector(v200RenameDialogSelector);
   let v200RenameBgmWasPlaying=false;
   function v200AudioIsActive(audio){return !!audio&&!audio.ended&&audio.paused!==true;}
@@ -57853,16 +57845,16 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     window.getSakuraV200IdentificationCorrectionDiagnostics());
 })();
 
-</script>
-<!-- v0.201.0: keep the active dungeon BGM running throughout unidentified-item naming; add a Forgotten Castle-specific sapphire waterway tile. -->
-<script id="v201-rename-bgm-and-forgotten-waterway">
+
+
+
 (function installSakuraV201RenameMusicAndForgottenWaterway(){
   "use strict";
   if(window.__sakuraV201RenameMusicAndForgottenWaterwayInstalled)return;
   window.__sakuraV201RenameMusicAndForgottenWaterwayInstalled=true;
 
   const V201_FORGOTTEN_ID="forgotten-castle";
-  const V201_RENAME_SELECTOR=".v197-rename-overlay,#companion-name-dialog.is-unidentified-item-rename";
+  const V201_RENAME_SELECTOR=".v197-rename-overlay,#companion-name-dialog.is-unidentified-item-rename,#companion-name-dialog.is-item-alias-name-entry";
   const v201RenameDialogOpen=()=>!!document.querySelector(V201_RENAME_SELECTOR);
   let v201MusicSnapshot=null;
   let v201ResumeAttempts=0;
@@ -57929,15 +57921,13 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     return v201ResumeSnapshot(v201MusicSnapshot);
   }
 
-  // The original item-button handler lives inside the v197 IIFE and calls its
-  // local dialog function. A pre-open hook therefore captures and resumes the
-  // existing track inside that real click gesture before the input takes focus.
+  // Capture / resume the active dungeon track inside the user's tap gesture.
+  // This module now runs in the same game IIFE and can safely access game state.
   window.beforeSakuraUnidentifiedRenameDialog=()=>{
     const captured=v201CaptureCurrentMusic();
     if(captured)v201MusicSnapshot=captured;
     if(v201MusicSnapshot)v201ResumeCurrentMusicFromGesture();
   };
-  // Also protect the public entry point used by any other game UI caller.
   if(typeof window.renameSakuraUnidentifiedItem==="function"){
     const v201BasePublicRename=window.renameSakuraUnidentifiedItem;
     window.renameSakuraUnidentifiedItem=function(...args){
@@ -58117,14 +58107,9 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
   console.info("Sakura v0.201.0 rename-BGM continuity and Forgotten Castle waterway art installed",
     window.getSakuraV201RenameBgmAndWaterwayDiagnostics());
 })();
-</script>
 
 
 
-
-<!-- v0.203.0: restore unidentified-item naming by unifying the per-item button and in-game rename API; retain v0.202.0 fixes. -->
-<!-- v0.202.0: keep unidentified accessories unknown when equipped, render floor-drop names from the exact dropped instance, and use only in-game naming. -->
-<script id="v202-unidentified-accessory-drop-message-and-rename-fix">
 (function installSakuraV202IdentificationDisplayCorrections(){
   "use strict";
   if(window.__sakuraV202IdentificationDisplayCorrectionsInstalled)return;
@@ -58282,32 +58267,22 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
 
   console.info("Sakura v0.203.0: unified in-game unidentified-item naming path installed");
 })();
-</script>
 
 
-
-<!-- v0.204.0/v0.205.0 click-capture experiments removed in v0.206.0. -->
-
-<!-- v0.206.0: use the existing companion naming dialog for unidentified-item aliases; remove rename click interception layers. -->
-<script id="v206-shared-in-game-name-dialog">
-(function installSakuraV206SharedInGameNamingDialog(){
-  "use strict";
-  if(window.__sakuraV206SharedInGameNamingDialogInstalled)return;
-  window.__sakuraV206SharedInGameNamingDialogInstalled=true;
-
-  const dialog=document.getElementById("companion-name-dialog");
-  const input=document.getElementById("companion-name-input");
-  const title=document.getElementById("companion-name-title");
-  const help=document.getElementById("companion-name-help");
-  const confirmButton=document.getElementById("companion-name-confirm");
-  const cancelButton=document.getElementById("companion-name-cancel");
-  let pendingItemRename=null;
-  let openedCount=0;
-  let committedCount=0;
-  let cancelledCount=0;
-  let lastResult=null;
-
-  const companionDefaults={
+/* =====================================================================
+   v0.210.0 — Unidentified item aliases use the existing Molly Pot naming UI.
+   This integration intentionally lives INSIDE the game's main IIFE so it can
+   access the private state and companion naming handlers. No browser prompt,
+   document click interception, or separate dynamic modal is used.
+===================================================================== */
+{
+  const v209Dialog=companionNameDialog;
+  const v209Input=companionNameInput;
+  const v209Title=document.getElementById("companion-name-title");
+  const v209Help=document.getElementById("companion-name-help");
+  const v209Confirm=document.getElementById("companion-name-confirm");
+  const v209Cancel=document.getElementById("companion-name-cancel");
+  const v209CompanionDefaults={
     title:"仲間モンスターに名前を付ける",
     help:"4文字以内で入力してください。空欄の場合は種族名になります。",
     placeholder:"4文字以内",
@@ -58315,207 +58290,230 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
     confirm:"決定",
     cancel:"種族名のまま"
   };
+  let v209PendingItemRename=null;
+  let v209Opened=0,v209Committed=0,v209Cancelled=0;
+  let v209LastResult=null;
 
-  function restoreCompanionDialogAppearance(){
-    if(!dialog||!input)return;
-    dialog.classList.remove("is-unidentified-item-rename");
-    if(title)title.textContent=companionDefaults.title;
-    if(help)help.textContent=companionDefaults.help;
-    input.maxLength=4;
-    input.placeholder=companionDefaults.placeholder;
-    input.setAttribute("aria-label",companionDefaults.ariaLabel);
-    if(confirmButton)confirmButton.textContent=companionDefaults.confirm;
-    if(cancelButton)cancelButton.textContent=companionDefaults.cancel;
+  const v209MobileStyle=document.createElement("style");
+  v209MobileStyle.id="v209-shared-item-name-mobile-style";
+  v209MobileStyle.textContent=`
+    #companion-name-dialog.is-item-alias-name-entry{z-index:2147483647;padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(12px + env(safe-area-inset-bottom,0px));}
+    #companion-name-dialog.is-item-alias-name-entry #companion-name-panel{box-sizing:border-box;width:min(100%,420px);max-height:calc(var(--app-height,100vh) - 28px);overflow-y:auto;overscroll-behavior:contain;}
+    #companion-name-dialog.is-item-alias-name-entry #companion-name-input{box-sizing:border-box;width:100%;min-height:48px;font-size:16px;line-height:1.4;touch-action:manipulation;user-select:text;-webkit-user-select:text;}
+    #companion-name-dialog.is-item-alias-name-entry #companion-name-actions button{min-height:46px;touch-action:manipulation;}
+  `;
+  document.head.appendChild(v209MobileStyle);
+
+  function v209RestoreCompanionNameDialog(){
+    if(!v209Dialog||!v209Input)return;
+    v209Dialog.classList.remove("is-item-alias-name-entry");
+    v209Title.textContent=v209CompanionDefaults.title;
+    v209Help.textContent=v209CompanionDefaults.help;
+    v209Input.maxLength=4;
+    v209Input.placeholder=v209CompanionDefaults.placeholder;
+    v209Input.setAttribute("aria-label",v209CompanionDefaults.ariaLabel);
+    v209Confirm.textContent=v209CompanionDefaults.confirm;
+    v209Cancel.textContent=v209CompanionDefaults.cancel;
   }
 
-  function closeItemRename(restoreFocus){
-    const pending=pendingItemRename;
+  function v209CloseItemRename(restoreFocus=true){
+    const pending=v209PendingItemRename;
     if(!pending)return false;
-    pendingItemRename=null;
-    if(dialog)dialog.hidden=true;
-    restoreCompanionDialogAppearance();
+    v209PendingItemRename=null;
+    v209Dialog.hidden=true;
+    v209RestoreCompanionNameDialog();
     if(restoreFocus&&pending.trigger?.isConnected){
       try{pending.trigger.focus({preventScroll:true});}catch(_error){}
     }
     return true;
   }
 
-  function commitItemRename(){
-    const pending=pendingItemRename;
-    if(!pending)return false;
-    const value=String(input?.value||"").trim();
-    if(!value){
-      if(help)help.textContent="名前を入力してください。";
-      try{input?.focus({preventScroll:true});}catch(_error){}
-      return false;
-    }
-    state.unidentifiedCustomNames=state.unidentifiedCustomNames&&
-      typeof state.unidentifiedCustomNames==="object"?state.unidentifiedCustomNames:{};
-    state.unidentifiedCustomNames[pending.itemId]=value;
-    committedCount++;
-    lastResult={itemId:pending.itemId,committed:true,name:value};
-    closeItemRename(false);
-    if(typeof renderInventoryMenu==="function")renderInventoryMenu();
-    return true;
-  }
-
-  function openItemRename(itemId,trigger=null){
-    if(!dialog||!input||!title||!help||!confirmButton||!cancelButton){
-      lastResult={itemId,opened:false,reason:"shared in-game naming dialog elements missing"};
-      console.error("Sakura v0.206.0: shared naming dialog elements are missing",lastResult);
-      return false;
-    }
-    const isForgottenCastleIdentificationRun=state?.scene==="dungeon"&&
-      state?.dungeonId==="forgotten-castle"&&state?.identificationRunActive===true&&
-      state?.identificationRunDungeonId==="forgotten-castle";
-    if(!itemId||!ITEM_DEFINITIONS?.[itemId]||!isForgottenCastleIdentificationRun){
-      lastResult={itemId,opened:false,reason:"item rename is only available during a Forgotten Castle identification run"};
+  function v209OpenItemRename(itemId,trigger=null){
+    const activeRun=state.scene==="dungeon"&&state.dungeonId===FORGOTTEN_CASTLE_DUNGEON_ID&&
+      state.identificationRunActive===true&&state.identificationRunDungeonId===FORGOTTEN_CASTLE_DUNGEON_ID;
+    if(!v209Dialog||!v209Input||!v209Title||!v209Help||!v209Confirm||!v209Cancel||
+      !itemId||!ITEM_DEFINITIONS[itemId]||!activeRun||!state.inventory.includes(itemId)){
+      v209LastResult={itemId,opened:false,reason:"dialog/item/current identification run validation failed"};
       return false;
     }
     if(pendingCompanionNaming){
-      lastResult={itemId,opened:false,reason:"companion naming dialog is already in use"};
+      v209LastResult={itemId,opened:false,reason:"companion naming is already active"};
       return false;
     }
-    if(pendingItemRename)closeItemRename(false);
-    pendingItemRename={itemId,trigger};
+    if(v209PendingItemRename)v209CloseItemRename(false);
+    v209PendingItemRename={itemId,trigger};
 
-    // Same pre-existing HTML dialog, input element, focus behavior and button
-    // controls as Molly Pot companion naming. Only labels / length policy differ.
-    dialog.classList.add("is-unidentified-item-rename");
-    title.textContent="未識別アイテムに名前を付ける";
-    help.textContent="この名前は仮の名前です。正式に識別されるわけではありません。";
-    input.removeAttribute("maxlength");
-    input.maxLength=-1;
-    input.placeholder="アイテムの名前を入力";
-    input.setAttribute("aria-label","未識別アイテムに付ける名前");
-    input.value=String(state.unidentifiedCustomNames?.[itemId]||
-      state.unidentifiedRunNames?.[itemId]||"");
-    confirmButton.textContent="決定";
-    cancelButton.textContent="キャンセル";
+    v209Dialog.classList.add("is-item-alias-name-entry");
+    v209Title.textContent="未識別アイテムに名前を付ける";
+    v209Help.textContent="この名前は仮の名前です。正式に識別されるわけではありません。";
+    // Removing the attribute alone disables the limit. Do NOT assign -1 to
+    // input.maxLength: Chromium throws IndexSizeError for that assignment.
+    v209Input.removeAttribute("maxlength");
+    v209Input.placeholder="アイテムの名前を入力";
+    v209Input.setAttribute("aria-label","未識別アイテムに付ける名前");
+    v209Input.value=String(state.unidentifiedCustomNames?.[itemId]||state.unidentifiedRunNames?.[itemId]||"");
+    v209Confirm.textContent="決定";
+    v209Cancel.textContent="キャンセル";
 
-    // Resume/capture audio in the same user gesture before focusing the input.
+    // Same already-present HTML dialog as companion naming. Capture/resume the
+    // active track synchronously in the initiating tap, without stopping/restarting it.
     if(typeof window.beforeSakuraUnidentifiedRenameDialog==="function"){
-      try{window.beforeSakuraUnidentifiedRenameDialog(itemId,trigger);}catch(error){
-        if(typeof DEBUG_MODE!=="undefined"&&DEBUG_MODE)console.warn("命名前のBGM復帰処理に失敗しました。",error);
-      }
+      try{window.beforeSakuraUnidentifiedRenameDialog(itemId,trigger);}catch(error){if(DEBUG_MODE)console.warn("命名前のBGM復帰処理に失敗しました。",error);}
     }
-    dialog.hidden=false;
-    openedCount++;
-    lastResult={itemId,opened:true,dialog:"companion-name-dialog"};
-    try{input.focus({preventScroll:true});input.select();}catch(_error){}
+    v209Dialog.hidden=false;
+    v209Opened++;
+    v209LastResult={itemId,opened:true,dialog:"companion-name-dialog"};
+    try{v209Input.focus({preventScroll:true});v209Input.select();}catch(_error){}
     return true;
   }
 
-  // Capture only the controls inside the shared dialog while item naming is
-  // active. This prevents the companion-name handlers from treating an item
-  // alias as a companion nickname; companion behavior itself is unchanged.
-  dialog?.addEventListener("click",event=>{
-    if(!pendingItemRename)return;
-    if(event.target===confirmButton||confirmButton?.contains(event.target)){
-      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      commitItemRename();
-    }else if(event.target===cancelButton||cancelButton?.contains(event.target)){
-      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      cancelledCount++;lastResult={itemId:pendingItemRename.itemId,committed:false,cancelled:true};
-      closeItemRename(true);
+  // Existing confirm/cancel buttons and Enter/Escape listeners already call
+  // finishCompanionNaming(). Extend that one function rather than installing
+  // another click-capture layer over the same controls.
+  const v209OriginalFinishCompanionNaming=finishCompanionNaming;
+  finishCompanionNaming=function(useSpeciesName=false){
+    const pending=v209PendingItemRename;
+    if(!pending)return v209OriginalFinishCompanionNaming(useSpeciesName);
+
+    if(useSpeciesName){
+      v209Cancelled++;
+      v209LastResult={itemId:pending.itemId,committed:false,cancelled:true};
+      v209CloseItemRename(true);
+      return true;
     }
-  },true);
 
-  dialog?.addEventListener("keydown",event=>{
-    if(!pendingItemRename)return;
-    if(event.key==="Enter"){
-      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      commitItemRename();
-    }else if(event.key==="Escape"){
-      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-      cancelledCount++;lastResult={itemId:pendingItemRename.itemId,committed:false,cancelled:true};
-      closeItemRename(true);
+    const value=String(v209Input.value||"").trim();
+    if(!value){
+      v209Help.textContent="名前を入力してください。";
+      try{v209Input.focus({preventScroll:true});}catch(_error){}
+      return false;
     }
-  },true);
-
-  // Direct button activation is the original v0.193 path. No document/list
-  // click interception is installed, so this handler receives the click.
-  window.renameSakuraUnidentifiedItem=openItemRename;
-
-  window.getSakuraV206SharedNamingDiagnostics=()=>({
-    version:"v0.206.0",
-    sharedDialogFound:!!dialog,
-    sharedInputFound:!!input,
-    usesExistingCompanionDialog:true,
-    usesDocumentClickInterceptor:false,
-    usesInventoryListClickInterceptor:false,
-    publicRenameApiAvailable:typeof window.renameSakuraUnidentifiedItem==="function",
-    bgmPreOpenHookAvailable:typeof window.beforeSakuraUnidentifiedRenameDialog==="function",
-    activeItemRename:!!pendingItemRename,
-    openedCount,committedCount,cancelledCount,lastResult
-  });
-
-  window.runSakuraV206SharedNamingChecks=()=>{
-    const checks=[];
-    const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
-    const savedNames=state.unidentifiedCustomNames;
-    const savedRunNames=state.unidentifiedRunNames;
-    const savedRender=renderInventoryMenu;
-    const savedInventory=state.inventory;
-    const savedScene=state.scene,savedDungeonId=state.dungeonId;
-    const savedIdentificationActive=state.identificationRunActive;
-    const savedIdentificationDungeonId=state.identificationRunDungeonId;
-    const savedCompanionPending=pendingCompanionNaming;
-    const savedItemPending=pendingItemRename;
-    const targetId="healing-grass";
-    try{
-      state.scene="dungeon";state.dungeonId="forgotten-castle";
-      state.identificationRunActive=true;state.identificationRunDungeonId="forgotten-castle";
-      state.inventory=[targetId];
-      state.unidentifiedCustomNames={...(savedNames||{}),[targetId]:"試験用の草"};
-      state.unidentifiedRunNames={...(savedRunNames||{}),[targetId]:"別名の草"};
-      renderInventoryMenu=()=>true;
-      pendingCompanionNaming=null;
-      const opened=openItemRename(targetId,null);
-      add("既存の仲間命名画面を使ってアイテム命名画面を開ける",
-        opened&&dialog?.hidden===false&&dialog?.classList.contains("is-unidentified-item-rename"));
-      add("仲間命名用の4文字制限をアイテム命名時には解除する",
-        !input.hasAttribute("maxlength")&&input.maxLength===-1);
-      add("現在のプレイヤー設定済み仮名を入力欄の初期値に表示する",input.value==="試験用の草");
-      input.value="プレイヤーの仮名";
-      const confirmEvent=new Event("click",{bubbles:true,cancelable:true});
-      confirmButton.dispatchEvent(confirmEvent);
-      add("決定操作でアイテムの仮名だけを保存する",
-        state.unidentifiedCustomNames[targetId]==="プレイヤーの仮名"&&dialog.hidden===true);
-      add("決定後に仲間命名画面の4文字制限と表示を復元する",
-        input.maxLength===4&&title.textContent===companionDefaults.title&&cancelButton.textContent===companionDefaults.cancel);
-      const previousName=state.unidentifiedCustomNames[targetId];
-      openItemRename(targetId,null);
-      input.value="キャンセルされる名前";
-      cancelButton.dispatchEvent(new Event("click",{bubbles:true,cancelable:true}));
-      add("キャンセルでは既存の仮名を変更しない",
-        state.unidentifiedCustomNames[targetId]===previousName&&dialog.hidden===true);
-      add("命名画面がゲーム内の共通HTML要素であり、動的な別画面を生成しない",
-        !!document.getElementById("companion-name-dialog")&&!document.querySelector(".v197-rename-overlay"));
-      add("命名前のBGM維持フックが登録されている",
-        typeof window.beforeSakuraUnidentifiedRenameDialog==="function");
-    }catch(error){add("共有命名画面の模擬操作が例外なく完了する",false,error?.message||error);}
-    finally{
-      if(pendingItemRename)closeItemRename(false);
-      state.unidentifiedCustomNames=savedNames;
-      state.unidentifiedRunNames=savedRunNames;
-      state.inventory=savedInventory;
-      state.scene=savedScene;state.dungeonId=savedDungeonId;
-      state.identificationRunActive=savedIdentificationActive;
-      state.identificationRunDungeonId=savedIdentificationDungeonId;
-      renderInventoryMenu=savedRender;
-      pendingItemRename=savedItemPending;
-      pendingCompanionNaming=savedCompanionPending;
-      if(!pendingItemRename)restoreCompanionDialogAppearance();
-    }
-    return {version:"v0.206.0",total:checks.length,passed:checks.filter(check=>check.pass).length,
-      failed:checks.filter(check=>!check.pass),checks};
+    state.unidentifiedCustomNames=state.unidentifiedCustomNames&&typeof state.unidentifiedCustomNames==="object"
+      ?state.unidentifiedCustomNames:{};
+    state.unidentifiedCustomNames[pending.itemId]=value;
+    v209Committed++;
+    v209LastResult={itemId:pending.itemId,committed:true,name:value};
+    const trigger=pending.trigger;
+    v209PendingItemRename=null;
+    v209Dialog.hidden=true;
+    v209RestoreCompanionNameDialog();
+    try{autoSaveGame("unidentified-item-named");}catch(error){if(DEBUG_MODE)console.warn("未識別アイテムの仮名保存に失敗しました。",error);}
+    if(gameStarted){renderInventoryMenu();render();}else renderInventoryMenu();
+    if(trigger?.isConnected){try{trigger.focus({preventScroll:true});}catch(_error){}}
+    return true;
   };
 
-  console.info("Sakura v0.206.0: unidentified-item naming now reuses the companion naming dialog",
-    window.getSakuraV206SharedNamingDiagnostics());
+  window.renameSakuraUnidentifiedItem=v209OpenItemRename;
+  window.getSakuraV209RenameDiagnostics=()=>({
+    version:"v0.210.0",
+    integratedInsideGameScope:true,
+    sharedCompanionDialog:!!v209Dialog,
+    publicRenameApiAvailable:typeof window.renameSakuraUnidentifiedItem==="function",
+    nativePromptUsed:false,
+    invalidMaxLengthAssignmentUsed:false,
+    activeItemRename:!!v209PendingItemRename,
+    opened:v209Opened,committed:v209Committed,cancelled:v209Cancelled,
+    lastResult:v209LastResult
+  });
+
+  // Mobile browser operation fixture used by the device-emulation test.
+  // It restores every changed state reference when the test is finished.
+  let v209MobileTestSnapshot=null;
+  window.prepareSakuraV209MobileRenameTest=()=>{
+    if(v209MobileTestSnapshot)return {ready:false,reason:"test fixture already active"};
+    v209MobileTestSnapshot={
+      scene:state.scene,dungeonId:state.dungeonId,runActive:state.identificationRunActive,runDungeonId:state.identificationRunDungeonId,
+      inventory:state.inventory,inventoryItemInstanceIds:state.inventoryItemInstanceIds,
+      identified:state.identifiedItemIdsThisRun,custom:state.unidentifiedCustomNames,runNames:state.unidentifiedRunNames,
+      menuHidden:inventoryMenu.hidden
+    };
+    state.scene="dungeon";state.dungeonId=FORGOTTEN_CASTLE_DUNGEON_ID;
+    state.identificationRunActive=true;state.identificationRunDungeonId=FORGOTTEN_CASTLE_DUNGEON_ID;
+    state.inventory=["healing-grass"];state.inventoryItemInstanceIds=[];state.identifiedItemIdsThisRun=[];
+    state.unidentifiedCustomNames={...(v209MobileTestSnapshot.custom||{})};
+    state.unidentifiedRunNames={...(v209MobileTestSnapshot.runNames||{}),"healing-grass":"黄緑色の草"};
+    renderInventoryMenu();inventoryMenu.hidden=false;
+    return {ready:!!inventoryList?.querySelector(".v193-rename-item-btn"),buttonText:inventoryList?.querySelector(".v193-rename-item-btn")?.textContent||null};
+  };
+  window.finishSakuraV209MobileRenameTest=()=>{
+    if(!v209MobileTestSnapshot)return false;
+    if(v209PendingItemRename)v209CloseItemRename(false);
+    const saved=v209MobileTestSnapshot;v209MobileTestSnapshot=null;
+    state.scene=saved.scene;state.dungeonId=saved.dungeonId;
+    state.identificationRunActive=saved.runActive;state.identificationRunDungeonId=saved.runDungeonId;
+    state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.inventoryItemInstanceIds;
+    state.identifiedItemIdsThisRun=saved.identified;state.unidentifiedCustomNames=saved.custom;state.unidentifiedRunNames=saved.runNames;
+    renderInventoryMenu();inventoryMenu.hidden=saved.menuHidden;
+    return true;
+  };
+
+  window.runSakuraV209RenameChecks=()=>{
+    const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const previousCustom=state.unidentifiedCustomNames,previousRun=state.unidentifiedRunNames;
+    const previousScene=state.scene,previousDungeon=state.dungeonId,previousActive=state.identificationRunActive,previousRunId=state.identificationRunDungeonId;
+    const previousInventory=state.inventory,previousKnown=state.identifiedItemIdsThisRun;
+    try{
+      state.scene="dungeon";state.dungeonId=FORGOTTEN_CASTLE_DUNGEON_ID;state.identificationRunActive=true;state.identificationRunDungeonId=FORGOTTEN_CASTLE_DUNGEON_ID;
+      state.inventory=["healing-grass"];state.unidentifiedCustomNames={"healing-grass":"現在の仮名"};state.unidentifiedRunNames={"healing-grass":"標準仮名"};state.identifiedItemIdsThisRun=[];
+      pendingCompanionNaming=null;
+      const opened=v209OpenItemRename("healing-grass",null);
+      add("共通の仲間命名画面が表示される",opened&&!v209Dialog.hidden&&v209Dialog.classList.contains("is-item-alias-name-entry"));
+      add("文字数制限が属性削除で解除される",!v209Input.hasAttribute("maxlength")&&v209Input.maxLength===-1);
+      add("現在の仮名が入力欄に表示される",v209Input.value==="現在の仮名");
+      v209Input.value="文字数制限なしの長い仮名を入力するテスト";
+      const saved=finishCompanionNaming(false);
+      add("共通の決定処理で長い仮名を保存する",saved&&state.unidentifiedCustomNames["healing-grass"]===v209Input.value&&v209Dialog.hidden);
+      add("アイテム命名終了後に仲間用4文字制限を復元する",v209Input.maxLength===4&&v209Title.textContent===v209CompanionDefaults.title);
+      const prior=state.unidentifiedCustomNames["healing-grass"];
+      v209OpenItemRename("healing-grass",null);v209Input.value="キャンセル名";finishCompanionNaming(true);
+      add("キャンセル時に保存済み仮名を変更しない",state.unidentifiedCustomNames["healing-grass"]===prior&&v209Dialog.hidden);
+      add("命名ボタン用APIがゲーム本体スコープから提供される",window.renameSakuraUnidentifiedItem===v209OpenItemRename);
+    }catch(error){add("命名回帰テストが例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{
+      if(v209PendingItemRename)v209CloseItemRename(false);
+      state.unidentifiedCustomNames=previousCustom;state.unidentifiedRunNames=previousRun;
+      state.scene=previousScene;state.dungeonId=previousDungeon;state.identificationRunActive=previousActive;state.identificationRunDungeonId=previousRunId;
+      state.inventory=previousInventory;state.identifiedItemIdsThisRun=previousKnown;v209RestoreCompanionNameDialog();
+    }
+    return {version:"v0.210.0",total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+  };
+  console.info("Sakura v0.210.0: all compatibility patches and shared naming run inside the game scope",window.getSakuraV209RenameDiagnostics());
+}
+
 })();
 </script>
+
+
+
+
+
+<!-- v0.197.0: preserve complete unidentified-item event text and replace native rename prompt with an in-game dialog so BGM continues. -->
+
+
+
+<!-- v0.198.0: guarantee full pickup / throw / floor-placement messages after the actual turn-notification path. -->
+
+
+
+
+
+
+<!-- v0.201.0: keep the active dungeon BGM running throughout unidentified-item naming; add a Forgotten Castle-specific sapphire waterway tile. -->
+
+
+
+
+
+<!-- v0.203.0: restore unidentified-item naming by unifying the per-item button and in-game rename API; retain v0.202.0 fixes. -->
+<!-- v0.202.0: keep unidentified accessories unknown when equipped, render floor-drop names from the exact dropped instance, and use only in-game naming. -->
+
+
+
+
+<!-- v0.204.0/v0.205.0 click-capture experiments removed in v0.206.0. -->
+
+<!-- v0.207.0: fix the invalid maxLength=-1 assignment that aborted item naming before the shared dialog became visible. -->
+<!-- v0.207.0 external naming patch removed: its isolated scope could not access the game state. -->
 
 </body>
 </html>
