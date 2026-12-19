@@ -1,5 +1,6 @@
 <!-- v0.205.0: document-level click activation and button-owned item identity for unidentified-item naming; retain v0.204.0 and earlier fixes. -->
 <!-- v0.206.0: route unidentified-item aliases through the existing Molly Pot companion naming dialog; remove failed click-interception layers. -->
+<!-- v0.213.0: mask unidentified item descriptions while using items stored in 保存の壺; exclude the three Molly capture pots from Forgotten Castle random item generation only. -->
 <!-- v0.212.0: Dark Guardian boss on Dark Ruins B51F, unique dragon sprite atlas and room-wide dark breath. -->
 <!-- v0.210.0: integrate all cumulative gameplay patches into the game scope; shared unidentified-item naming and mobile BGM handling now use the companion dialog directly. -->
 <!-- v0.202.0: preserve unidentified ring/amulet state on equip, correct exact-instance floor-drop labels through both turn announcements, and route all naming through the in-game dialog. -->
@@ -2946,7 +2947,15 @@ function getDungeonSpecialRewardItemsForFinalFloor(finalFloor){
 
 function getDungeonAvailableItemPool(dungeonId=state.dungeonId){
   const config=DUNGEON_CONFIGS[dungeonId] || DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID];
-  return getDungeonAvailableItemPoolFromFinalFloor(config.finalFloor);
+  const pool=getDungeonAvailableItemPoolFromFinalFloor(config.finalFloor);
+  /* v0.213.0: the Forgotten Castle is the sole exception for the three
+     companion-capture pots. They remain valid in every other dungeon and in
+     fixed / scripted rewards; only its random eligible-item pool excludes them. */
+  if(dungeonId===FORGOTTEN_CASTLE_DUNGEON_ID){
+    const forbiddenCapturePots=new Set(["molly-pot","upper-molly-pot","special-molly-pot"]);
+    return pool.filter(item=>!forbiddenCapturePots.has(item.id));
+  }
+  return pool;
 }
 
 function getItemSpawnWeightTotal(pool=getDungeonAvailableItemPool(),options={}){
@@ -34833,6 +34842,20 @@ promptPotItemAction=function(potId,ordinal,action="item"){
   if(mode==="warehouse"&&(action==="store"||action==="bulk-store"||action==="item"))return v121OpenPotSelectionDialog(potId,ordinal,"store");
   return v121LegacyPromptPotItemAction(potId,ordinal,action);
 };
+/* v0.213.0: determine unidentified status for an item while it is inside
+   保存の壺. Use the same per-expedition type map / identified-type registry as
+   the Forgotten Castle and Dark Ruins unidentified-item system. */
+function v213IsStoredItemUnidentified(stored){
+  const itemId=stored?.itemId;
+  if(!itemId||!ITEM_DEFINITIONS[itemId])return false;
+  const active=state.scene==="dungeon"&&[FORGOTTEN_CASTLE_DUNGEON_ID,DARK_RUINS_DUNGEON_ID].includes(state.dungeonId)&&
+    state.identificationRunActive===true&&state.identificationRunDungeonId===state.dungeonId;
+  if(!active)return false;
+  const aliases=state.unidentifiedRunNames;
+  if(!aliases||typeof aliases!="object"||typeof aliases[itemId]!=="string"||!aliases[itemId])return false;
+  return !(Array.isArray(state.identifiedItemIdsThisRun)&&state.identifiedItemIdsThisRun.includes(itemId));
+}
+
 function v121OpenPotSingleUseDialog(potId,ordinal){
   const pot=getPotInstance(potId,ordinal);if(!pot?.contents?.length)return false;
   const overlay=document.createElement("div");overlay.id="v168-pot-use-overlay";
@@ -34855,9 +34878,10 @@ function v121OpenPotSingleUseDialog(potId,ordinal){
     details.replaceChildren();
     if(selectedIndex<0||!pot.contents[selectedIndex]){const empty=document.createElement("p");empty.textContent="アイテムを選択すると、効果の説明がここに表示されます。";empty.style.cssText="margin:0;color:#ddd;";details.append(empty);useButton.disabled=true;return;}
     const stored=pot.contents[selectedIndex],definition=ITEM_DEFINITIONS[stored.itemId];
+    const unidentifiedStored=v213IsStoredItemUnidentified(stored);
     const itemTitle=document.createElement("strong");itemTitle.textContent=v129StoredGearName(stored);itemTitle.style.cssText="display:block;font-size:1rem;margin-bottom:6px;color:#ffe8a8;";details.append(itemTitle);
-    const description=document.createElement("p");description.textContent=definition?.description||"説明は登録されていません。";description.style.cssText="margin:0 0 7px;line-height:1.55;font-size:.9rem;white-space:pre-wrap;";details.append(description);
-    if(definition?.abilityDescription){const ability=document.createElement("p");ability.textContent=`特殊能力：${definition.abilityDescription}`;ability.style.cssText="margin:0;line-height:1.55;font-size:.88rem;color:#f3e6bf;white-space:pre-wrap;";details.append(ability);}
+    const description=document.createElement("p");description.textContent=unidentifiedStored?"???":(definition?.description||"説明は登録されていません。");description.style.cssText="margin:0 0 7px;line-height:1.55;font-size:.9rem;white-space:pre-wrap;";details.append(description);
+    if(!unidentifiedStored&&definition?.abilityDescription){const ability=document.createElement("p");ability.textContent=`特殊能力：${definition.abilityDescription}`;ability.style.cssText="margin:0;line-height:1.55;font-size:.88rem;color:#f3e6bf;white-space:pre-wrap;";details.append(ability);}
     if(definition?.kind==="wand"){const charge=document.createElement("p");charge.textContent=`この杖の収納時の残り使用回数：${stored.wandCharges??WAND_DEFAULT_CHARGES}回`;charge.style.cssText="margin:7px 0 0;font-size:.85rem;color:#d7e6ff;";details.append(charge);}
     if(definition?.kind==="scroll"&&stored.wet===true){const wet=document.createElement("p");wet.textContent="この巻物はぬれているため、現在は使用できません。";wet.style.cssText="margin:7px 0 0;color:#ffcf9e;";details.append(wet);}
     useButton.disabled=!canUseStored(stored);
@@ -58837,7 +58861,7 @@ window.runSakuraV191ReflectionChecks=runSakuraV191ReflectionChecks;
       add("ダンジョン専用の壁・床・ミニマップを持ち、壁と通路が明確に異なる",v150ContrastRatio(V211_PALETTE.wallDeep,V211_PALETTE.corridor)>=4&&drawWallTile.toString().includes("v211DrawWall")&&drawFloorTile.toString().includes("v211DrawFloor")&&minimapTileColor(TILE.CORRIDOR)===V211_PALETTE.miniCorridor);
       state.floor=51;const built=generateDungeon(true);
       const roomTiles=state.tiles.flat().filter(tile=>tile===TILE.ROOM).length;
-      add("51Fは固定11x11の単一ボス部屋で、ボスは未生成",built.ok&&roomTiles===121&&state.rooms.length===1&&state.rooms[0].w===11&&state.rooms[0].h===11&&state.monsters.length===0);
+      add("51Fは固定11x11の単一ボス部屋で闇の番人を1体配置",built.ok&&roomTiles===121&&state.rooms.length===1&&state.rooms[0].w===11&&state.rooms[0].h===11&&state.monsters.length===1&&state.monsters[0]?.bossId==="dark-guardian"&&state.monsters[0]?.name==="闇の番人"&&state.monsters[0]?.hp===700);
       add("51Fは階段・アイテム・ゴールド・罠・ショップ・MH・水晶を出さない",state.stairs.bossFloorNoStairs===true&&state.floorItems.length===0&&state.floorGold.length===0&&state.floorTraps.length===0&&state.shopCarpetTiles.length===0&&!state.monsterHouse&&!state.tiles.flat().includes(TILE.CRYSTAL));
       add("51Fの自然出現率は0で空人口保証も無効",getCurrentDungeonMonsterSpawnRatePercent()===0&&getNaturalMonsterSpawnRateInfo().effectiveRatePercent===0&&!getNaturalMonsterSpawnRateInfo().guaranteedByEmptyPopulation);
       add("落とし穴は下りダンジョンの次の階へ進む",getPitfallLandingFloor(50,V211_ID)===51);
@@ -59446,6 +59470,42 @@ window.getSakuraV212DarkGuardianInfo=()=>({version:V212_VERSION,bossId:V212_DARK
 window.runSakuraV212DarkGuardianChecks=v212RunDarkGuardianChecks;
 console.info("Sakura v0.212.0 Dark Guardian systems installed",window.getSakuraV212DarkGuardianInfo());
 
+/* v0.213.0 regression checks are kept inside the game scope so the test APIs
+   and runtime helpers share the same private state as the game itself. */
+window.getSakuraV213PotIdentificationInfo=function(){
+  const ids=["molly-pot","upper-molly-pot","special-molly-pot"];
+  const forgotten=getDungeonAvailableItemPool(FORGOTTEN_CASTLE_DUNGEON_ID).map(item=>item.id);
+  const darkRuins=getDungeonAvailableItemPool(DARK_RUINS_DUNGEON_ID).map(item=>item.id);
+  const fullForgotten=getDungeonAvailableItemPoolFromFinalFloor(DUNGEON_CONFIGS[FORGOTTEN_CASTLE_DUNGEON_ID].finalFloor).map(item=>item.id);
+  const expectedForgotten=fullForgotten.filter(id=>!ids.includes(id));
+  const normalEligible=getDungeonAvailableItemPoolFromFinalFloor(100).map(item=>item.id);
+  const masters=ids.map(id=>({id,minimumDungeonFinalFloor:ITEM_DEFINITIONS[id]?.minimumDungeonFinalFloor,spawnWeight:ITEM_DEFINITIONS[id]?.spawnWeight}));
+  const randomSamples=Array.from({length:256},(_,index)=>selectFloorItemId(()=>((index+.5)/256),FORGOTTEN_CASTLE_DUNGEON_ID));
+  return {version:"v0.213.0",forbiddenPotIds:ids,
+    forgottenCastleExcluded:ids.every(id=>!forgotten.includes(id)),
+    forgottenCastleOnlyThoseExcluded:forgotten.length===expectedForgotten.length&&expectedForgotten.every(id=>forgotten.includes(id)),
+    randomFloorSelectionNeverReturnsExcludedPots:randomSamples.every(id=>!ids.includes(id)),
+    otherEligiblePoolRetainsAllThree:ids.every(id=>normalEligible.includes(id)),
+    darkRuinsPoolRetainsAllEligible:ids.every(id=>{const master=masters.find(entry=>entry.id===id);return !master||master.minimumDungeonFinalFloor>DUNGEON_CONFIGS[DARK_RUINS_DUNGEON_ID].finalFloor||darkRuins.includes(id);}),
+    masters,
+    storedItemUnknownHelper:typeof v213IsStoredItemUnidentified==="function",
+    dialogDescriptionGuard:typeof v121OpenPotSingleUseDialog==="function"};
+};
+window.runSakuraV213PotIdentificationChecks=function(){
+  const info=window.getSakuraV213PotIdentificationInfo();
+  const checks=[
+    {name:"忘却の城のランダム抽選プールからモリー系3種を除外",pass:info.forgottenCastleExcluded},
+    {name:"忘却の城では指定3種類以外の抽選候補を維持",pass:info.forgottenCastleOnlyThoseExcluded},
+    {name:"実際の床アイテム抽選でも指定3種類が選ばれない",pass:info.randomFloorSelectionNeverReturnsExcludedPots},
+    {name:"忘却の城以外の通常アイテム抽選マスターは3種類すべて保持",pass:info.otherEligiblePoolRetainsAllThree},
+    {name:"闇の遺跡では従来の出現階層条件だけが適用される",pass:info.darkRuinsPoolRetainsAllEligible},
+    {name:"保存の壺内アイテムの未識別状態判定を用意",pass:info.storedItemUnknownHelper},
+    {name:"保存の壺の中身使用画面に説明文マスク処理を接続",pass:info.dialogDescriptionGuard&&v121OpenPotSingleUseDialog.toString().includes('unidentifiedStored?"???"')&&v121OpenPotSingleUseDialog.toString().includes("!unidentifiedStored&&definition?.abilityDescription")}
+  ];
+  return {version:"v0.213.0",total:checks.length,passed:checks.filter(v=>v.pass).length,failed:checks.filter(v=>!v.pass),checks};
+};
+console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotIdentificationInfo());
+
 }
 
 }
@@ -59486,6 +59546,7 @@ console.info("Sakura v0.212.0 Dark Guardian systems installed",window.getSakuraV
 
 <!-- v0.207.0: fix the invalid maxLength=-1 assignment that aborted item naming before the shared dialog became visible. -->
 <!-- v0.207.0 external naming patch removed: its isolated scope could not access the game state. -->
+
 
 </body>
 </html>
