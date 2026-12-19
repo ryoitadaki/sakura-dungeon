@@ -1,3 +1,4 @@
+<!-- v0.220.0: add Moon Palace final boss WORLD with fixed 120 divine judgment, 8-direction procedural Canvas art, summons and boss save support. -->
 <!-- v0.215.0: add Karakara Desert as normal progression dungeon 10 with upward stairs, entry carry restrictions, ration bread, desert tiles, and existing external BGM. -->
 <!-- v0.205.0: document-level click activation and button-owned item identity for unidentified-item naming; retain v0.204.0 and earlier fixes. -->
 <!-- v0.206.0: route unidentified-item aliases through the existing Molly Pot companion naming dialog; remove failed click-interception layers. -->
@@ -61396,6 +61397,1214 @@ console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotI
   };
   console.info("Sakura v0.219.0 Eternal Tower installed",window.getSakuraV219EternalTowerInfo());
 })();
+
+
+/* =====================================================================
+   v0.220.0 — 月の宮殿 最終ボス WORLD
+   Original procedural Canvas rendering; no external sprite image required.
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const VERSION="v0.220.0";
+  const ID=MOON_TEMPLE_DUNGEON_ID;
+  const FLOOR=100;
+  const BOSS_ID="moon-palace-world";
+  const BASE_SPECIES_ID="dq-070";
+  const ROOM_SIZE=11;
+  const MAX_HP=700;
+  const JUDGMENT_DAMAGE=120;
+  const SUMMON_COUNT=3;
+  const TRAITS=Object.freeze(["迅速","そくしむこう","こおりむこう","すいみんむこう","こんらんむこう","イオナズン","メラゾーマ"]);
+  let effect=null;
+  let victoryPending=false;
+  let victoryTimer=null;
+  const defeatActors=new WeakSet();
+
+  function isWorld(actor){return actor?.bossId===BOSS_ID;}
+  function isWorldFloorData(dungeonId=state.dungeonId,floor=state.floor){
+    return dungeonId===ID&&floor===FLOOR&&DUNGEON_CONFIGS[dungeonId]?.bossFloor===FLOOR;
+  }
+  function isCurrentWorldFloor(){return state.scene==="dungeon"&&isWorldFloorData();}
+  function isRoomPosition(x,y){
+    const room=(state.rooms||[]).find(r=>r?.bossRoom===true)||state.rooms?.[0];
+    return !!room&&Number.isFinite(x)&&Number.isFinite(y)&&x>=room.x&&y>=room.y&&x<room.x+room.w&&y<room.y+room.h;
+  }
+  function partyTargets(){
+    const targets=[];
+    if(state.status?.hp>0&&isRoomPosition(state.player?.x,state.player?.y))targets.push(state.player);
+    for(const ally of state.companions||[])if(ally&&Number.isFinite(ally.hp)&&ally.hp>0&&isRoomPosition(ally.x,ally.y))targets.push(ally);
+    return targets;
+  }
+  function hydrate(actor,record=null){
+    if(!actor)return null;
+    actor.id=typeof record?.id==="string"?record.id:"boss-world";
+    actor.bossId=BOSS_ID;actor.isBoss=true;actor.name="WORLD";actor.level=1;
+    actor.maxHp=MAX_HP;
+    const hp=Number.isInteger(record?.hp)?record.hp:MAX_HP;
+    actor.hp=Math.max(1,Math.min(MAX_HP,hp));
+    actor.strength=100;actor.defense=60;actor.evasion=90;actor.luck=90;actor.expReward=0;
+    actor.recruitmentRate=0;actor.recruitmentChancePercent=0;actor.recruitmentChecked=true;actor.recruitmentReady=false;
+    actor.hostile=true;actor.faction="enemy";actor.isShopkeeper=false;actor.deathImmune=true;actor.confusionImmune=true;
+    actor.traits=[...TRAITS];
+    actor.elementalResistances=["ice"];
+    actor.spawnSource=MONSTER_SPAWN_SOURCES.FLOOR_INITIAL;
+    actor._v220SkillRollTurn=-1;actor._v220SkillChoice=null;
+    actor.motion=actor.motion||createActorMotionState(BASE_SPECIES_ID,0);
+    actor.bossSummonRolls=Number.isInteger(record?.bossSummonRolls)?record.bossSummonRolls:(Number.isInteger(actor.bossSummonRolls)?actor.bossSummonRolls:0);
+    return actor;
+  }
+  function createBoss(x,y){
+    const actor=createMonsterInstance(BASE_SPECIES_ID,x,y,{id:"boss-world",dir:"down",spawnSource:MONSTER_SPAWN_SOURCES.FLOOR_INITIAL,
+      hostile:true,traits:TRAITS,elementalResistances:["ice"]});
+    return hydrate(actor);
+  }
+  function setEffect(kind,durationMs=1500,origin=null,targets=[]){
+    const now=performance.now();
+    effect={kind,start:now,end:now+Math.max(150,durationMs),origin:origin?{x:origin.x,y:origin.y}:null,
+      targets:(targets||[]).filter(Boolean).map(t=>({x:t.x,y:t.y}))};
+  }
+
+  function buildBossFloor(silent=false){
+    const startedAt=performance.now(),offsetX=Math.floor((MAP_W-ROOM_SIZE)/2),offsetY=Math.floor((MAP_H-ROOM_SIZE)/2);
+    const tiles=createEmptyTiles();
+    for(let y=0;y<ROOM_SIZE;y++)for(let x=0;x<ROOM_SIZE;x++)tiles[offsetY+y][offsetX+x]=TILE.ROOM;
+    const centerX=offsetX+5,centerY=offsetY+5;
+    state.tiles=tiles;
+    state.rooms=[{id:0,row:0,col:0,x0:offsetX,x1:offsetX+ROOM_SIZE,y0:offsetY,y1:offsetY+ROOM_SIZE,
+      x:offsetX,y:offsetY,w:ROOM_SIZE,h:ROOM_SIZE,centerX,centerY,bossRoom:true}];
+    state.player.x=centerX;state.player.y=centerY;state.player.dir="up";resetActorMotion(state.player.motion);
+    state.stairs={x:0,y:0,distanceFromStart:-1,bossFloorNoStairs:true};
+    state.isBigRoomFloor=true;state.stairsPromptPending=false;state.silverHarpStacks=0;
+    state.sanctuaryTiles=[];state.remiraRevealed=false;state.floorTraps=[];state.shopCarpetTiles=[];state.monsterHouse=null;
+    state.floorItems=[];state.floorGold=[];state.lastMonsterSpawnInfo=null;state.lastTurnPhaseOrder=[];
+    state.explored=createExploredMap();state.floorDwellTurns=0;
+    state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS);
+    const partyOffsets=[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}];
+    state.companions.forEach((ally,index)=>{const p=partyOffsets[index]||{dx:0,dy:1};ally.x=centerX+p.dx;ally.y=centerY+p.dy;ally.dir="up";resetActorMotion(ally.motion);});
+    const boss=createBoss(centerX,offsetY+1);
+    state.monsters=boss?[boss]:[];
+    state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];
+    state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;state.shopExitPending=false;state.gargoyleShopWarpExit=null;
+    if(typeof v142CancelMonsterHousePresentation==="function")v142CancelMonsterHousePresentation("moon-palace-world-boss-floor");
+    if(typeof v142StopMonsterHouseMusic==="function")v142StopMonsterHouseMusic();
+    minimapDirty=true;revealVisibleTiles();renderStatusPanel();
+    state.lastGenInfo={roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:(performance.now()-startedAt).toFixed(2),isBigRoomFloor:true,
+      bossFloor:true,bossPending:false,bossId:BOSS_ID,bossFloorSize:ROOM_SIZE,bossCount:state.monsters.length,trapTargetCount:0,
+      trapCount:0,trapCandidateCount:0,trapEligibleTypeCount:0,floorItemCount:0,floorGoldCount:0,shop:false,monsterHouse:false,
+      naturalSpawn:false,sewerCrystalTileCount:0,waterwayConverted:false,airFloorConverted:false};
+    victoryPending=false;effect=null;v146BossEncounterStartedAt=silent?null:performance.now();v146BossSceneEffect=null;
+    if(!silent){
+      setMessage("月の宮殿の最深部に、神獣WORLDが降臨した！");
+      setEffect("intro",2300,{x:boss?.x??centerX,y:boss?.y??offsetY+1});
+      v146PlayBossSfx("roar");v146StartBossBattleTheme(true);startSceneAnimationLoop();render();
+      if(gameStarted)autoSaveGame("moon-palace-world-boss-floor-generated");
+    }else if(boss&&v146IsCurrentBossFloor()){
+      // Silent diagnostics must not change the player's active music.
+    }
+    return {ok:!!boss,tiles,room:state.rooms[0],boss,offsetX,offsetY,centerX,centerY};
+  }
+
+  /* The dedicated graphic is drawn from vector geometry at render time. A
+     camera-facing white celestial beast / armored seraph silhouette is rotated
+     to each of the eight canonical actor directions. */
+  // The vector artwork faces up in its canonical pose; rotate toward the actor direction.
+  const DIR_ANGLE={up:0,upright:Math.PI/4,right:Math.PI/2,downright:3*Math.PI/4,
+    down:Math.PI,downleft:-3*Math.PI/4,left:-Math.PI/2,upleft:-Math.PI/4};
+  function worldPoly(ctx,points,fill,stroke=null,width=1){
+    if(!Array.isArray(points)||points.length<3)return;
+    ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);
+    for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+  }
+  function drawWorldSprite(ctx,actor,cx,cy,size){
+    if(!actor||actor.hp<=0)return;
+    const motion=reducedMotionQuery?.matches?{offsetX:0,offsetY:0,bounce:0,scaleX:1,scaleY:1,rotation:0,hitFlash:0,mode:"idle"}:
+      sampleActorMotion(actor.motion,performance.now());
+    const phase=performance.now()/640+(actor.motion?.phaseOffset||0);
+    const angle=DIR_ANGLE[actor.dir]??0;
+    ctx.save();
+    ctx.translate(cx+(motion.offsetX||0)*size,cy-size*.055-(motion.bounce||0)*size*.065);
+    ctx.rotate(angle+(motion.rotation||0));
+    ctx.scale((motion.scaleX||1)*(motion.mode==="hit"?.94:motion.mode==="attack"?1.055:1),motion.scaleY||1);
+    const s=size;
+    const aura=ctx.createRadialGradient(0,0,s*.10,0,0,s*.92);
+    aura.addColorStop(0,"rgba(255,255,255,.40)");aura.addColorStop(.34,"rgba(179,231,255,.20)");aura.addColorStop(.68,"rgba(255,207,112,.13)");aura.addColorStop(1,"rgba(94,160,255,0)");
+    ctx.fillStyle=aura;ctx.beginPath();ctx.ellipse(0,s*.06,s*.82,s*.72,0,0,Math.PI*2);ctx.fill();
+    // Rotating crown halo and radial filaments.
+    ctx.save();ctx.rotate(phase*.22);ctx.strokeStyle="rgba(255,222,144,.88)";ctx.lineWidth=Math.max(1,s*.025);
+    ctx.shadowColor="#ffe6a2";ctx.shadowBlur=s*.09;ctx.beginPath();ctx.ellipse(0,-s*.29,s*.45,s*.18,0,0,Math.PI*2);ctx.stroke();ctx.shadowBlur=0;
+    for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.strokeStyle=i%2?"rgba(178,236,255,.74)":"rgba(255,225,160,.85)";ctx.lineWidth=Math.max(.7,s*.014);
+      ctx.beginPath();ctx.moveTo(Math.cos(a)*s*.43,-s*.29+Math.sin(a)*s*.18);ctx.lineTo(Math.cos(a)*s*.56,-s*.29+Math.sin(a)*s*.23);ctx.stroke();}
+    ctx.restore();
+    // Broad mechanical-feather wings, white enamel with cool blue panel edges.
+    const wing=(side)=>{
+      ctx.save();ctx.scale(side,1);
+      const wg=ctx.createLinearGradient(s*.12,-s*.18,s*.78,s*.35);wg.addColorStop(0,"#ffffff");wg.addColorStop(.45,"#dceaf1");wg.addColorStop(1,"#7f9eaf");
+      worldPoly(ctx,[[-s*.12,-s*.16],[s*.28,-s*.34],[s*.72,-s*.54],[s*.86,-s*.42],[s*.62,-s*.19],[s*.83,-s*.11],[s*.55,s*.02],[s*.72,s*.13],[s*.39,s*.20],[s*.18,s*.12]],wg,"#55788f",Math.max(.8,s*.018));
+      for(let i=0;i<4;i++){const y=-s*(.34-i*.115),x=s*(.32+i*.07);worldPoly(ctx,[[x,y],[x+s*.36,y-s*.095],[x+s*.26,y+s*.015],[x+s*.02,y+s*.07]],i%2?"#f9ffff":"#c8dce7","rgba(72,124,151,.85)",Math.max(.55,s*.012));
+        ctx.strokeStyle="rgba(255,255,255,.9)";ctx.lineWidth=Math.max(.6,s*.01);ctx.beginPath();ctx.moveTo(x+s*.02,y+s*.02);ctx.lineTo(x+s*.29,y-s*.045);ctx.stroke();}
+      ctx.restore();
+    };
+    wing(-1);wing(1);
+    // Rear lower armor / tail-like luminous fins.
+    worldPoly(ctx,[[-s*.18,s*.22],[-s*.32,s*.53],[-s*.08,s*.43],[0,s*.66],[s*.08,s*.43],[s*.32,s*.53],[s*.18,s*.22]],"#d9e8ef","#688da4",Math.max(.8,s*.018));
+    // Arms and legs.
+    const limb=(side)=>{ctx.save();ctx.scale(side,1);worldPoly(ctx,[[s*.19,-s*.03],[s*.40,s*.02],[s*.43,s*.30],[s*.31,s*.43],[s*.20,s*.26]],"#ecf5f8","#6f94a8",Math.max(.8,s*.018));
+      worldPoly(ctx,[[s*.31,s*.39],[s*.43,s*.40],[s*.48,s*.53],[s*.30,s*.51]],"#ffffff","#6f94a8",Math.max(.7,s*.014));
+      worldPoly(ctx,[[s*.14,s*.32],[s*.29,s*.32],[s*.25,s*.65],[s*.12,s*.67],[s*.07,s*.48]],"#f6fbff","#67869a",Math.max(.8,s*.018));
+      worldPoly(ctx,[[s*.08,s*.61],[s*.28,s*.60],[s*.32,s*.69],[s*.04,s*.70]],"#9db7c5","#486b83",Math.max(.6,s*.012));ctx.restore();};
+    limb(-1);limb(1);
+    // Central body: layered silver-white armor and a dark inner core.
+    const body=ctx.createLinearGradient(-s*.28,-s*.24,s*.30,s*.48);body.addColorStop(0,"#ffffff");body.addColorStop(.35,"#e9f2f6");body.addColorStop(.68,"#b4c8d4");body.addColorStop(1,"#718fa2");
+    worldPoly(ctx,[[0,-s*.31],[s*.23,-s*.21],[s*.27,s*.12],[s*.14,s*.42],[0,s*.51],[-s*.14,s*.42],[-s*.27,s*.12],[-s*.23,-s*.21]],body,"#526f84",Math.max(1,s*.023));
+    worldPoly(ctx,[[0,-s*.21],[s*.12,-s*.12],[s*.15,s*.15],[0,s*.32],[-s*.15,s*.15],[-s*.12,-s*.12]],"#263e55","#d6e9f0",Math.max(.8,s*.018));
+    // Chest jewel / reactor is the visual focal point.
+    ctx.save();ctx.shadowColor="#76edff";ctx.shadowBlur=s*.16;
+    worldPoly(ctx,[[0,-s*.12],[s*.10,s*.02],[0,s*.18],[-s*.10,s*.02]],"#d9ffff","#ffffff",Math.max(.8,s*.018));
+    worldPoly(ctx,[[0,-s*.085],[s*.065,s*.02],[0,s*.12],[-s*.065,s*.02]],"#4ce8ff","#eaffff",Math.max(.6,s*.01));ctx.restore();
+    // Gold shoulder emblems and waist band.
+    for(const side of [-1,1]){ctx.save();ctx.scale(side,1);worldPoly(ctx,[[s*.17,-s*.19],[s*.31,-s*.20],[s*.37,-s*.08],[s*.24,s*.02],[s*.14,-s*.06]],"#f6d88c","#8e6a31",Math.max(.7,s*.014));
+      ctx.strokeStyle="rgba(255,249,218,.95)";ctx.lineWidth=Math.max(.7,s*.014);ctx.beginPath();ctx.moveTo(s*.22,-s*.13);ctx.lineTo(s*.32,-s*.10);ctx.stroke();ctx.restore();}
+    worldPoly(ctx,[[-s*.16,s*.27],[s*.16,s*.27],[s*.12,s*.38],[-s*.12,s*.38]],"#d2b46f","#fff0c1",Math.max(.7,s*.014));
+    // Head, crown crest and luminous eyes.
+    const head=ctx.createLinearGradient(-s*.16,-s*.60,s*.16,-s*.30);head.addColorStop(0,"#ffffff");head.addColorStop(.55,"#e7f1f5");head.addColorStop(1,"#91acbc");
+    worldPoly(ctx,[[-s*.17,-s*.38],[-s*.14,-s*.53],[0,-s*.61],[s*.14,-s*.53],[s*.17,-s*.38],[s*.10,-s*.25],[0,-s*.22],[-s*.10,-s*.25]],head,"#536f83",Math.max(.9,s*.02));
+    worldPoly(ctx,[[-s*.13,-s*.51],[-s*.23,-s*.72],[-s*.045,-s*.60],[0,-s*.77],[s*.045,-s*.60],[s*.23,-s*.72],[s*.13,-s*.51]],"#f4d68b","#fff4cb",Math.max(.8,s*.018));
+    worldPoly(ctx,[[-s*.11,-s*.41],[s*.11,-s*.41],[s*.075,-s*.34],[-s*.075,-s*.34]],"#142a42","#9fb9c9",Math.max(.65,s*.012));
+    ctx.save();ctx.shadowColor="#54efff";ctx.shadowBlur=s*.10;ctx.fillStyle="#baffff";
+    ctx.beginPath();ctx.ellipse(-s*.057,-s*.378,s*.022,s*.012,-.2,0,Math.PI*2);ctx.ellipse(s*.057,-s*.378,s*.022,s*.012,.2,0,Math.PI*2);ctx.fill();ctx.restore();
+    // Fine armor lines and the attack flare.
+    ctx.strokeStyle="rgba(255,255,255,.85)";ctx.lineWidth=Math.max(.65,s*.012);
+    ctx.beginPath();ctx.moveTo(-s*.11,-s*.02);ctx.lineTo(-s*.04,s*.10);ctx.lineTo(0,s*.15);ctx.lineTo(s*.04,s*.10);ctx.lineTo(s*.11,-s*.02);ctx.stroke();
+    if(motion.mode==="attack"){
+      ctx.globalCompositeOperation="screen";ctx.strokeStyle=`rgba(255,232,158,${.62+.25*Math.sin(phase*2)})`;ctx.lineWidth=Math.max(1,s*.035);
+      ctx.beginPath();ctx.arc(0,0,s*.72,-.9,.9);ctx.stroke();
+    }
+    if(motion.mode==="hit"){
+      ctx.globalCompositeOperation="screen";ctx.fillStyle=`rgba(255,255,255,${Math.min(.45,(motion.hitFlash||0)*.48)})`;
+      ctx.beginPath();ctx.ellipse(0,0,s*.43,s*.62,0,0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function worldEffectOverlay(ctx,w,h){
+    const e=effect;if(!e)return;const now=performance.now();if(now>=e.end){effect=null;return;}
+    const p=Math.max(0,Math.min(1,(now-e.start)/(e.end-e.start))),ease=p*p*(3-2*p),cx=w*.5,cy=h*.50;
+    const mx=state.player.x-VIEW_RADIUS,my=state.player.y-VIEW_RADIUS,tw=w/VIEW_SIZE,th=h/VIEW_SIZE;
+    const ox=e.origin?(e.origin.x-mx+.5)*tw:cx,oy=e.origin?(e.origin.y-my+.5)*th:cy;
+    ctx.save();
+    if(e.kind==="judgment"){
+      ctx.globalCompositeOperation="source-over";ctx.fillStyle=`rgba(12,8,38,${.22+.26*Math.sin(Math.PI*p)})`;ctx.fillRect(0,0,w,h);
+      ctx.globalCompositeOperation="screen";
+      const radius=Math.max(w,h)*(.06+ease*.95);
+      const glow=ctx.createRadialGradient(ox,oy,1,ox,oy,radius);
+      glow.addColorStop(0,`rgba(255,255,255,${.92*(1-p)})`);glow.addColorStop(.10,`rgba(255,241,185,${.76*(1-p)})`);
+      glow.addColorStop(.28,`rgba(176,125,255,${.48*(1-p)})`);glow.addColorStop(.58,`rgba(67,38,170,${.28*(1-p)})`);glow.addColorStop(1,"rgba(17,10,65,0)");
+      ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+      for(let ring=0;ring<5;ring++){
+        const r=radius*(.18+ring*.14),rot=(ring%2?1:-1)*p*2.5;
+        ctx.beginPath();ctx.ellipse(ox,oy,r,r*.72,rot,0,Math.PI*2);
+        ctx.strokeStyle=`rgba(${ring%2?220:255},${ring%2?196:238},${ring%2?255:185},${(1-p)*(.82-ring*.10)})`;
+        ctx.lineWidth=Math.max(1,w*(.006-ring*.0007));ctx.shadowColor=ring%2?"#b07aff":"#fff0b5";ctx.shadowBlur=w*.025;ctx.stroke();
+      }
+      // Alternating shadow arcs and white-gold rays produce the dark/light fusion.
+      for(let i=0;i<16;i++){
+        const a=i*Math.PI/8+p*(i%2?1.6:-1.3),r=Math.max(w,h)*(.12+ease*.65),bend=Math.sin(p*9+i)*w*.035;
+        const ex=ox+Math.cos(a)*r,ey=oy+Math.sin(a)*r*.76;
+        ctx.beginPath();ctx.moveTo(ox,oy);ctx.quadraticCurveTo((ox+ex)/2+bend,(oy+ey)/2-bend,ex,ey);
+        ctx.strokeStyle=`rgba(${i%2?160:255},${i%2?113:239},${i%2?255:185},${(1-p)*.78})`;
+        ctx.lineWidth=Math.max(1,w*(i%2?.003:.0045));ctx.shadowColor=i%2?"#884dff":"#fff3c8";ctx.shadowBlur=w*.02;ctx.stroke();
+      }
+      for(const t of e.targets||[]){const tx=(t.x-mx+.5)*tw,ty=(t.y-my+.5)*th,r=tw*(.16+ease*.24);
+        ctx.beginPath();ctx.arc(tx,ty,r,0,Math.PI*2);ctx.strokeStyle=`rgba(255,245,202,${(1-p)*.95})`;ctx.lineWidth=Math.max(1,tw*.035);ctx.shadowColor="#cba5ff";ctx.shadowBlur=tw*.22;ctx.stroke();}
+      ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(16,Math.floor(w*.052))}px sans-serif`;
+      ctx.fillStyle=`rgba(255,247,220,${Math.min(1,(p/.18))*(1-p*.48)})`;ctx.shadowColor="#9671ff";ctx.shadowBlur=w*.035;ctx.fillText("神 の 裁 き",cx,h*.16);
+    }else if(e.kind==="intro"){
+      ctx.globalCompositeOperation="screen";const r=Math.max(w,h)*(.06+ease*.70),g=ctx.createRadialGradient(ox,oy,0,ox,oy,r);
+      g.addColorStop(0,`rgba(255,255,255,${.48*(1-p)})`);g.addColorStop(.35,`rgba(137,218,255,${.30*(1-p)})`);g.addColorStop(.68,`rgba(255,210,125,${.24*(1-p)})`);g.addColorStop(1,"rgba(80,100,255,0)");ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<4;i++){ctx.beginPath();ctx.ellipse(ox,oy,r*(.25+i*.15),r*(.18+i*.12),p*1.3+i*.5,0,Math.PI*2);ctx.strokeStyle=`rgba(255,239,186,${(1-p)*.72})`;ctx.lineWidth=Math.max(1,w*.003);ctx.stroke();}
+      ctx.textAlign="center";ctx.font=`900 ${Math.max(16,Math.floor(w*.06))}px sans-serif`;ctx.fillStyle=`rgba(255,255,255,${(1-p)*.95})`;ctx.shadowColor="#a5ecff";ctx.shadowBlur=w*.03;ctx.fillText("WORLD",cx,h*.18);
+    }else if(e.kind==="summon"){
+      ctx.globalCompositeOperation="screen";for(let i=0;i<3;i++){const a=i*Math.PI*2/3+p*2,r=Math.max(w,h)*(.12+ease*.28);ctx.beginPath();ctx.arc(ox+Math.cos(a)*r,oy+Math.sin(a)*r*.7,r*.22,0,Math.PI*2);ctx.strokeStyle=`rgba(255,235,165,${(1-p)*.9})`;ctx.lineWidth=Math.max(1,w*.004);ctx.stroke();}
+    }else if(e.kind==="defeat"){
+      ctx.globalCompositeOperation="screen";ctx.fillStyle=`rgba(235,244,255,${(1-p)*.22})`;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<44;i++){const seed=tileHash(i*17+3,i*37+9),a=seed*Math.PI*2+p*1.2,r=Math.max(w,h)*(.06+p*(.16+(i%7)*.025));
+        ctx.fillStyle=`rgba(${i%2?255:157},${i%2?237:189},${i%2?184:255},${(1-p)*.85})`;ctx.beginPath();ctx.arc(ox+Math.cos(a)*r,oy+Math.sin(a)*r*.72,Math.max(1,w*.0028),0,Math.PI*2);ctx.fill();}
+      ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(16,Math.floor(w*.05))}px sans-serif`;ctx.fillStyle=`rgba(255,248,220,${Math.sin(Math.PI*p)})`;ctx.shadowColor="#d3a8ff";ctx.shadowBlur=w*.035;ctx.fillText("WORLD 撃破！",cx,h*.18);
+    }
+    ctx.restore();
+  }
+
+  function playJudgmentSfx(){
+    try{
+      const ac=getOrCreateGameAudioContext();if(!ac)return false;resumeGameAudioContextFromGesture(ac);
+      const t=ac.currentTime,master=ac.createGain();master.gain.setValueAtTime(.0001,t);master.gain.linearRampToValueAtTime(.24,t+.035);master.gain.exponentialRampToValueAtTime(.0001,t+1.52);master.connect(ac.destination);
+      const tone=(f0,f1,d,delay,wave,vol,pan=0)=>{
+        const o=ac.createOscillator(),g=ac.createGain(),filter=ac.createBiquadFilter();o.type=wave;o.frequency.setValueAtTime(f0,t+delay);o.frequency.exponentialRampToValueAtTime(Math.max(18,f1),t+delay+d);
+        filter.type="lowpass";filter.frequency.setValueAtTime(5800,t+delay);filter.frequency.exponentialRampToValueAtTime(380,t+delay+d);
+        g.gain.setValueAtTime(.0001,t+delay);g.gain.linearRampToValueAtTime(vol,t+delay+.025);g.gain.exponentialRampToValueAtTime(.0001,t+delay+d);
+        let out=g;if(ac.createStereoPanner){const p=ac.createStereoPanner();p.pan.value=pan;g.connect(p);out=p;}
+        o.connect(filter);filter.connect(g);out.connect(master);
+        o.onended=()=>{try{o.disconnect();filter.disconnect();g.disconnect();if(out!==g)out.disconnect();}catch(_e){}};o.start(t+delay);o.stop(t+delay+d+.03);
+      };
+      // Dark low-frequency swell under a luminous, rising celestial chord.
+      tone(58,28,1.28,0,"sawtooth",.34,0);tone(112,43,1.12,.015,"triangle",.24,0);
+      tone(196,74,.90,.08,"sawtooth",.15,-.25);tone(392,1170,.82,.12,"sine",.12,-.45);
+      tone(587,1568,.92,.18,"sine",.095,.35);tone(784,1760,.70,.26,"triangle",.075,.5);
+      const duration=1.05,len=Math.max(1,Math.floor(ac.sampleRate*duration)),buffer=ac.createBuffer(1,len,ac.sampleRate),data=buffer.getChannelData(0);
+      for(let i=0;i<len;i++){const p=i/len;data[i]=(Math.random()*2-1)*Math.pow(1-p,1.5)*(.68+.32*Math.sin(p*42));}
+      const src=ac.createBufferSource(),band=ac.createBiquadFilter(),gain=ac.createGain();src.buffer=buffer;band.type="bandpass";band.frequency.setValueAtTime(1500,t);band.frequency.exponentialRampToValueAtTime(440,t+.82);band.Q.value=.72;
+      gain.gain.setValueAtTime(.0001,t);gain.gain.linearRampToValueAtTime(.18,t+.07);gain.gain.exponentialRampToValueAtTime(.0001,t+1.02);
+      src.connect(band);band.connect(gain);gain.connect(master);src.onended=()=>{try{src.disconnect();band.disconnect();gain.disconnect();master.disconnect();}catch(_e){}};src.start(t);src.stop(t+1.08);
+      return true;
+    }catch(error){if(DEBUG_MODE)console.warn("神の裁き効果音の生成に失敗しました。",error);return false;}
+  }
+
+  function applyJudgmentTrueDamage(target,sourceActor){
+    const isPlayer=target===state.player;
+    const current=isPlayer?Number(state.status?.hp):Number(target?.hp);
+    if(!target||!Number.isFinite(current)||current<=0)return 0;
+    const amount=Math.min(current,JUDGMENT_DAMAGE);
+    if(amount<=0)return 0;
+    if(isPlayer){
+      v123SetHpAfterDamage(state.status,Math.max(0,current-amount),amount);
+      startPlayerHitMotion((sourceActor?.x??state.player.x)-state.player.x,(sourceActor?.y??state.player.y)-state.player.y,sourceActor);
+      if(state.status.hp<=0)tryTriggerWorldTreeLeaf();
+    }else{
+      const beforeX=target.x,beforeY=target.y;
+      v123SetHpAfterDamage(target,Math.max(0,current-amount),amount);
+      startCompanionHitMotion(target,(sourceActor?.x??beforeX)-beforeX,(sourceActor?.y??beforeY)-beforeY,sourceActor);
+    }
+    return amount;
+  }
+  function resolveJudgment(actor,choice){
+    const targets=[...new Set(choice?.targets||partyTargets())].filter(t=>t&&
+      (t===state.player?state.status.hp>0:Number.isFinite(t.hp)&&t.hp>0)&&isRoomPosition(t.x,t.y));
+    if(!targets.length)return "WORLDは神の裁きを放とうとしたが、対象がいなかった。";
+    if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+    playJudgmentSfx();setEffect("judgment",1600,{x:actor.x,y:actor.y},targets);
+    const messages=[];
+    for(const target of targets){const applied=applyJudgmentTrueDamage(target,actor);messages.push(`${target===state.player?"サクラ":target.name||"仲間モンスター"}に${applied}ダメージ`);}
+    renderStatusPanel();render();startSceneAnimationLoop();
+    return `WORLDは神の裁きを放った！ ${messages.join("。")}。`;
+  }
+
+  function skillChoiceForRoll(actor,roll,targets=partyTargets()){
+    if(!isWorld(actor)||!Number.isFinite(roll)||roll<0||roll>=1)return null;
+    const living=(targets||[]).filter(t=>t&&(t===state.player?state.status.hp>0:Number.isFinite(t.hp)&&t.hp>0));
+    if(!living.length)return null;
+    if(roll<.10){
+      const area=typeof v155SameRoomAreaTargets==="function"?v155SameRoomAreaTargets(actor,living):living;
+      return area.length?{kind:"world-boss-skill",skill:"イオナズン",trait:"イオナズン",targets:area,target:area[0]}:null;
+    }
+    if(roll<.20){
+      const found=typeof findTraitRangedTarget==="function"?findTraitRangedTarget(actor,5,living):null;
+      const target=found?.target||(living.find(t=>Math.max(Math.abs(t.x-actor.x),Math.abs(t.y-actor.y))<=1)||null);
+      return target?{kind:"world-boss-skill",skill:"メラゾーマ",trait:"メラゾーマ",target,targets:[target]}:null;
+    }
+    if(roll<.325)return {kind:"world-boss-skill",skill:"神の裁き",trait:"神の裁き",targets:living};
+    if(roll<.425){
+      const room=state.rooms?.[0];const spots=room&&typeof v121FindCallSpawnSpots==="function"?v121FindCallSpawnSpots(actor,Math.min(SUMMON_COUNT,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length)):[];
+      const table=getDungeonMonsterSpawnTable(ID,FLOOR);
+      return spots.length&&table.length?{kind:"world-boss-skill",skill:"仲間達呼び",trait:"仲間達呼び",targets:[],spots}:null;
+    }
+    return null;
+  }
+  function summonFloor100Monsters(actor,choice,silent=false){
+    const limit=Math.min(SUMMON_COUNT,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+    if(limit<=0)return `${actor.name}は仲間を呼ぼうとしたが、これ以上モンスターを呼べなかった。`;
+    const table=getDungeonMonsterSpawnTable(ID,FLOOR);
+    if(!table.length)return `${actor.name}は仲間を呼ぼうとしたが、100Fの出現モンスターが設定されていなかった。`;
+    const spots=(choice?.spots||v121FindCallSpawnSpots(actor,limit)).slice(0,limit),spawned=[];
+    for(const spot of spots){
+      const speciesId=selectMonsterSpeciesForDungeon(Math.random,ID,FLOOR);if(!speciesId)break;
+      const monster=createMonsterInstance(speciesId,spot.x,spot.y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,hostile:true});
+      if(!monster)continue;
+      state.monsters.push(monster);deferNewMonsterActionForSpawnTurn(monster);spawned.push(monster);
+      if(spawned.length>=limit)break;
+    }
+    if(spawned.length){minimapDirty=true;if(!silent){v146PlayBossSfx("summon");setEffect("summon",1050,{x:actor.x,y:actor.y});render();startSceneAnimationLoop();}}
+    return spawned.length?`${actor.name}は月の宮殿100Fに出現するモンスターを${spawned.length}体呼び出した！ ${spawned.map(m=>m.name).join("、")}`:
+      `${actor.name}は仲間を呼んだが、出現できる場所がなかった。`;
+  }
+
+  // Make this boss an actual registered boss-floor actor for the existing
+  // common boss BGM / no-natural-spawn / no-floor-loot handlers.
+  const baseBossFloorCheck=v146IsCurrentBossFloor;
+  v146IsCurrentBossFloor=function(){
+    if(isCurrentWorldFloor()&&(state.monsters||[]).some(isWorld))return true;
+    return baseBossFloorCheck();
+  };
+  const baseGenerate=generateDungeon;
+  generateDungeon=function(...args){if(isCurrentWorldFloor())return buildBossFloor(args[0]===true);return baseGenerate.apply(this,args);};
+  const baseDescend=descendStairs;
+  descendStairs=function(...args){
+    const beforeDungeon=state.dungeonId,beforeFloor=state.floor;
+    const result=baseDescend.apply(this,args);
+    if(beforeDungeon===ID&&beforeFloor===99&&isCurrentWorldFloor()){
+      setMessage("月の宮殿100F。神獣WORLDが最後の試練として立ちはだかった！");render();updateDebugPanel();
+    }
+    return result;
+  };
+  const baseSpawnFloorMonsters=spawnFloorMonsters;
+  spawnFloorMonsters=function(...args){return isCurrentWorldFloor()?[]:baseSpawnFloorMonsters.apply(this,args);};
+  const baseSpawnFloorItems=spawnFloorItems;
+  spawnFloorItems=function(...args){return isCurrentWorldFloor()?[]:baseSpawnFloorItems.apply(this,args);};
+  const baseSpawnFloorTraps=spawnFloorTraps;
+  spawnFloorTraps=function(...args){return isCurrentWorldFloor()?{targetCount:0,placedCount:0,candidateCount:0,eligibleTypeCount:0}:baseSpawnFloorTraps.apply(this,args);};
+
+  // The former name-level WORLD trait preset contained威圧感 as a legacy
+  // generic name mapping. For this authored boss only, use the exact listed
+  // traits above instead of silently adding another passive.
+  const baseEffectiveTraits=getMonsterEffectiveTraits;
+  getMonsterEffectiveTraits=function(actor){
+    if(isWorld(actor))return TRAITS.filter(trait=>actor.traits?.includes(trait));
+    return baseEffectiveTraits(actor);
+  };
+
+  const baseGetChoice=getTraitSpecialAttackChoice;
+  getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+    if(!isWorld(actor))return baseGetChoice(actor,targets);
+    if(hasMonsterStatusEffect(actor,"confusion")||hasMonsterStatusEffect(actor,"seal"))return null;
+    actor._v220SkillRollTurn=state.turnCount;
+    actor._v220SkillChoice=skillChoiceForRoll(actor,Math.random(),partyTargets());
+    return actor._v220SkillChoice;
+  };
+  const baseShouldUse=shouldUseMonsterSpecialAttack;
+  shouldUseMonsterSpecialAttack=function(actor,choice,normalTarget,randomFn=Math.random){
+    if(isWorld(actor)&&choice?.kind==="world-boss-skill")return true;
+    return baseShouldUse(actor,choice,normalTarget,randomFn);
+  };
+  const baseResolveTrait=resolveMonsterTraitAction;
+  resolveMonsterTraitAction=function(actor,choice){
+    if(isWorld(actor)&&choice?.kind==="world-boss-skill"){
+      if(choice.skill==="神の裁き")return resolveJudgment(actor,choice);
+      if(choice.skill==="仲間達呼び"){
+        if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+        const message=summonFloor100Monsters(actor,choice);return message;
+      }
+      if(choice.skill==="イオナズン"||choice.skill==="メラゾーマ"){
+        const genericChoice={kind:"v155-skill",trait:choice.skill,target:choice.target,targets:choice.targets||[choice.target].filter(Boolean),_v155ForceUse:true};
+        if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+        const message=v155ExecuteSkill(actor,genericChoice);render();return message;
+      }
+    }
+    return baseResolveTrait(actor,choice);
+  };
+
+  const baseDesiredDistance=getMonsterDesiredDistance;
+  getMonsterDesiredDistance=function(actor){return isWorld(actor)?1:baseDesiredDistance(actor);};
+
+  const baseDrawMonster=drawMonsterSprite;
+  drawMonsterSprite=function(ctx,monster,cx,cy,size){
+    if(isWorld(monster))return drawWorldSprite(ctx,monster,cx,cy,size);
+    return baseDrawMonster(ctx,monster,cx,cy,size);
+  };
+  const baseDrawLighting=drawLightingOverlay;
+  drawLightingOverlay=function(ctx,w,h){const result=baseDrawLighting(ctx,w,h);worldEffectOverlay(ctx,w,h);return result;};
+
+  function scheduleVictory(){
+    if(victoryPending||!isCurrentWorldFloor())return false;
+    victoryPending=true;const boss=(state.monsters||[]).find(isWorld),origin={x:boss?.x??state.player.x,y:boss?.y??state.player.y};
+    setEffect("defeat",2100,origin);v146PlayBossSfx("defeat");setMessage("神獣WORLDを撃破した！ 月の宮殿を制覇した！");
+    if(victoryTimer!==null)clearTimeout(victoryTimer);
+    victoryTimer=setTimeout(()=>{
+      victoryTimer=null;const alive=(state.monsters||[]).some(m=>isWorld(m)&&m.hp>0);
+      if(!isCurrentWorldFloor()||alive){victoryPending=false;return;}
+      const cleared=completeDungeonClear();
+      if(cleared){
+        if(returnDialogTitle)returnDialogTitle.textContent="神獣WORLDを撃破した！";
+        if(returnDialogSummary)returnDialogSummary.textContent="月の宮殿を制覇しました。通常ダンジョン全13か所を踏破しました。画面をタッチして村へ戻ってください。";
+        pendingDungeonReturnNotice="神獣WORLDを撃破し、月の宮殿をクリアしました。";
+        if(typeof updateVillageDungeonAvailability==="function")updateVillageDungeonAvailability();
+      }
+      victoryPending=false;
+    },2100);
+    return true;
+  }
+  const baseHpAfterDamage=v123SetHpAfterDamage;
+  v123SetHpAfterDamage=function(target,nextHp,finalDamage){
+    const result=baseHpAfterDamage(target,nextHp,finalDamage);
+    if(isWorld(target)&&Number(target.hp)<=0)scheduleVictory();
+    return result;
+  };
+  const baseAttackSound=playMonsterAttackSound;
+  playMonsterAttackSound=function(monster){return isWorld(monster)?v146PlayBossSfx("sword"):baseAttackSound(monster);};
+  const baseDefeatSound=playMonsterDefeatSound;
+  playMonsterDefeatSound=function(monster){
+    if(!isWorld(monster))return baseDefeatSound(monster);
+    if(defeatActors.has(monster))return false;defeatActors.add(monster);
+    queueMonsterDefeatVisual(monster);scheduleVictory();return v146PlayBossSfx("defeat");
+  };
+
+  // Boss snapshot records keep authored stats and boss identity; the existing
+  // save version and all generic monster records remain unchanged.
+  const baseSnapshot=createSaveSnapshot;
+  createSaveSnapshot=function(...args){
+    const snapshot=baseSnapshot(...args);if(!snapshot||!Array.isArray(snapshot.monsters))return snapshot;
+    const live=new Map((state.monsters||[]).map(m=>[m.id,m]));
+    snapshot.monsters=snapshot.monsters.map(record=>{
+      const actor=live.get(record.id);if(!isWorld(actor))return record;
+      return {...record,bossId:BOSS_ID,isBoss:true,name:"WORLD",level:1,maxHp:MAX_HP,hp:actor.hp,
+        strength:100,defense:60,evasion:90,luck:90,expReward:0,recruitmentRate:0,recruitmentChancePercent:0,recruitmentReady:false,
+        traits:[...TRAITS],elementalResistances:["ice"],deathImmune:true,confusionImmune:true,bossSummonRolls:actor.bossSummonRolls||0};
+    });
+    return snapshot;
+  };
+  const baseValidate=validateSaveData;
+  validateSaveData=function(data){
+    if(!isWorldFloorData(data?.dungeonId,data?.floor))return baseValidate(data);
+    const records=Array.isArray(data?.monsters)?data.monsters:[];
+    const bosses=records.filter(m=>m?.bossId===BOSS_ID);
+    if(bosses.length>1||records.length>MAX_ENEMY_ACTORS_PER_FLOOR)return false;
+    const boss=bosses[0]||null;
+    if(boss){
+      if(boss.speciesId!==BASE_SPECIES_ID||boss.isBoss!==true||boss.name!=="WORLD"||boss.maxHp!==MAX_HP||
+         !isIntegerInRange(boss.hp,1,MAX_HP)||boss.strength!==100||boss.defense!==60||boss.evasion!==90||boss.luck!==90||
+         boss.expReward!==0||boss.recruitmentRate!==0||boss.recruitmentChancePercent!==0||
+         !Array.isArray(boss.traits)||!TRAITS.every(t=>boss.traits.includes(t))||
+         !Array.isArray(boss.elementalResistances)||!boss.elementalResistances.includes("ice")||boss.deathImmune!==true||
+         !isIntegerInRange(boss.x,0,MAP_W-1)||!isIntegerInRange(boss.y,0,MAP_H-1)||
+         data.tiles?.[boss.y]?.[boss.x]!==TILE.ROOM)return false;
+    }
+    const summoned=records.filter(m=>m!==boss);
+    const summonTable=getDungeonMonsterSpawnTable(ID,FLOOR);
+    if(summoned.some(m=>m?.spawnSource!==MONSTER_SPAWN_SOURCES.SUMMONED||!summonTable.some(entry=>entry.speciesId===m?.speciesId)||
+      !validateEnemyMonsterRecord(m,data.tiles,data.player)))return false;
+    // Reuse the existing 11x11 boss-pending validator by validating a view
+    // without the bespoke boss and summons; ordinary actor records are checked above.
+    const validationView={...data,monsters:[]};
+    const baseOk=baseValidate(validationView);
+    if(!baseOk)return false;
+    if(boss&&boss.x===data.player?.x&&boss.y===data.player?.y)return false;
+    return true;
+  };
+  function restoreSummonedRecord(record,occupied){
+    if(!record||record.bossId===BOSS_ID||record.spawnSource!==MONSTER_SPAWN_SOURCES.SUMMONED)return null;
+    const speciesId=record.speciesId;
+    if(!getDungeonMonsterSpawnTable(ID,FLOOR).some(entry=>entry.speciesId===speciesId))return null;
+    const key=`${record.x},${record.y}`;
+    if(!isRoomPosition(record.x,record.y)||occupied.has(key)||state.tiles?.[record.y]?.[record.x]!==TILE.ROOM)return null;
+    const actor=createMonsterInstance(speciesId,record.x,record.y,{id:record.id,hp:record.hp,dir:record.dir||"down",
+      hostile:record.hostile!==false,traits:Array.isArray(record.traits)?record.traits:[],statusEffects:normalizeMonsterStatusEffects(record.statusEffects),
+      statusEffectTurns:record.statusEffectTurns,statusEffectAppliedAt:record.statusEffectAppliedAt,
+      elementalResistances:Array.isArray(record.elementalResistances)?record.elementalResistances:[],gender:record.gender,
+      genderReversed:record.genderReversed===true,knownToPlayer:record.knownToPlayer===true,phaseOffset:record.phaseOffset,
+      spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,nextInnateActionTurn:record.nextInnateActionTurn,
+      selfDestructArmed:record.selfDestructArmed===true,selfDestructActionsRemaining:record.selfDestructActionsRemaining,
+      recruitmentChecked:record.recruitmentChecked===true,recruitmentReady:record.recruitmentReady===true,
+      recruitmentChancePercent:record.recruitmentChancePercent});
+    if(!actor)return null;
+    Object.assign(actor,{level:record.level??actor.level,maxHp:record.maxHp??actor.maxHp,strength:record.strength??actor.strength,
+      defense:record.defense??actor.defense,evasion:record.evasion??actor.evasion,luck:record.luck??actor.luck,
+      expReward:record.expReward??actor.expReward,weaponStrength:record.weaponStrength??actor.weaponStrength,
+      boostType:record.boostType||null,heldWands:normalizeMonsterHeldWands(record.heldWands)});
+    occupied.add(key);deferNewMonsterActionForSpawnTurn(actor);return actor;
+  }
+  const baseApplySavedGame=applySavedGame;
+  applySavedGame=function(data,...args){
+    const result=baseApplySavedGame(data,...args);
+    if(result&&isWorldFloorData(data?.dungeonId,data?.floor)){
+      const records=Array.isArray(data.monsters)?data.monsters:[];
+      const record=records.find(m=>m?.bossId===BOSS_ID)||null;
+      const room=state.rooms?.[0],cx=room?.centerX??Math.floor(MAP_W/2),cy=room?.centerY??Math.floor(MAP_H/2);
+      const occupied=new Set([state.player,...(state.companions||[])].filter(Boolean).map(a=>`${a.x},${a.y}`));
+      const preferred=record&&Number.isInteger(record.x)&&Number.isInteger(record.y)?{x:record.x,y:record.y}:null;
+      const candidates=[preferred,{x:cx,y:cy-4},...Array.from({length:11*11},(_,i)=>({x:(room?.x??cx-5)+i%11,y:(room?.y??cy-5)+Math.floor(i/11)}))].filter(Boolean);
+      const pos=candidates.find(p=>room&&isRoomPosition(p.x,p.y)&&!occupied.has(`${p.x},${p.y}`)&&state.tiles?.[p.y]?.[p.x]===TILE.ROOM);
+      const boss=pos?hydrate(createBoss(pos.x,pos.y),record):null;
+      const restored=[];if(boss){restored.push(boss);occupied.add(`${boss.x},${boss.y}`);}
+      for(const summonRecord of records){if(summonRecord===record)continue;const summoned=restoreSummonedRecord(summonRecord,occupied);if(summoned)restored.push(summoned);}
+      state.monsters=restored;
+      victoryPending=false;effect=null;v146BossEncounterStartedAt=null;v146BossSceneEffect=null;
+      v146StartBossBattleTheme(false);render();
+    }
+    return result;
+  };
+
+  function runChecks(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const fields=["scene","dungeonId","floor","tiles","rooms","player","stairs","isBigRoomFloor","stairsPromptPending","silverHarpStacks",
+      "sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions","floorItems","floorGold",
+      "lastMonsterSpawnInfo","lastTurnPhaseOrder","explored","lastGenInfo","lastTestResult","gargoyleShopRect","gargoyleShopKeeperId",
+      "gargoyleShopPurchaseItems","gargoyleShopSaleItems","thiefActive","thiefSpawnProgress","shopMusicMode","shopExitPending","gargoyleShopWarpExit","floorDwellTurns"];
+    const old={};for(const k of fields)old[k]=state[k];
+    const oldMinimap=minimapDirty,oldEffect=effect,oldVictory=victoryPending,oldBossIntro=v146BossEncounterStartedAt,oldBossScene=v146BossSceneEffect;
+    try{
+      state.scene="dungeon";state.dungeonId=ID;state.floor=FLOOR;state.companions=[];state.monsters=[];
+      const built=buildBossFloor(true),boss=built.boss;
+      add("月の宮殿100Fは固定11×11の単一部屋",built.ok&&state.rooms.length===1&&state.rooms[0].w===11&&state.rooms[0].h===11&&state.tiles.flat().filter(t=>t===TILE.ROOM).length===121);
+      add("WORLDは1体だけ配置され、指定ステータスが一致",state.monsters.length===1&&isWorld(boss)&&boss.maxHp===700&&boss.hp===700&&boss.strength===100&&boss.defense===60&&boss.evasion===90&&boss.luck===90&&boss.expReward===0&&boss.recruitmentRate===0);
+      add("特性は迅速・即死/氷/眠り/混乱無効",["迅速","そくしむこう","こおりむこう","すいみんむこう","こんらんむこう"].every(t=>hasMonsterTrait(boss,t))&&
+        !canMonsterReceiveStatusEffect(boss,"sleep")&&!canMonsterReceiveStatusEffect(boss,"confusion")&&boss.elementalResistances.includes("ice"));
+      add("100Fに階段・アイテム・ゴールド・罠・ショップ・MH・水晶なし",state.stairs.bossFloorNoStairs&&!(state.tiles||[]).flat().includes(TILE.STAIRS)&&
+        state.floorItems.length===0&&state.floorGold.length===0&&state.floorTraps.length===0&&state.shopCarpetTiles.length===0&&!state.monsterHouse&&state.sanctuaryTiles.length===0);
+      add("ボスフロアとして自然発生率0・共通ボス戦判定が有効",getCurrentDungeonMonsterSpawnRatePercent()===0&&v146IsCurrentBossFloor());
+      const thresholds=[0,.099999,.1,.199999,.2,.324999,.325,.424999,.425,.999999].map(r=>skillChoiceForRoll(boss,r,[state.player])?.skill||"通常行動");
+      add("特技率はイオナズン10%、メラゾーマ10%、神の裁き12.5%、仲間達呼び10%",thresholds.join(",")==="イオナズン,イオナズン,メラゾーマ,メラゾーマ,神の裁き,神の裁き,仲間達呼び,仲間達呼び,通常行動,通常行動",thresholds.join(" / "));
+      const savedPlayerHp=state.status.hp,savedCompanions=state.companions,savedPlayerMotion=state.player.motion;
+      const savedPlayerHit=startPlayerHitMotion,savedCompanionHit=startCompanionHitMotion;
+      let actualDamagePassed=false;
+      try{
+        startPlayerHitMotion=()=>true;startCompanionHitMotion=()=>true;
+        state.status.hp=500;
+        const dummy=createMonsterInstance("dq-003",state.player.x+1,state.player.y,{hostile:false});
+        dummy.hp=300;dummy.maxHp=300;dummy.defense=999999;dummy.shieldDefense=999999;dummy.motion=createActorMotionState(dummy.speciesId,0);
+        state.companions=[dummy];
+        const playerDamage=applyJudgmentTrueDamage(state.player,boss),allyDamage=applyJudgmentTrueDamage(dummy,boss);
+        actualDamagePassed=playerDamage===120&&state.status.hp===380&&allyDamage===120&&dummy.hp===180;
+      }finally{
+        startPlayerHitMotion=savedPlayerHit;startCompanionHitMotion=savedCompanionHit;
+        state.status.hp=savedPlayerHp;state.companions=savedCompanions;state.player.motion=savedPlayerMotion;renderStatusPanel();
+      }
+      add("神の裁きはサクラと仲間に防御・盾を無視した固定120ダメージ",actualDamagePassed);
+      const summonTable=getDungeonMonsterSpawnTable(ID,FLOOR);
+      add("100Fの召喚対象テーブルにモンスターが登録されている",summonTable.length>0);
+      const summonStart=state.monsters.length,spawnSpots=v121FindCallSpawnSpots(boss,SUMMON_COUNT);
+      const summonMessage=summonFloor100Monsters(boss,{spots:spawnSpots},true);
+      const summoned=state.monsters.slice(summonStart);
+      add("仲間達呼びは100F出現候補から3体を生成する",summoned.length===3&&summoned.every(m=>m.spawnSource===MONSTER_SPAWN_SOURCES.SUMMONED&&summonTable.some(row=>row.speciesId===m.speciesId)),summonMessage);
+      const save=createSaveSnapshot();add("WORLDと召喚モンスターを含む100Fのセーブデータが有効",!!save&&validateSaveData(save)===true,save?`monsters=${save.monsters.length}`:"snapshot missing");
+      let spriteDirectionsPassed=false;
+      try{const canvas=document.createElement("canvas");canvas.width=canvas.height=256;const ctx=canvas.getContext("2d");for(const dir of Object.keys(DIR_ANGLE)){boss.dir=dir;drawMonsterSprite(ctx,boss,128,128,76);}spriteDirectionsPassed=true;}catch(_e){}
+      add("8方向すべての専用Canvasグラフィックを描画できる",spriteDirectionsPassed);
+      add("神の裁き専用SFXとエフェクトを登録",typeof playJudgmentSfx==="function"&&typeof worldEffectOverlay==="function");
+    }catch(error){add("WORLD検査が例外なく完了する",false,error?.stack||error?.message||error);}
+    finally{Object.assign(state,old);minimapDirty=oldMinimap;effect=oldEffect;victoryPending=oldVictory;v146BossEncounterStartedAt=oldBossIntro;v146BossSceneEffect=oldBossScene;}
+    return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+  }
+  window.getSakuraV220WorldInfo=()=>({version:VERSION,bossId:BOSS_ID,name:"WORLD",dungeonId:ID,dungeonName:"月の宮殿",floor:FLOOR,
+    stats:{hp:MAX_HP,strength:100,defense:60,evasion:90,luck:90,exp:0,recruitmentRate:0},traits:[...TRAITS.slice(0,5)],
+    skills:[{name:"イオナズン",rate:10},{name:"メラゾーマ",rate:10},{name:"神の裁き",rate:12.5,damage:"fixed 120",targets:"Sakura + all living companions in the room",ignoresDefenseAndShield:true},{name:"仲間達呼び",rate:10,count:3,roster:"月の宮殿100F spawn table"}],
+    sprite:{renderer:"procedural-canvas",externalAssetsRequired:false,directions:Object.keys(DIR_ANGLE)},
+    bossBgm:"common-boss-battle",bossFloor:true,saveVersion:SAVE_FORMAT_VERSION,tests:"window.runSakuraV220WorldChecks()"});
+  window.runSakuraV220WorldChecks=runChecks;
+
+  let mobileSnapshot=null;
+  window.prepareSakuraV220WorldMobileTest=()=>{
+    if(mobileSnapshot)return {prepared:false,reason:"fixture already active"};
+    const keys=[SAVE_STORAGE_KEY,BACKUP_USAGE_STORAGE_KEY,CAMPAIGN_PROGRESS_STORAGE_KEY];
+    mobileSnapshot={};for(const k of ["scene","dungeonId","floor","tiles","rooms","player","stairs","isBigRoomFloor","stairsPromptPending","silverHarpStacks","sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions","floorItems","floorGold","explored","lastGenInfo","lastMonsterSpawnInfo","lastTurnPhaseOrder","floorDwellTurns"])mobileSnapshot[k]=state[k];
+    mobileSnapshot.gameStarted=gameStarted;mobileSnapshot.storage=(()=>{try{return Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]));}catch(_e){return {};}})();
+    mobileSnapshot.effect=effect;mobileSnapshot.victory=victoryPending;
+    state.scene="dungeon";state.dungeonId=ID;state.floor=FLOOR;state.companions=[];gameStarted=true;buildBossFloor(true);render();
+    return {prepared:true,viewport:{width:window.innerWidth,height:window.innerHeight},boss:state.monsters.find(isWorld)?.name||null,floor:state.floor,saveValid:validateSaveData(createSaveSnapshot())};
+  };
+  window.getSakuraV220WorldMobileState=()=>({scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,boss:state.monsters?.filter(isWorld).map(m=>({name:m.name,hp:m.hp,maxHp:m.maxHp,x:m.x,y:m.y})),
+    companionCount:state.companions?.length||0,turnCount:state.turnCount,saveValid:state.scene==="dungeon"?validateSaveData(createSaveSnapshot()):null,canvasWidth:document.getElementById("game-canvas")?.width,canvasHeight:document.getElementById("game-canvas")?.height,
+    horizontalOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth});
+  window.finishSakuraV220WorldMobileTest=()=>{
+    if(!mobileSnapshot)return false;const saved=mobileSnapshot;mobileSnapshot=null;
+    for(const k of Object.keys(saved))if(!["gameStarted","storage","effect","victory"].includes(k))state[k]=saved[k];
+    gameStarted=saved.gameStarted;effect=saved.effect;victoryPending=saved.victory;
+    try{for(const [k,v] of Object.entries(saved.storage||{})){if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}}catch(_e){}
+    render();return true;
+  };
+
+  console.info("Sakura v0.220.0 WORLD boss installed",window.getSakuraV220WorldInfo());
+})();
+
+
+/* =====================================================================
+   v0.221.0 — エターナルタワー最終ボス「ダークドレアム」
+   - 1000F専用ボスフロア / 8方向Canvasベクターグラフィック
+   - 指定能力値・耐性・各特技10%の排他的行動選択
+   - 神の裁きはWORLDと同じ部屋全体固定120ダメージ
+   - 999Fの階層別出現モンスターから最大3体召喚
+   - セーブ・復元 / 撃破・通常ダンジョンクリア処理
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const VERSION="v0.221.0";
+  const ID="eternal-tower";
+  const FLOOR=1000;
+  const SUMMON_FLOOR=999;
+  const BOSS_ID="eternal-tower-dark-dreame";
+  const BASE_SPECIES_ID="dq-070";
+  const ROOM_SIZE=11;
+  const MAX_HP=800;
+  const JUDGMENT_DAMAGE=120;
+  const SUMMON_COUNT=3;
+  const TRAITS=Object.freeze([
+    "迅速","威圧感","そくしむこう","こおりむこう","すいみんむこう",
+    "こんらんむこう","まひむこう","かみかぜのかご",
+    "イオナズン","メラゾーマ","メダパニ","神の裁き","かがやくいき","しゃくねつ","仲間達呼び"
+  ]);
+  const DIR_ANGLE=Object.freeze({up:0,upright:Math.PI/4,right:Math.PI/2,downright:3*Math.PI/4,
+    down:Math.PI,downleft:-3*Math.PI/4,left:-Math.PI/2,upleft:-Math.PI/4});
+  let effect=null;
+  let victoryPending=false;
+  let victoryTimer=null;
+  const defeatActors=new WeakSet();
+
+  function isDarkDreame(actor){return actor?.bossId===BOSS_ID;}
+  function isBossFloorData(dungeonId=state.dungeonId,floor=state.floor){return dungeonId===ID&&floor===FLOOR;}
+  function isCurrentBossFloor(){return state.scene==="dungeon"&&isBossFloorData();}
+  function isRoomPosition(x,y){
+    const room=(state.rooms||[]).find(r=>r?.bossRoom===true)||state.rooms?.[0];
+    return !!room&&Number.isFinite(x)&&Number.isFinite(y)&&x>=room.x&&y>=room.y&&x<room.x+room.w&&y<room.y+room.h;
+  }
+  function partyTargets(){
+    const targets=[];
+    if(state.status?.hp>0&&isRoomPosition(state.player?.x,state.player?.y))targets.push(state.player);
+    for(const ally of state.companions||[])if(ally&&Number.isFinite(ally.hp)&&ally.hp>0&&isRoomPosition(ally.x,ally.y))targets.push(ally);
+    return targets;
+  }
+  function hydrate(actor,record=null){
+    if(!actor)return null;
+    actor.id=typeof record?.id==="string"?record.id:(actor.id||"boss-dark-dreame");
+    actor.bossId=BOSS_ID;actor.isBoss=true;actor.name="ダークドレアム";actor.level=1;
+    actor.maxHp=MAX_HP;
+    const hp=Number.isInteger(record?.hp)?record.hp:MAX_HP;
+    actor.hp=Math.max(1,Math.min(MAX_HP,hp));
+    actor.strength=200;actor.defense=100;actor.evasion=100;actor.luck=100;actor.expReward=0;
+    actor.recruitmentRate=0;actor.recruitmentChancePercent=0;actor.recruitmentChecked=true;actor.recruitmentReady=false;
+    actor.hostile=true;actor.faction="enemy";actor.isShopkeeper=false;
+    actor.deathImmune=true;actor.confusionImmune=true;
+    actor.traits=[...TRAITS];actor.elementalResistances=["ice"];
+    actor.spawnSource=MONSTER_SPAWN_SOURCES.FLOOR_INITIAL;
+    actor._v221SkillRollTurn=-1;actor._v221SkillChoice=null;
+    actor.motion=actor.motion||createActorMotionState(BASE_SPECIES_ID,0);
+    actor.bossSummonRolls=Number.isInteger(record?.bossSummonRolls)?record.bossSummonRolls:(Number.isInteger(actor.bossSummonRolls)?actor.bossSummonRolls:0);
+    return actor;
+  }
+  function createBoss(x,y){
+    const actor=createMonsterInstance(BASE_SPECIES_ID,x,y,{id:"boss-dark-dreame",dir:"down",
+      spawnSource:MONSTER_SPAWN_SOURCES.FLOOR_INITIAL,hostile:true,traits:TRAITS,elementalResistances:["ice"]});
+    return hydrate(actor);
+  }
+  function setEffect(kind,durationMs=1500,origin=null,targets=[]){
+    const now=performance.now();
+    effect={kind,start:now,end:now+Math.max(150,durationMs),origin:origin?{x:origin.x,y:origin.y}:null,
+      targets:(targets||[]).filter(Boolean).map(t=>({x:t.x,y:t.y}))};
+  }
+
+  function buildBossFloor(silent=false){
+    const startedAt=performance.now(),offsetX=Math.floor((MAP_W-ROOM_SIZE)/2),offsetY=Math.floor((MAP_H-ROOM_SIZE)/2);
+    const tiles=createEmptyTiles();
+    for(let y=0;y<ROOM_SIZE;y++)for(let x=0;x<ROOM_SIZE;x++)tiles[offsetY+y][offsetX+x]=TILE.ROOM;
+    const centerX=offsetX+5,centerY=offsetY+5;
+    state.tiles=tiles;
+    state.rooms=[{id:0,row:0,col:0,x0:offsetX,x1:offsetX+ROOM_SIZE,y0:offsetY,y1:offsetY+ROOM_SIZE,
+      x:offsetX,y:offsetY,w:ROOM_SIZE,h:ROOM_SIZE,centerX,centerY,bossRoom:true}];
+    state.player.x=centerX;state.player.y=centerY;state.player.dir="up";resetActorMotion(state.player.motion);
+    state.stairs={x:0,y:0,distanceFromStart:-1,bossFloorNoStairs:true};
+    state.isBigRoomFloor=true;state.stairsPromptPending=false;state.silverHarpStacks=0;
+    state.sanctuaryTiles=[];state.remiraRevealed=false;state.floorTraps=[];state.shopCarpetTiles=[];state.monsterHouse=null;
+    state.floorItems=[];state.floorGold=[];state.lastMonsterSpawnInfo=null;state.lastTurnPhaseOrder=[];
+    state.explored=createExploredMap();state.floorDwellTurns=0;
+    state.companions=(state.companions||[]).slice(0,MAX_ACTIVE_COMPANIONS);
+    const partyOffsets=[{dx:0,dy:-1},{dx:-1,dy:0},{dx:1,dy:0},{dx:0,dy:1}];
+    state.companions.forEach((ally,index)=>{const p=partyOffsets[index]||{dx:0,dy:1};ally.x=centerX+p.dx;ally.y=centerY+p.dy;ally.dir="up";resetActorMotion(ally.motion);});
+    const boss=createBoss(centerX,offsetY+3);
+    state.monsters=boss?[boss]:[];
+    state.gargoyleShopRect=null;state.gargoyleShopKeeperId=null;state.gargoyleShopPurchaseItems=[];state.gargoyleShopSaleItems=[];
+    state.thiefActive=false;state.thiefSpawnProgress=0;state.shopMusicMode=null;state.shopExitPending=false;state.gargoyleShopWarpExit=null;
+    if(typeof v142CancelMonsterHousePresentation==="function")v142CancelMonsterHousePresentation("eternal-tower-dark-dreame-boss-floor");
+    if(typeof v142StopMonsterHouseMusic==="function")v142StopMonsterHouseMusic();
+    minimapDirty=true;revealVisibleTiles();renderStatusPanel();
+    state.lastGenInfo={roomCount:1,spanningEdges:0,loopEdges:0,genTimeMs:(performance.now()-startedAt).toFixed(2),isBigRoomFloor:true,
+      bossFloor:true,bossPending:false,bossId:BOSS_ID,bossFloorSize:ROOM_SIZE,bossCount:state.monsters.length,trapTargetCount:0,
+      trapCount:0,trapCandidateCount:0,trapEligibleTypeCount:0,floorItemCount:0,floorGoldCount:0,shop:false,monsterHouse:false,
+      naturalSpawn:false,sewerCrystalTileCount:0,waterwayConverted:false,airFloorConverted:false};
+    victoryPending=false;effect=null;v146BossEncounterStartedAt=silent?null:performance.now();v146BossSceneEffect=null;
+    if(!silent){
+      setMessage("エターナルタワー1000F。最強の魔神ダークドレアムが立ちはだかった！");
+      setEffect("intro",2400,{x:boss?.x??centerX,y:boss?.y??offsetY+1});
+      v146PlayBossSfx("roar");v146StartBossBattleTheme(true);startSceneAnimationLoop();render();
+      if(gameStarted)autoSaveGame("eternal-tower-dark-dreame-boss-floor-generated");
+    }
+    return {ok:!!boss,tiles,room:state.rooms[0],boss,offsetX,offsetY,centerX,centerY};
+  }
+
+  function poly(ctx,points,fill,stroke=null,width=1){
+    if(!Array.isArray(points)||points.length<3)return;
+    ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);
+    for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+    if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}
+  }
+  // Dark Dreame is a custom, vector-rendered demonic swordsman. The canonical
+  // pose faces up and is rotated to each of the eight supported directions.
+  function drawDarkDreameSprite(ctx,actor,cx,cy,size){
+    if(!actor||actor.hp<=0)return;
+    const motion=reducedMotionQuery?.matches?{offsetX:0,offsetY:0,bounce:0,scaleX:1,scaleY:1,rotation:0,hitFlash:0,mode:"idle"}:
+      sampleActorMotion(actor.motion,performance.now());
+    const phase=performance.now()/520+(actor.motion?.phaseOffset||0),angle=DIR_ANGLE[actor.dir]??0,s=size;
+    ctx.save();ctx.translate(cx+(motion.offsetX||0)*s,cy-s*.035-(motion.bounce||0)*s*.06);
+    ctx.rotate(angle+(motion.rotation||0));ctx.scale((motion.scaleX||1)*(motion.mode==="hit"?.95:motion.mode==="attack"?1.06:1),motion.scaleY||1);
+    const aura=ctx.createRadialGradient(0,0,s*.06,0,0,s*.94);
+    aura.addColorStop(0,"rgba(160,30,48,.36)");aura.addColorStop(.42,"rgba(90,20,54,.22)");aura.addColorStop(.76,"rgba(34,9,25,.13)");aura.addColorStop(1,"rgba(0,0,0,0)");
+    ctx.fillStyle=aura;ctx.beginPath();ctx.ellipse(0,s*.08,s*.84,s*.76,0,0,Math.PI*2);ctx.fill();
+    // Dark crimson feathered wings with long, serrated tips.
+    for(const side of [-1,1]){
+      ctx.save();ctx.scale(side,1);
+      const wing=ctx.createLinearGradient(s*.10,-s*.2,s*.82,s*.32);wing.addColorStop(0,"#5e182b");wing.addColorStop(.48,"#24101e");wing.addColorStop(1,"#090912");
+      poly(ctx,[[-s*.10,-s*.14],[s*.19,-s*.30],[s*.57,-s*.63],[s*.88,-s*.66],[s*.76,-s*.43],[s*.94,-s*.35],[s*.70,-s*.22],[s*.83,-s*.10],[s*.55,-s*.05],[s*.68,s*.11],[s*.35,s*.12],[s*.15,s*.10]],wing,"#a34b57",Math.max(.8,s*.018));
+      for(let i=0;i<5;i++){
+        const x=s*(.28+i*.085),y=-s*(.30-i*.075);
+        poly(ctx,[[x,y],[x+s*.39,y-s*.20],[x+s*.29,y+s*.045],[x+s*.05,y+s*.10]],i%2?"#3b1427":"#691d32","rgba(210,104,112,.7)",Math.max(.55,s*.011));
+        ctx.strokeStyle="rgba(236,157,158,.65)";ctx.lineWidth=Math.max(.6,s*.009);ctx.beginPath();ctx.moveTo(x+s*.02,y+s*.025);ctx.lineTo(x+s*.32,y-s*.105);ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Black armored greaves and heavy boots.
+    for(const side of [-1,1]){
+      ctx.save();ctx.scale(side,1);
+      poly(ctx,[[s*.08,s*.22],[s*.25,s*.23],[s*.29,s*.57],[s*.18,s*.68],[s*.04,s*.49]],"#171722","#7c5964",Math.max(.8,s*.018));
+      poly(ctx,[[s*.03,s*.60],[s*.25,s*.59],[s*.34,s*.72],[s*.01,s*.72]],"#3d2631","#c08a70",Math.max(.7,s*.014));
+      ctx.restore();
+    }
+    // Broad shoulders, gauntlets and crossed dark-red chest plates.
+    for(const side of [-1,1]){
+      ctx.save();ctx.scale(side,1);
+      poly(ctx,[[s*.13,-s*.25],[s*.33,-s*.29],[s*.44,-s*.13],[s*.34,s*.02],[s*.15,-s*.04]],"#2b202b","#b36b6a",Math.max(.9,s*.02));
+      poly(ctx,[[s*.25,-s*.08],[s*.39,s*.01],[s*.37,s*.28],[s*.25,s*.36],[s*.18,s*.18]],"#191923","#75515c",Math.max(.8,s*.018));
+      poly(ctx,[[s*.29,s*.28],[s*.40,s*.34],[s*.46,s*.48],[s*.31,s*.50],[s*.23,s*.39]],"#55404a","#d29a81",Math.max(.7,s*.014));
+      ctx.restore();
+    }
+    const armor=ctx.createLinearGradient(-s*.3,-s*.24,s*.3,s*.48);armor.addColorStop(0,"#92838a");armor.addColorStop(.28,"#3e3440");armor.addColorStop(.63,"#171722");armor.addColorStop(1,"#080811");
+    poly(ctx,[[0,-s*.32],[s*.23,-s*.23],[s*.29,s*.13],[s*.18,s*.42],[0,s*.54],[-s*.18,s*.42],[-s*.29,s*.13],[-s*.23,-s*.23]],armor,"#c08b83",Math.max(1,s*.024));
+    poly(ctx,[[0,-s*.22],[s*.15,-s*.06],[s*.09,s*.25],[0,s*.36],[-s*.09,s*.25],[-s*.15,-s*.06]],"#24111f","#8b354c",Math.max(.8,s*.018));
+    // Crimson core and gold-edged sigil.
+    ctx.save();ctx.shadowColor="#ff244f";ctx.shadowBlur=s*.17;
+    poly(ctx,[[0,-s*.14],[s*.10,s*.015],[0,s*.18],[-s*.10,s*.015]],"#ff304e","#ffd7a0",Math.max(.8,s*.018));
+    ctx.restore();
+    // A long demonic sword held at the right side; animated edge flare.
+    ctx.save();ctx.translate(s*.36,-s*.03);ctx.rotate(-.20+Math.sin(phase*.8)*.025);
+    poly(ctx,[[-s*.035,-s*.48],[s*.055,-s*.70],[s*.12,-s*.47],[s*.055,s*.23],[-s*.02,s*.22]],"#aab0bb","#fff0d4",Math.max(.8,s*.016));
+    poly(ctx,[[-s*.12,s*.18],[s*.15,s*.18],[s*.13,s*.24],[-s*.10,s*.24]],"#8e283c","#e6b78d",Math.max(.7,s*.014));
+    poly(ctx,[[-s*.02,s*.23],[s*.04,s*.23],[s*.055,s*.46],[-s*.035,s*.46]],"#4b303b","#c58c75",Math.max(.7,s*.014));
+    if(motion.mode==="attack"){
+      ctx.globalCompositeOperation="screen";ctx.strokeStyle=`rgba(255,90,106,${.65+.25*Math.sin(phase*2)})`;ctx.lineWidth=Math.max(1,s*.035);
+      ctx.beginPath();ctx.arc(0,-s*.23,s*.78,-.95,.95);ctx.stroke();
+    }
+    ctx.restore();
+    // Horned helm, swept crown and glowing red eyes.
+    const head=ctx.createLinearGradient(-s*.18,-s*.64,s*.18,-s*.30);head.addColorStop(0,"#b5aab1");head.addColorStop(.35,"#49404a");head.addColorStop(1,"#11111b");
+    poly(ctx,[[-s*.18,-s*.38],[-s*.15,-s*.53],[0,-s*.62],[s*.15,-s*.53],[s*.18,-s*.38],[s*.10,-s*.23],[0,-s*.20],[-s*.10,-s*.23]],head,"#d2a09a",Math.max(.9,s*.02));
+    poly(ctx,[[-s*.13,-s*.50],[-s*.28,-s*.74],[-s*.17,-s*.54],[-s*.36,-s*.68],[-s*.13,-s*.40],[0,-s*.47],[s*.13,-s*.40],[s*.36,-s*.68],[s*.17,-s*.54],[s*.28,-s*.74],[s*.13,-s*.50]],"#28202b","#c18a78",Math.max(.8,s*.018));
+    poly(ctx,[[-s*.12,-s*.41],[s*.12,-s*.41],[s*.075,-s*.34],[-s*.075,-s*.34]],"#080811","#6f4c58",Math.max(.6,s*.012));
+    ctx.save();ctx.shadowColor="#ff1e42";ctx.shadowBlur=s*.12;ctx.fillStyle="#ff6870";
+    ctx.beginPath();ctx.ellipse(-s*.06,-s*.378,s*.026,s*.014,-.15,0,Math.PI*2);ctx.ellipse(s*.06,-s*.378,s*.026,s*.014,.15,0,Math.PI*2);ctx.fill();ctx.restore();
+    // Neck guard and armor engravings.
+    poly(ctx,[[-s*.11,-s*.27],[s*.11,-s*.27],[s*.16,-s*.19],[-s*.16,-s*.19]],"#b88a78","#f1c7a0",Math.max(.7,s*.014));
+    ctx.strokeStyle="rgba(222,169,150,.82)";ctx.lineWidth=Math.max(.65,s*.012);ctx.beginPath();ctx.moveTo(-s*.13,-s*.02);ctx.lineTo(-s*.04,s*.10);ctx.lineTo(0,s*.15);ctx.lineTo(s*.04,s*.10);ctx.lineTo(s*.13,-s*.02);ctx.stroke();
+    // Cape behind the legs.
+    poly(ctx,[[-s*.18,s*.24],[-s*.34,s*.58],[-s*.13,s*.52],[0,s*.70],[s*.13,s*.52],[s*.34,s*.58],[s*.18,s*.24]],"rgba(59,12,31,.85)","#8d374c",Math.max(.8,s*.016));
+    if(motion.mode==="hit"){
+      ctx.globalCompositeOperation="screen";ctx.fillStyle=`rgba(255,255,255,${Math.min(.46,(motion.hitFlash||0)*.5)})`;
+      ctx.beginPath();ctx.ellipse(0,0,s*.43,s*.62,0,0,Math.PI*2);ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function effectOverlay(ctx,w,h){
+    const e=effect;if(!e)return;const now=performance.now();if(now>=e.end){effect=null;return;}
+    const p=Math.max(0,Math.min(1,(now-e.start)/(e.end-e.start))),ease=p*p*(3-2*p),cx=w*.5,cy=h*.5;
+    const mx=state.player.x-VIEW_RADIUS,my=state.player.y-VIEW_RADIUS,tw=w/VIEW_SIZE,th=h/VIEW_SIZE;
+    const ox=e.origin?(e.origin.x-mx+.5)*tw:cx,oy=e.origin?(e.origin.y-my+.5)*th:cy;
+    ctx.save();
+    if(e.kind==="judgment"){
+      ctx.fillStyle=`rgba(13,4,24,${.23+.28*Math.sin(Math.PI*p)})`;ctx.fillRect(0,0,w,h);ctx.globalCompositeOperation="screen";
+      const r=Math.max(w,h)*(.06+ease*.98),g=ctx.createRadialGradient(ox,oy,1,ox,oy,r);
+      g.addColorStop(0,`rgba(255,255,255,${.92*(1-p)})`);g.addColorStop(.12,`rgba(255,218,178,${.72*(1-p)})`);
+      g.addColorStop(.30,`rgba(255,57,100,${.45*(1-p)})`);g.addColorStop(.62,`rgba(113,30,180,${.32*(1-p)})`);g.addColorStop(1,"rgba(20,4,42,0)");
+      ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<18;i++){const a=i*Math.PI/9+(i%2?p:-p)*1.5,rr=Math.max(w,h)*(.12+ease*.72);
+        const ex=ox+Math.cos(a)*rr,ey=oy+Math.sin(a)*rr*.78;ctx.beginPath();ctx.moveTo(ox,oy);ctx.quadraticCurveTo((ox+ex)/2+Math.sin(p*8+i)*w*.03,(oy+ey)/2,ex,ey);
+        ctx.strokeStyle=`rgba(${i%2?204:255},${i%2?95:222},${i%2?255:190},${(1-p)*.84})`;ctx.lineWidth=Math.max(1,w*(i%2?.003:.0045));ctx.shadowColor=i%2?"#bd5cff":"#fff0d4";ctx.shadowBlur=w*.022;ctx.stroke();}
+      for(const t of e.targets||[]){const tx=(t.x-mx+.5)*tw,ty=(t.y-my+.5)*th;ctx.beginPath();ctx.arc(tx,ty,tw*(.14+ease*.22),0,Math.PI*2);
+        ctx.strokeStyle=`rgba(255,228,211,${(1-p)*.96})`;ctx.lineWidth=Math.max(1,tw*.035);ctx.shadowColor="#ff4266";ctx.shadowBlur=tw*.2;ctx.stroke();}
+      ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(15,Math.floor(w*.05))}px sans-serif`;
+      ctx.fillStyle=`rgba(255,239,223,${Math.min(1,p/.16)*(1-p*.45)})`;ctx.shadowColor="#cc4cff";ctx.shadowBlur=w*.035;ctx.fillText("神 の 裁 き",cx,h*.16);
+    }else if(e.kind==="intro"){
+      ctx.globalCompositeOperation="screen";const r=Math.max(w,h)*(.08+ease*.78),g=ctx.createRadialGradient(ox,oy,0,ox,oy,r);
+      g.addColorStop(0,`rgba(255,229,220,${.55*(1-p)})`);g.addColorStop(.28,`rgba(255,65,95,${.35*(1-p)})`);g.addColorStop(.67,`rgba(103,23,66,${.23*(1-p)})`);g.addColorStop(1,"rgba(0,0,0,0)");ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<5;i++){ctx.beginPath();ctx.ellipse(ox,oy,r*(.2+i*.13),r*(.13+i*.09),p*1.8+i*.4,0,Math.PI*2);ctx.strokeStyle=`rgba(255,120,130,${(1-p)*.65})`;ctx.lineWidth=Math.max(1,w*.003);ctx.stroke();}
+      if(p>.13){ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(15,Math.floor(w*.055))}px sans-serif`;ctx.fillStyle=`rgba(255,235,221,${Math.min(1,(p-.13)*4)*(1-p*.45)})`;ctx.shadowColor="#f22d51";ctx.shadowBlur=w*.03;ctx.fillText("ダークドレアム",cx,h*.17);}
+    }else if(e.kind==="summon"){
+      ctx.globalCompositeOperation="screen";const r=Math.max(w,h)*(.05+ease*.52),g=ctx.createRadialGradient(ox,oy,1,ox,oy,r);
+      g.addColorStop(0,`rgba(255,180,190,${.45*(1-p)})`);g.addColorStop(.35,`rgba(180,35,75,${.28*(1-p)})`);g.addColorStop(1,"rgba(30,0,30,0)");ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    }else if(e.kind==="defeat"){
+      ctx.globalCompositeOperation="screen";ctx.fillStyle=`rgba(255,225,220,${(1-p)*.20})`;ctx.fillRect(0,0,w,h);
+      for(let i=0;i<42;i++){const seed=tileHash(i*19+2,i*31+7),a=seed*Math.PI*2+p*1.5,rr=Math.max(w,h)*(.05+p*(.18+(i%6)*.026));
+        ctx.fillStyle=`rgba(${i%2?255:179},${i%2?182:65},${i%2?191:120},${(1-p)*.86})`;ctx.beginPath();ctx.arc(ox+Math.cos(a)*rr,oy+Math.sin(a)*rr*.7,Math.max(1,w*.0028),0,Math.PI*2);ctx.fill();}
+      ctx.textAlign="center";ctx.textBaseline="middle";ctx.font=`900 ${Math.max(15,Math.floor(w*.05))}px sans-serif`;ctx.fillStyle=`rgba(255,242,224,${Math.sin(Math.PI*p)})`;ctx.shadowColor="#ff3a62";ctx.shadowBlur=w*.035;ctx.fillText("ダークドレアム 撃破！",cx,h*.17);
+    }
+    ctx.restore();
+  }
+
+  function playJudgmentSfx(){
+    try{
+      const ac=getOrCreateGameAudioContext();if(!ac)return false;resumeGameAudioContextFromGesture(ac);
+      const t=ac.currentTime,master=ac.createGain();master.gain.setValueAtTime(.0001,t);master.gain.linearRampToValueAtTime(.24,t+.035);master.gain.exponentialRampToValueAtTime(.0001,t+1.52);master.connect(ac.destination);
+      const tone=(f0,f1,d,delay,wave,vol)=>{
+        const o=ac.createOscillator(),g=ac.createGain(),filter=ac.createBiquadFilter();o.type=wave;o.frequency.setValueAtTime(f0,t+delay);o.frequency.exponentialRampToValueAtTime(Math.max(18,f1),t+delay+d);
+        filter.type="lowpass";filter.frequency.setValueAtTime(5200,t+delay);filter.frequency.exponentialRampToValueAtTime(340,t+delay+d);
+        g.gain.setValueAtTime(.0001,t+delay);g.gain.linearRampToValueAtTime(vol,t+delay+.025);g.gain.exponentialRampToValueAtTime(.0001,t+delay+d);
+        o.connect(filter);filter.connect(g);g.connect(master);o.onended=()=>{try{o.disconnect();filter.disconnect();g.disconnect();}catch(_e){}};o.start(t+delay);o.stop(t+delay+d+.03);
+      };
+      tone(54,24,1.3,0,"sawtooth",.34);tone(108,39,1.1,.015,"triangle",.23);tone(196,68,.9,.08,"sawtooth",.14);
+      tone(392,1046,.82,.12,"sine",.13);tone(554,1480,.9,.18,"sine",.10);tone(740,1660,.7,.26,"triangle",.075);
+      const duration=1.05,len=Math.max(1,Math.floor(ac.sampleRate*duration)),buffer=ac.createBuffer(1,len,ac.sampleRate),data=buffer.getChannelData(0);
+      for(let i=0;i<len;i++){const p=i/len;data[i]=(Math.random()*2-1)*Math.pow(1-p,1.5)*(.68+.32*Math.sin(p*42));}
+      const src=ac.createBufferSource(),band=ac.createBiquadFilter(),gain=ac.createGain();src.buffer=buffer;band.type="bandpass";band.frequency.setValueAtTime(1450,t);band.frequency.exponentialRampToValueAtTime(420,t+.82);band.Q.value=.72;
+      gain.gain.setValueAtTime(.0001,t);gain.gain.linearRampToValueAtTime(.18,t+.07);gain.gain.exponentialRampToValueAtTime(.0001,t+1.02);
+      src.connect(band);band.connect(gain);gain.connect(master);src.onended=()=>{try{src.disconnect();band.disconnect();gain.disconnect();master.disconnect();}catch(_e){}};src.start(t);src.stop(t+1.08);return true;
+    }catch(error){if(DEBUG_MODE)console.warn("ダークドレアムの神の裁き効果音を生成できませんでした。",error);return false;}
+  }
+  function applyJudgmentTrueDamage(target,sourceActor){
+    const isPlayer=target===state.player,current=isPlayer?Number(state.status?.hp):Number(target?.hp);
+    if(!target||!Number.isFinite(current)||current<=0)return 0;
+    const amount=Math.min(current,JUDGMENT_DAMAGE);if(amount<=0)return 0;
+    if(isPlayer){
+      v123SetHpAfterDamage(state.status,Math.max(0,current-amount),amount);
+      startPlayerHitMotion((sourceActor?.x??state.player.x)-state.player.x,(sourceActor?.y??state.player.y)-state.player.y,sourceActor);
+      if(state.status.hp<=0)tryTriggerWorldTreeLeaf();
+    }else{
+      const bx=target.x,by=target.y;v123SetHpAfterDamage(target,Math.max(0,current-amount),amount);
+      startCompanionHitMotion(target,(sourceActor?.x??bx)-bx,(sourceActor?.y??by)-by,sourceActor);
+    }
+    return amount;
+  }
+  function resolveJudgment(actor,choice){
+    const targets=[...new Set(choice?.targets||partyTargets())].filter(t=>t&&
+      (t===state.player?state.status.hp>0:Number.isFinite(t.hp)&&t.hp>0)&&isRoomPosition(t.x,t.y));
+    if(!targets.length)return "ダークドレアムは神の裁きを放とうとしたが、対象がいなかった。";
+    if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+    playJudgmentSfx();setEffect("judgment",1600,{x:actor.x,y:actor.y},targets);
+    const messages=[];for(const target of targets){const n=applyJudgmentTrueDamage(target,actor);messages.push(`${target===state.player?"サクラ":target.name||"仲間モンスター"}に${n}ダメージ`);}
+    renderStatusPanel();render();startSceneAnimationLoop();
+    return `ダークドレアムは神の裁きを放った！ ${messages.join("。")}。`;
+  }
+
+  function nearestPartyTarget(actor,targets){
+    return (targets||[]).filter(t=>t&&(t===state.player?state.status.hp>0:Number.isFinite(t.hp)&&t.hp>0)&&isRoomPosition(t.x,t.y))
+      .sort((a,b)=>Math.max(Math.abs(a.x-actor.x),Math.abs(a.y-actor.y))-Math.max(Math.abs(b.x-actor.x),Math.abs(b.y-actor.y)))[0]||null;
+  }
+  function skillChoiceForRoll(actor,roll,targets=partyTargets()){
+    if(!isDarkDreame(actor)||!Number.isFinite(roll)||roll<0||roll>=1)return null;
+    const living=(targets||[]).filter(t=>t&&(t===state.player?state.status.hp>0:Number.isFinite(t.hp)&&t.hp>0)&&isRoomPosition(t.x,t.y));
+    if(!living.length)return null;
+    if(roll<.10){
+      const area=typeof v155SameRoomAreaTargets==="function"?v155SameRoomAreaTargets(actor,living):living;
+      return area.length?{kind:"dark-dreame-skill",skill:"イオナズン",trait:"イオナズン",targets:area,target:area[0]}:null;
+    }
+    if(roll<.20){
+      const found=typeof findTraitRangedTarget==="function"?findTraitRangedTarget(actor,5,living):null;
+      const target=found?.target||(living.find(t=>Math.max(Math.abs(t.x-actor.x),Math.abs(t.y-actor.y))<=1)||null);
+      return target?{kind:"dark-dreame-skill",skill:"メラゾーマ",trait:"メラゾーマ",target,targets:[target]}:null;
+    }
+    if(roll<.30){
+      const found=typeof findTraitRangedTarget==="function"?findTraitRangedTarget(actor,5,living):null;
+      const target=found?.target||(living.find(t=>Math.max(Math.abs(t.x-actor.x),Math.abs(t.y-actor.y))<=1)||null);
+      return target?{kind:"dark-dreame-skill",skill:"メダパニ",trait:"メダパニ",target,targets:[target]}:null;
+    }
+    if(roll<.40)return {kind:"dark-dreame-skill",skill:"神の裁き",trait:"神の裁き",targets:living};
+    if(roll<.50){const target=nearestPartyTarget(actor,living);return target?{kind:"dark-dreame-skill",skill:"かがやくいき",trait:"かがやくいき",target,targets:[target],scope:"floor-kamikaze"}:null;}
+    if(roll<.60){const target=nearestPartyTarget(actor,living);return target?{kind:"dark-dreame-skill",skill:"しゃくねつ",trait:"しゃくねつ",target,targets:[target],scope:"floor-kamikaze"}:null;}
+    if(roll<.70){
+      const limit=Math.min(SUMMON_COUNT,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+      const spots=limit>0&&typeof v121FindCallSpawnSpots==="function"?v121FindCallSpawnSpots(actor,limit):[];
+      const table=getDungeonMonsterSpawnTable(ID,SUMMON_FLOOR);
+      return spots.length&&table.length?{kind:"dark-dreame-skill",skill:"仲間達呼び",trait:"仲間達呼び",targets:[],spots}:null;
+    }
+    return null;
+  }
+  function summonFloor999Monsters(actor,choice,silent=false){
+    const limit=Math.min(SUMMON_COUNT,MAX_ENEMY_ACTORS_PER_FLOOR-(state.monsters||[]).length);
+    if(limit<=0)return "ダークドレアムは仲間を呼ぼうとしたが、これ以上モンスターを呼べなかった。";
+    const table=getDungeonMonsterSpawnTable(ID,SUMMON_FLOOR);
+    if(!table.length)return "ダークドレアムは仲間を呼ぼうとしたが、999Fの出現モンスターが設定されていなかった。";
+    const spots=(choice?.spots||v121FindCallSpawnSpots(actor,limit)).slice(0,limit),spawned=[];
+    for(const spot of spots){
+      const speciesId=selectMonsterSpeciesForDungeon(Math.random,ID,SUMMON_FLOOR);if(!speciesId)break;
+      const monster=createMonsterInstance(speciesId,spot.x,spot.y,{spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,hostile:true});
+      if(!monster)continue;
+      state.monsters.push(monster);deferNewMonsterActionForSpawnTurn(monster);spawned.push(monster);
+      if(spawned.length>=limit)break;
+    }
+    if(spawned.length){minimapDirty=true;if(!silent){v146PlayBossSfx("summon");setEffect("summon",1100,{x:actor.x,y:actor.y});render();startSceneAnimationLoop();}}
+    return spawned.length?`ダークドレアムはエターナルタワー999Fに出現するモンスターを${spawned.length}体呼び出した！ ${spawned.map(m=>m.name).join("、")}`:
+      "ダークドレアムは仲間を呼んだが、出現できる場所がなかった。";
+  }
+  function resolveBreath(actor,choice){
+    const trait=choice.trait,target=choice.target;if(!target)return `ダークドレアムの${trait}は空を切った。`;
+    if(actor.motion&&actor.motion.mode!=="attack"){
+      const dir=getAdjacentDirectionBetweenActors(actor,target)||vectorToDir(Math.sign(target.x-actor.x),Math.sign(target.y-actor.y));if(dir)actor.dir=dir;
+      startActorAttack(actor.motion,actor.dir||"down");
+    }
+    const fire=trait==="しゃくねつ";v112PlaySkillSound(fire?"fire":"ice");
+    v112QueueAuraEffect(fire?"fireball":"iceball",actor,fire?"#ff4c4c":"#a8edff");
+    v112QueueCombatEffect(fire?"fireball":"iceball",actor,target,fire?"#ff654e":"#adf0ff");
+    const result=applyMonsterTraitDamage(target,getBreathDamage(trait),fire?"fire":"ice",actor,trait);
+    render();return `ダークドレアムは${trait}を放った！ ${result.message||""}`.trim();
+  }
+
+  // Register the living actor as a boss-floor encounter, while leaving the
+  // frozen historical dungeon configuration and save schema untouched.
+  const baseBossFloorCheck=v146IsCurrentBossFloor;
+  v146IsCurrentBossFloor=function(){
+    if(isCurrentBossFloor()&&(state.monsters||[]).some(isDarkDreame))return true;
+    return baseBossFloorCheck();
+  };
+  const baseGenerate=generateDungeon;
+  generateDungeon=function(...args){if(isCurrentBossFloor())return buildBossFloor(args[0]===true);return baseGenerate.apply(this,args);};
+  const baseDescend=descendStairs;
+  descendStairs=function(...args){
+    const beforeDungeon=state.dungeonId,beforeFloor=state.floor;
+    const result=baseDescend.apply(this,args);
+    if(beforeDungeon===ID&&beforeFloor===999&&isCurrentBossFloor()){
+      setMessage("エターナルタワー1000F。最強の魔神ダークドレアムが立ちはだかった！");render();updateDebugPanel();
+    }
+    return result;
+  };
+
+  const baseEffectiveTraits=getMonsterEffectiveTraits;
+  getMonsterEffectiveTraits=function(actor){if(isDarkDreame(actor))return TRAITS.slice();return baseEffectiveTraits(actor);};
+  const baseDesiredDistance=getMonsterDesiredDistance;
+  getMonsterDesiredDistance=function(actor){return isDarkDreame(actor)?1:baseDesiredDistance(actor);};
+  const baseCanReceive=canMonsterReceiveStatusEffect;
+  canMonsterReceiveStatusEffect=function(actor,effectId){
+    if(isDarkDreame(actor)){
+      const id=normalizeMonsterStatusEffectId(effectId);
+      if(["confusion","paralysis","sleep"].includes(id))return false;
+    }
+    return baseCanReceive(actor,effectId);
+  };
+  const baseGetChoice=getTraitSpecialAttackChoice;
+  getTraitSpecialAttackChoice=function(actor,targets=getMonsterTargetCandidates(actor)){
+    if(!isDarkDreame(actor))return baseGetChoice(actor,targets);
+    if(hasMonsterStatusEffect(actor,"confusion")||hasMonsterStatusEffect(actor,"seal"))return null;
+    if(actor._v221SkillRollTurn===state.turnCount)return actor._v221SkillChoice;
+    actor._v221SkillRollTurn=state.turnCount;
+    actor._v221SkillChoice=skillChoiceForRoll(actor,Math.random(),partyTargets());
+    return actor._v221SkillChoice;
+  };
+  const baseShouldUse=shouldUseMonsterSpecialAttack;
+  shouldUseMonsterSpecialAttack=function(actor,choice,normalTarget,randomFn=Math.random){
+    if(isDarkDreame(actor)&&choice?.kind==="dark-dreame-skill")return true;
+    return baseShouldUse(actor,choice,normalTarget,randomFn);
+  };
+  const baseResolveTrait=resolveMonsterTraitAction;
+  resolveMonsterTraitAction=function(actor,choice){
+    if(isDarkDreame(actor)&&choice?.kind==="dark-dreame-skill"){
+      if(choice.skill==="神の裁き")return resolveJudgment(actor,choice);
+      if(choice.skill==="仲間達呼び"){
+        if(actor.motion&&actor.motion.mode!=="attack")startActorAttack(actor.motion,actor.dir||"down");
+        return summonFloor999Monsters(actor,choice);
+      }
+      if(choice.skill==="かがやくいき"||choice.skill==="しゃくねつ")return resolveBreath(actor,choice);
+      if(["イオナズン","メラゾーマ","メダパニ"].includes(choice.skill)){
+        const genericChoice={kind:"v155-skill",trait:choice.skill,target:choice.target,
+          targets:choice.targets||[choice.target].filter(Boolean),_v155ForceUse:true};
+        if(actor.motion&&actor.motion.mode!=="attack"){
+          const t=choice.target||(choice.targets||[])[0];
+          if(t){const dir=getAdjacentDirectionBetweenActors(actor,t)||vectorToDir(Math.sign(t.x-actor.x),Math.sign(t.y-actor.y));if(dir)actor.dir=dir;}
+          startActorAttack(actor.motion,actor.dir||"down");
+        }
+        const message=v155ExecuteSkill(actor,genericChoice);render();return message;
+      }
+    }
+    return baseResolveTrait(actor,choice);
+  };
+
+  const baseDrawMonster=drawMonsterSprite;
+  drawMonsterSprite=function(ctx,monster,cx,cy,size){if(isDarkDreame(monster))return drawDarkDreameSprite(ctx,monster,cx,cy,size);return baseDrawMonster(ctx,monster,cx,cy,size);};
+  const baseDrawLighting=drawLightingOverlay;
+  drawLightingOverlay=function(ctx,w,h){const result=baseDrawLighting(ctx,w,h);effectOverlay(ctx,w,h);return result;};
+
+  function scheduleVictory(){
+    if(victoryPending||!isCurrentBossFloor())return false;
+    victoryPending=true;const boss=(state.monsters||[]).find(isDarkDreame),origin={x:boss?.x??state.player.x,y:boss?.y??state.player.y};
+    setEffect("defeat",2300,origin);v146PlayBossSfx("defeat");setMessage("ダークドレアムを撃破した！ エターナルタワーを制覇した！");
+    if(victoryTimer!==null)clearTimeout(victoryTimer);
+    victoryTimer=setTimeout(()=>{
+      victoryTimer=null;const alive=(state.monsters||[]).some(m=>isDarkDreame(m)&&m.hp>0);
+      if(!isCurrentBossFloor()||alive){victoryPending=false;return;}
+      const cleared=completeDungeonClear();
+      if(cleared){
+        if(returnDialogTitle)returnDialogTitle.textContent="ダークドレアムを撃破した！";
+        if(returnDialogSummary)returnDialogSummary.textContent="エターナルタワーを制覇しました。通常ダンジョン全13か所を踏破しました。画面をタッチして村へ戻ってください。";
+        pendingDungeonReturnNotice="ダークドレアムを撃破し、エターナルタワーをクリアしました。";
+        if(typeof updateVillageDungeonAvailability==="function")updateVillageDungeonAvailability();
+      }
+      victoryPending=false;
+    },2300);
+    return true;
+  }
+  const baseHpAfterDamage=v123SetHpAfterDamage;
+  v123SetHpAfterDamage=function(target,nextHp,finalDamage){const result=baseHpAfterDamage(target,nextHp,finalDamage);if(isDarkDreame(target)&&Number(target.hp)<=0)scheduleVictory();return result;};
+  const baseAttackSound=playMonsterAttackSound;
+  playMonsterAttackSound=function(monster){return isDarkDreame(monster)?v146PlayBossSfx("sword"):baseAttackSound(monster);};
+  const baseDefeatSound=playMonsterDefeatSound;
+  playMonsterDefeatSound=function(monster){
+    if(!isDarkDreame(monster))return baseDefeatSound(monster);
+    if(defeatActors.has(monster))return false;defeatActors.add(monster);queueMonsterDefeatVisual(monster);scheduleVictory();return v146PlayBossSfx("defeat");
+  };
+
+  const baseSnapshot=createSaveSnapshot;
+  createSaveSnapshot=function(...args){
+    const snapshot=baseSnapshot(...args);if(!snapshot||!Array.isArray(snapshot.monsters))return snapshot;
+    const live=new Map((state.monsters||[]).map(m=>[m.id,m]));
+    snapshot.monsters=snapshot.monsters.map(record=>{
+      const actor=live.get(record.id);if(!isDarkDreame(actor))return record;
+      return {...record,bossId:BOSS_ID,isBoss:true,name:"ダークドレアム",level:1,maxHp:MAX_HP,hp:actor.hp,
+        strength:200,defense:100,evasion:100,luck:100,expReward:0,recruitmentRate:0,recruitmentChancePercent:0,recruitmentReady:false,
+        traits:[...TRAITS],elementalResistances:["ice"],deathImmune:true,confusionImmune:true,bossSummonRolls:actor.bossSummonRolls||0};
+    });
+    return snapshot;
+  };
+  const baseValidate=validateSaveData;
+  function validateBossFloorSave(data){
+    const records=Array.isArray(data?.monsters)?data.monsters:[],bosses=records.filter(m=>m?.bossId===BOSS_ID);
+    if(bosses.length>1||records.length>MAX_ENEMY_ACTORS_PER_FLOOR)return false;
+    const boss=bosses[0]||null;
+    if(boss){
+      if(boss.speciesId!==BASE_SPECIES_ID||boss.isBoss!==true||boss.name!=="ダークドレアム"||boss.maxHp!==MAX_HP||
+         !isIntegerInRange(boss.hp,1,MAX_HP)||boss.strength!==200||boss.defense!==100||boss.evasion!==100||boss.luck!==100||
+         boss.expReward!==0||boss.recruitmentRate!==0||boss.recruitmentChancePercent!==0||
+         !Array.isArray(boss.traits)||!TRAITS.every(t=>boss.traits.includes(t))||
+         !Array.isArray(boss.elementalResistances)||!boss.elementalResistances.includes("ice")||boss.deathImmune!==true||boss.confusionImmune!==true||
+         !isIntegerInRange(boss.x,0,MAP_W-1)||!isIntegerInRange(boss.y,0,MAP_H-1)||data.tiles?.[boss.y]?.[boss.x]!==TILE.ROOM)return false;
+    }
+    const summoned=records.filter(m=>m!==boss),summonTable=getDungeonMonsterSpawnTable(ID,SUMMON_FLOOR);
+    if(summoned.some(m=>m?.spawnSource!==MONSTER_SPAWN_SOURCES.SUMMONED||!summonTable.some(entry=>entry.speciesId===m?.speciesId)||
+      !validateEnemyMonsterRecord(m,data.tiles,data.player)))return false;
+    const validationView={...data,monsters:[]};
+    if(!baseValidate(validationView))return false;
+    if(boss&&boss.x===data.player?.x&&boss.y===data.player?.y)return false;
+    return true;
+  }
+  validateSaveData=function(data){if(!isBossFloorData(data?.dungeonId,data?.floor))return baseValidate(data);return validateBossFloorSave(data);};
+
+  function restoreSummonedRecord(record,occupied){
+    if(!record||record.bossId===BOSS_ID||record.spawnSource!==MONSTER_SPAWN_SOURCES.SUMMONED)return null;
+    const speciesId=record.speciesId;
+    if(!getDungeonMonsterSpawnTable(ID,SUMMON_FLOOR).some(entry=>entry.speciesId===speciesId))return null;
+    const key=`${record.x},${record.y}`;
+    if(!isRoomPosition(record.x,record.y)||occupied.has(key)||state.tiles?.[record.y]?.[record.x]!==TILE.ROOM)return null;
+    // The global monster factory may roll a fresh boost when boostType is
+    // omitted. A saved, unboosted summon must not be rerolled during loading.
+    // The sentinel is intentionally not a V117_BOOST_RULES key: it blocks the
+    // random roll while applying no stat multiplier.
+    const restoreBoostType=typeof record.boostType==="string"&&record.boostType?record.boostType:"__restore_unboosted__";
+    const actor=createMonsterInstance(speciesId,record.x,record.y,{id:record.id,hp:record.hp,dir:record.dir||"down",boostType:restoreBoostType,
+      hostile:record.hostile!==false,traits:Array.isArray(record.traits)?record.traits:[],statusEffects:normalizeMonsterStatusEffects(record.statusEffects),
+      statusEffectTurns:record.statusEffectTurns,statusEffectAppliedAt:record.statusEffectAppliedAt,
+      elementalResistances:Array.isArray(record.elementalResistances)?record.elementalResistances:[],gender:record.gender,
+      genderReversed:record.genderReversed===true,knownToPlayer:record.knownToPlayer===true,phaseOffset:record.phaseOffset,
+      spawnSource:MONSTER_SPAWN_SOURCES.SUMMONED,nextInnateActionTurn:record.nextInnateActionTurn,
+      selfDestructArmed:record.selfDestructArmed===true,selfDestructActionsRemaining:record.selfDestructActionsRemaining,
+      recruitmentChecked:record.recruitmentChecked===true,recruitmentReady:record.recruitmentReady===true,
+      recruitmentChancePercent:record.recruitmentChancePercent});
+    if(!actor)return null;
+    const restoredMaxHp=Number.isInteger(record.maxHp)?record.maxHp:actor.maxHp;
+    const restoredHp=Number.isInteger(record.hp)?Math.max(1,Math.min(restoredMaxHp,record.hp)):Math.max(1,Math.min(restoredMaxHp,actor.hp));
+    Object.assign(actor,{level:record.level??actor.level,hp:restoredHp,maxHp:restoredMaxHp,strength:record.strength??actor.strength,
+      defense:record.defense??actor.defense,evasion:record.evasion??actor.evasion,luck:record.luck??actor.luck,
+      expReward:record.expReward??actor.expReward,weaponStrength:record.weaponStrength??actor.weaponStrength,
+      boostType:record.boostType||null,boostBaseMaxHp:record.boostBaseMaxHp??actor.boostBaseMaxHp,
+      extraDungeonHpMultiplier:record.extraDungeonHpMultiplier??actor.extraDungeonHpMultiplier,
+      heldWands:normalizeMonsterHeldWands(record.heldWands)});
+    occupied.add(key);deferNewMonsterActionForSpawnTurn(actor);return actor;
+  }
+  const baseApplySavedGame=applySavedGame;
+  applySavedGame=function(data,...args){
+    const result=baseApplySavedGame(data,...args);
+    if(result&&isBossFloorData(data?.dungeonId,data?.floor)){
+      const records=Array.isArray(data.monsters)?data.monsters:[],record=records.find(m=>m?.bossId===BOSS_ID)||null;
+      const room=state.rooms?.[0],cx=room?.centerX??Math.floor(MAP_W/2),cy=room?.centerY??Math.floor(MAP_H/2);
+      const occupied=new Set([state.player,...(state.companions||[])].filter(Boolean).map(a=>`${a.x},${a.y}`));
+      const preferred=record&&Number.isInteger(record.x)&&Number.isInteger(record.y)?{x:record.x,y:record.y}:null;
+      const candidates=[preferred,{x:cx,y:cy-4},...Array.from({length:ROOM_SIZE*ROOM_SIZE},(_,i)=>({x:(room?.x??cx-5)+i%ROOM_SIZE,y:(room?.y??cy-5)+Math.floor(i/ROOM_SIZE)}))].filter(Boolean);
+      const pos=candidates.find(p=>room&&isRoomPosition(p.x,p.y)&&!occupied.has(`${p.x},${p.y}`)&&state.tiles?.[p.y]?.[p.x]===TILE.ROOM);
+      const boss=pos?hydrate(createBoss(pos.x,pos.y),record):null,restored=[];
+      if(boss){restored.push(boss);occupied.add(`${boss.x},${boss.y}`);}
+      for(const summonRecord of records){if(summonRecord===record)continue;const summoned=restoreSummonedRecord(summonRecord,occupied);if(summoned)restored.push(summoned);}
+      state.monsters=restored;victoryPending=false;effect=null;v146BossEncounterStartedAt=null;v146BossSceneEffect=null;
+      if(boss)v146StartBossBattleTheme(false);render();
+    }
+    return result;
+  };
+
+  function runChecks(){
+    const checks=[],add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail||"")});
+    const fields=["scene","dungeonId","floor","tiles","rooms","player","status","stairs","isBigRoomFloor","stairsPromptPending","silverHarpStacks",
+      "sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions","floorItems","floorGold",
+      "lastMonsterSpawnInfo","lastTurnPhaseOrder","explored","lastGenInfo","lastTestResult","gargoyleShopRect","gargoyleShopKeeperId",
+      "gargoyleShopPurchaseItems","gargoyleShopSaleItems","thiefActive","thiefSpawnProgress","shopMusicMode","shopExitPending","gargoyleShopWarpExit","floorDwellTurns"];
+    const old={};for(const k of fields)old[k]=state[k];
+    const oldMinimap=minimapDirty,oldEffect=effect,oldVictory=victoryPending,oldBossIntro=v146BossEncounterStartedAt,oldBossScene=v146BossSceneEffect;
+    try{
+      state.scene="dungeon";state.dungeonId=ID;state.floor=FLOOR;state.companions=[];state.monsters=[];
+      const built=buildBossFloor(true),boss=built.boss;
+      add("エターナルタワー1000Fは固定11×11の単一ボス部屋",built.ok&&state.rooms.length===1&&state.rooms[0].w===11&&state.rooms[0].h===11&&state.tiles.flat().filter(t=>t===TILE.ROOM).length===121);
+      add("ダークドレアムは指定ステータスで1体配置",state.monsters.length===1&&isDarkDreame(boss)&&boss.maxHp===800&&boss.hp===800&&boss.strength===200&&boss.defense===100&&boss.evasion===100&&boss.luck===100&&boss.expReward===0&&boss.recruitmentRate===0);
+      add("特性に迅速・威圧感・即死/氷/眠り/混乱/麻痺無効・かみかぜのかご",TRAITS.every(t=>hasMonsterTrait(boss,t))&&
+        !canMonsterReceiveStatusEffect(boss,"sleep")&&!canMonsterReceiveStatusEffect(boss,"confusion")&&!canMonsterReceiveStatusEffect(boss,"paralysis")&&
+        hasMonsterTrait(boss,"威圧感")&&hasMonsterTrait(boss,"かみかぜのかご")&&boss.elementalResistances.includes("ice"));
+      add("1000Fに階段・アイテム・ゴールド・罠・ショップ・MH・水晶なし",state.stairs.bossFloorNoStairs&&!(state.tiles||[]).flat().includes(TILE.STAIRS)&&
+        state.floorItems.length===0&&state.floorGold.length===0&&state.floorTraps.length===0&&state.shopCarpetTiles.length===0&&!state.monsterHouse&&state.sanctuaryTiles.length===0);
+      add("1000Fはボス戦判定が有効、自然発生率0",getCurrentDungeonMonsterSpawnRatePercent()===0&&v146IsCurrentBossFloor()===true&&getNaturalMonsterSpawnRateInfo().effectiveRatePercent===0);
+      const boundaries=[0,.099999,.1,.199999,.2,.299999,.3,.399999,.4,.499999,.5,.599999,.6,.699999,.7,.999999]
+        .map(r=>skillChoiceForRoll(boss,r,[state.player])?.skill||"通常行動");
+      const expected=["イオナズン","イオナズン","メラゾーマ","メラゾーマ","メダパニ","メダパニ","神の裁き","神の裁き","かがやくいき","かがやくいき","しゃくねつ","しゃくねつ","仲間達呼び","仲間達呼び","通常行動","通常行動"];
+      add("7種類の特技が各10%、残り30%は通常行動",boundaries.join("|")===expected.join("|"),boundaries.join(" / "));
+      const savedHp=state.status.hp,savedCompanions=state.companions,savedPlayerMotion=state.player.motion,savedPlayerHit=startPlayerHitMotion,savedAllyHit=startCompanionHitMotion;
+      let fixedDamage=false;
+      try{
+        startPlayerHitMotion=()=>true;startCompanionHitMotion=()=>true;state.status.hp=500;
+        const ally=createMonsterInstance("dq-003",state.player.x+1,state.player.y,{hostile:false});ally.hp=300;ally.maxHp=300;ally.defense=999999;ally.shieldDefense=999999;ally.motion=createActorMotionState(ally.speciesId,0);state.companions=[ally];
+        const p=applyJudgmentTrueDamage(state.player,boss),a=applyJudgmentTrueDamage(ally,boss);
+        fixedDamage=p===120&&state.status.hp===380&&a===120&&ally.hp===180;
+      }finally{startPlayerHitMotion=savedPlayerHit;startCompanionHitMotion=savedAllyHit;state.status.hp=savedHp;state.companions=savedCompanions;state.player.motion=savedPlayerMotion;renderStatusPanel();}
+      add("神の裁きはサクラと仲間に防御・盾を無視した固定120ダメージ",fixedDamage);
+      const table=getDungeonMonsterSpawnTable(ID,SUMMON_FLOOR);
+      add("召喚対象にエターナルタワー999Fの候補を使用",table.length>0&&table.every(row=>MONSTER_SPECIES[row.speciesId]?.hostile!==false&&MONSTER_SPECIES[row.speciesId]?.isShopkeeper!==true),`candidates=${table.length}`);
+      const summonStart=state.monsters.length,spots=v121FindCallSpawnSpots(boss,3),message=summonFloor999Monsters(boss,{spots},true),summoned=state.monsters.slice(summonStart);
+      add("仲間達呼びで999F出現候補から3体召喚",summoned.length===3&&summoned.every(m=>m.spawnSource===MONSTER_SPAWN_SOURCES.SUMMONED&&table.some(row=>row.speciesId===m.speciesId)),message);
+      const save=createSaveSnapshot();add("ボスと召喚モンスターを含む1000Fセーブが有効",!!save&&validateSaveData(save)===true,save?`monsters=${save.monsters.length}`:"snapshot missing");
+      let spriteOK=false;try{const c=document.createElement("canvas");c.width=c.height=256;const ctx=c.getContext("2d");for(const dir of Object.keys(DIR_ANGLE)){boss.dir=dir;drawMonsterSprite(ctx,boss,128,128,78);}spriteOK=true;}catch(_e){}
+      add("8方向の専用ダークドレアムCanvasグラフィックを描画",spriteOK);
+      add("神の裁きの専用SFXと画面エフェクトが登録",typeof playJudgmentSfx==="function"&&typeof effectOverlay==="function");
+    }catch(error){add("ダークドレアム検査が例外なく完了",false,error?.stack||error?.message||error);}
+    finally{Object.assign(state,old);minimapDirty=oldMinimap;effect=oldEffect;victoryPending=oldVictory;v146BossEncounterStartedAt=oldBossIntro;v146BossSceneEffect=oldBossScene;}
+    return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+  }
+  window.getSakuraV221DarkDreameInfo=()=>({version:VERSION,bossId:BOSS_ID,name:"ダークドレアム",dungeonId:ID,dungeonName:"エターナルタワー",floor:FLOOR,
+    stats:{hp:MAX_HP,strength:200,defense:100,evasion:100,luck:100,exp:0,recruitmentRate:0},traits:[...TRAITS],
+    skills:["イオナズン","メラゾーマ","メダパニ","神の裁き","かがやくいき","しゃくねつ","仲間達呼び"].map(name=>({name,rate:10})),
+    judgment:{damage:"fixed 120",targets:"Sakura + all living companions in the boss room",ignoresDefenseAndShield:true},
+    summons:{count:3,rosterDungeonId:ID,rosterFloor:SUMMON_FLOOR},sprite:{renderer:"procedural-canvas",externalAssetsRequired:false,directions:Object.keys(DIR_ANGLE)},
+    bossBgm:"common-boss-battle",bossFloor:true,saveVersion:SAVE_FORMAT_VERSION,tests:"window.runSakuraV221DarkDreameChecks()"});
+  window.runSakuraV221DarkDreameChecks=runChecks;
+
+  let mobileSnapshot=null;
+  window.prepareSakuraV221DarkDreameMobileTest=()=>{
+    if(mobileSnapshot)return {prepared:false,reason:"fixture already active"};
+    const keys=[SAVE_STORAGE_KEY,BACKUP_USAGE_STORAGE_KEY,CAMPAIGN_PROGRESS_STORAGE_KEY];mobileSnapshot={};
+    for(const k of ["scene","dungeonId","floor","tiles","rooms","player","status","stairs","isBigRoomFloor","stairsPromptPending","silverHarpStacks","sanctuaryTiles","remiraRevealed","floorTraps","shopCarpetTiles","monsterHouse","monsters","companions","floorItems","floorGold","explored","lastGenInfo","lastMonsterSpawnInfo","lastTurnPhaseOrder","floorDwellTurns"])mobileSnapshot[k]=state[k];
+    mobileSnapshot.gameStarted=gameStarted;mobileSnapshot.storage=(()=>{try{return Object.fromEntries(keys.map(k=>[k,localStorage.getItem(k)]));}catch(_e){return {};}})();mobileSnapshot.effect=effect;mobileSnapshot.victory=victoryPending;
+    state.status={...state.status,maxHp:MAX_PLAYER_HP,hp:MAX_PLAYER_HP};
+    state.scene="dungeon";state.dungeonId=ID;state.floor=FLOOR;state.companions=[];gameStarted=true;buildBossFloor(true);render();
+    return {prepared:true,viewport:{width:window.innerWidth,height:window.innerHeight},boss:state.monsters.find(isDarkDreame)?.name||null,floor:state.floor,saveValid:validateSaveData(createSaveSnapshot())};
+  };
+  window.getSakuraV221DarkDreameMobileState=()=>({scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,boss:state.monsters?.filter(isDarkDreame).map(m=>({name:m.name,hp:m.hp,maxHp:m.maxHp,x:m.x,y:m.y})),
+    companionCount:state.companions?.length||0,turnCount:state.turnCount,saveValid:state.scene==="dungeon"?validateSaveData(createSaveSnapshot()):null,
+    canvasWidth:document.getElementById("game-canvas")?.width,canvasHeight:document.getElementById("game-canvas")?.height,horizontalOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth});
+  window.finishSakuraV221DarkDreameMobileTest=()=>{
+    if(!mobileSnapshot)return false;const saved=mobileSnapshot;mobileSnapshot=null;
+    for(const k of Object.keys(saved))if(!["gameStarted","storage","effect","victory"].includes(k))state[k]=saved[k];
+    gameStarted=saved.gameStarted;effect=saved.effect;victoryPending=saved.victory;
+    try{for(const [k,v] of Object.entries(saved.storage||{})){if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}}catch(_e){}
+    render();return true;
+  };
+  console.info("Sakura v0.221.0 Dark Dreame boss installed",window.getSakuraV221DarkDreameInfo());
+})();
+
 
 })();
 
