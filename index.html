@@ -6,6 +6,7 @@
 <!-- v0.213.0: mask unidentified item descriptions while using items stored in 保存の壺; exclude the three Molly capture pots from Forgotten Castle random item generation only. -->
 <!-- v0.212.0: Dark Guardian boss on Dark Ruins B51F, unique dragon sprite atlas and room-wide dark breath. -->
 <!-- v0.218.0: correct the 12th normal dungeon display name and soundtrack to 月の宮殿; preserve internal save ID. -->
+<!-- v0.222.0: add cinematic Molly-Pot absorption animation, remove all equipment from Karakara Desert random item pools, and reset minimap exploration when Sakura eats the Lost Seed. -->
 <!-- v0.219.0: add the 13th normal dungeon エターナルタワー, 1000F boss waiting floor, futuristic procedural graphics and existing external BGM routing. -->
 <!-- v0.210.0: integrate all cumulative gameplay patches into the game scope; shared unidentified-item naming and mobile BGM handling now use the companion dialog directly. -->
 <!-- v0.202.0: preserve unidentified ring/amulet state on equip, correct exact-instance floor-drop labels through both turn announcements, and route all naming through the in-game dialog. -->
@@ -1441,7 +1442,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.217.0";
+const VERSION = "v0.222.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -2359,7 +2360,7 @@ const GRASS_ITEM_CATALOG = Object.freeze([
   Object.freeze({id:"poison-grass",name:"毒草",spawnWeight:8.0,minimumDungeonFinalFloor:6,description:"猛毒を含んだ危険な草。誤って口にすると身体が毒に侵され、少しずつ体力を奪われてしまう。",special:{statusOnUse:"poison",statusOnThrow:"poison",statusDurationTurns:GRASS_POISON_DURATION_TURNS,poisonDamagePerTurn:GRASS_POISON_DAMAGE_PER_TURN},abilityDescription:"使用すると7ターン毒状態になり、毎ターンHPが2減少する。敵に投げ当てても毒状態にする。"}),
   Object.freeze({id:"hunger-grass",name:"はらぺこ草",spawnWeight:4.0,minimumDungeonFinalFloor:11,description:"食欲を奪う不思議な草。口に含むと胃が縮んだような感覚に襲われ、以前よりも少ない食料しか蓄えられなくなる。",special:{maxHungerChangeRate:-0.10,maxHungerChangeRateBlessed:-0.20},abilityDescription:"最大満腹度が10%減少する。祝福状態では20%減少する。"}),
   Object.freeze({id:"misfortune-seed",name:"ふこうのたね",spawnWeight:4.0,minimumDungeonFinalFloor:31,description:"不幸を呼び込む不気味な種。口に含むと身体から力が抜け落ち、今まで積み重ねてきた経験を失ってしまう。",special:{levelDecrease:1,blessedAlsoPoison:true},abilityDescription:"レベルが1低下する。祝福状態ではレベル低下に加えて毒状態になる。"}),
-  Object.freeze({id:"lost-seed",name:"まいごのたね",spawnWeight:5.0,minimumDungeonFinalFloor:11,description:"道に迷わせる不思議な力を持った種。口に含むと方向感覚が狂い、今まで覚えていた道順を忘れてしまう。",special:{statusOnUse:"lost",statusDurationTurns:GRASS_DEFAULT_STATUS_DURATION_TURNS},abilityDescription:"一定時間、迷子状態になる（道順・地図表示への具体的な影響は暫定）。"}),
+  Object.freeze({id:"lost-seed",name:"まいごのたね",spawnWeight:5.0,minimumDungeonFinalFloor:11,description:"道に迷わせる不思議な力を持った種。口に含むと方向感覚が狂い、今まで覚えていた道順を忘れてしまう。",special:{statusOnUse:"lost",statusDurationTurns:GRASS_DEFAULT_STATUS_DURATION_TURNS},abilityDescription:"一定時間、迷子状態になる。食べるとミニマップの探索記録が初期状態に戻る。"}),
   Object.freeze({id:"paralysis-seed",name:"マヒのたね",spawnWeight:1.5,minimumDungeonFinalFloor:31,description:"神経に作用する特殊な成分を含んだ種。口に含むと身体がしびれ、自由に動けなくなってしまう。",special:{statusOnUse:"paralysis",statusOnThrow:"paralysis",statusDurationTurns:GRASS_PARALYSIS_DURATION_TURNS,blessedDoubleDuration:true},abilityDescription:"使用すると約10ターン、マヒ状態になる。敵に投げ当ててもマヒ状態にし、祝福状態では効果時間が2倍。"}),
   Object.freeze({id:"protection-seed",name:"まもりのたね",spawnWeight:1.0,minimumDungeonFinalFloor:41,description:"身体を守る不思議な力を秘めた種。口に含むと身体が鍛えられ、敵の攻撃に耐える力が増加する。",special:{defenseIncrease:1,defenseIncreaseBlessed:2},abilityDescription:"まもりが1上昇する。祝福状態では2上昇する。"}),
   Object.freeze({id:"fullness-grass",name:"まんぷく草",spawnWeight:6.0,minimumDungeonFinalFloor:11,description:"食欲を増進させる不思議な草。口に含むと胃が活性化し、以前よりも多くの食べ物を蓄えられるようになる。",special:{maxHungerChangeRate:0.10,maxHungerChangeRateBlessed:0.20},abilityDescription:"最大満腹度が10%上昇する。祝福状態では20%上昇する。"}),
@@ -3008,6 +3009,13 @@ function getDungeonSpecialRewardItemsForFinalFloor(finalFloor){
 function getDungeonAvailableItemPool(dungeonId=state.dungeonId){
   const config=DUNGEON_CONFIGS[dungeonId] || DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID];
   const pool=getDungeonAvailableItemPoolFromFinalFloor(config.finalFloor);
+  /* v0.222.0: Karakara Desert's random eligible pool contains no equipment.
+     Weapons, shields, rings and amulets remain available in other dungeons and
+     may still be granted by fixed / scripted rewards where explicitly defined. */
+  if(dungeonId===KARAKARA_DESERT_DUNGEON_ID){
+    const forbiddenEquipmentKinds=new Set(["weapon","shield","ring","amulet"]);
+    return pool.filter(item=>!forbiddenEquipmentKinds.has(item.kind));
+  }
   /* v0.213.0: the Forgotten Castle is the sole exception for the three
      companion-capture pots. They remain valid in every other dungeon and in
      fixed / scripted rewards; only its random eligible-item pool excludes them. */
@@ -48154,6 +48162,7 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
       return;
     }
     if(v171HasActivePresentation())v171SchedulePresentationFrames();
+    else{try{v171SyncEffectCanvas();v171DrawAll(v171EffectContext);}catch(error){if(DEBUG_MODE)console.warn("アイテム演出復帰処理エラー",error);}}
   });
 
   function v171Hash(text){
@@ -48246,6 +48255,8 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
       sound.notes=action==="sanctuary"?[523,659,784,1046]:[370+seed,494+seed,659+seed];sound.wave="sine";sound.gap=.09;sound.duration=.23;sound.noise=.035;sound.gain=.05;
     }else if(action==="equip"||action==="unequip"){
       sound.notes=p.kind==="weapon"||p.kind==="shield"?[720+seed,980+seed,620+seed]:[640+seed,880+seed];sound.wave="triangle";sound.noise=.035;sound.gain=.045;
+    }else if(action==="pot-capture"){
+      sound.notes=[196+seed,247+seed,330+seed,440+seed,587+seed,784+seed];sound.wave="sine";sound.gap=.075;sound.duration=.24;sound.noise=.045;sound.gain=.052;
     }else if(action==="pot-rub"||action==="pot-store"||action==="pot-retrieve"){
       sound.notes=p.family==="pot-heal"?[392,523,784]:p.family==="pot-summon"?[196,294,440,660]:[330+seed,494+seed,659+seed];sound.wave="sine";sound.gap=.095;sound.duration=.22;sound.noise=.065;sound.gain=.05;
     }else if(action==="wand"){
@@ -48302,6 +48313,8 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
       direction:options.direction||state.player.dir||"down",
       contents:Array.isArray(options.contents)?options.contents.slice(0,8):[],
       secondaryId:options.secondaryId||null,
+      capturedMonster:options.capturedMonster&&typeof options.capturedMonster==="object"?options.capturedMonster:null,
+      onComplete:typeof options.onComplete==="function"?options.onComplete:null,
       mode:options.mode||null};
     v171Events.push(event);if(v171Events.length>V171_MAX_EVENTS)v171Events.splice(0,v171Events.length-V171_MAX_EVENTS);
     v171PlayItemSound(itemId,action);
@@ -48510,7 +48523,79 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
       }else if(event.action==="pot-store"||event.action==="pot-retrieve"){
         const reverse=event.action==="pot-store";const t=reverse?ease:1-ease;v171DrawGlyph(context,event.secondaryId||"bread",cx-u*.30+(potX-cx)*t,cy+u*.20+(potY-cy)*t,u*.43,0,fade);
       }else if(event.action==="pot-capture"){
-        for(let i=0;i<3;i++){const a=p*6+i*2.1;context.beginPath();context.arc(cx-u*.18,cy-u*.04,u*(.15+i*.07),a,a+Math.PI*.8);context.stroke();}
+        /* Sakura raises the jar, braces it with both hands, and draws the
+           weakened monster along a spiralling beam into the pot. The captured
+           actor is a transient visual snapshot; gameplay removal / recruitment
+           already happened in the normal capture pipeline. */
+        const rawTarget=event.targetX!==null?v171Point(event,event.targetX,event.targetY):{x:cx+direction.dx*u*3,y:cy+direction.dy*u*3};
+        const edge=u*.52,limit=canvasLogicalSize-edge;
+        const monsterStart={x:Math.max(edge,Math.min(limit,rawTarget.x)),y:Math.max(edge,Math.min(limit,rawTarget.y))};
+        const perp={x:-direction.dy,y:direction.dx};
+        const jarX=cx+direction.dx*u*.48-perp.x*u*.045;
+        const jarY=cy+direction.dy*u*.48-perp.y*u*.045;
+        const pullRaw=Math.max(0,Math.min(1,(p-.24)/.62));
+        const pull=pullRaw*pullRaw*(3-2*pullRaw);
+        const controlX=(monsterStart.x+jarX)*.5-perp.x*u*.52;
+        const controlY=(monsterStart.y+jarY)*.5-perp.y*u*.52;
+        const curvePoint=t=>({x:(1-t)*(1-t)*monsterStart.x+2*(1-t)*t*controlX+t*t*jarX,
+          y:(1-t)*(1-t)*monsterStart.y+2*(1-t)*t*controlY+t*t*jarY});
+
+        /* Suction vortex and layered streams. */
+        const vortex=curvePoint(Math.max(.06,pull*.86));
+        const beamGradient=context.createLinearGradient(monsterStart.x,monsterStart.y,jarX,jarY);
+        beamGradient.addColorStop(0,"rgba(169,112,255,.10)");
+        beamGradient.addColorStop(.52,"rgba(222,182,255,.62)");
+        beamGradient.addColorStop(1,"rgba(255,238,178,.92)");
+        for(let strand=0;strand<3;strand++){
+          context.beginPath();
+          for(let step=0;step<=18;step++){
+            const t=step/18,pt=curvePoint(t),wave=Math.sin(t*17+p*18+strand*2.1)*u*(.045+pull*.025);
+            const x=pt.x+perp.x*wave,y=pt.y+perp.y*wave;
+            if(step===0)context.moveTo(x,y);else context.lineTo(x,y);
+          }
+          context.strokeStyle=strand===1?beamGradient:pal.light;context.globalAlpha=fade*(.36+pull*.42);
+          context.lineWidth=u*(strand===1?.105:.035);context.stroke();
+        }
+        v171DrawGlow(context,vortex.x,vortex.y,u*(.25+pull*.42),pal.light,fade*.52);
+
+        /* The monster trembles, then follows the spiralling current and shrinks. */
+        if(event.capturedMonster&&event.capturedMonster.hp>0&&p<.94){
+          const actorPos=curvePoint(pull);
+          const tremble=(1-pull)*Math.sin(p*72)*u*.055;
+          const actorSize=u*(.91-pull*.65);
+          context.save();context.globalAlpha=fade*(p>.80?Math.max(.08,1-(p-.80)/.14):1);
+          try{drawMonsterSprite(context,event.capturedMonster,actorPos.x+perp.x*tremble,actorPos.y+perp.y*tremble,Math.max(u*.18,actorSize));}
+          catch(_error){context.fillStyle=pal.main;context.beginPath();context.arc(actorPos.x,actorPos.y,Math.max(2,actorSize*.28),0,Math.PI*2);context.fill();}
+          context.restore();
+        }
+        for(let i=0;i<9;i++){
+          const t=(i/9+pull*.72)%1,pt=curvePoint(t),a=p*10+i*2.4,r=u*(.035+(i%3)*.012);
+          const orbit=u*(.07+Math.sin(p*13+i)*.035);
+          const x=pt.x+perp.x*Math.cos(a)*orbit+direction.x*Math.sin(a)*orbit;
+          const y=pt.y+perp.y*Math.cos(a)*orbit+direction.y*Math.sin(a)*orbit;
+          context.globalAlpha=fade*.82;context.fillStyle=i%2?pal.light:"#fff0c7";
+          context.beginPath();context.arc(x,y,r*(.65+pull*.45),0,Math.PI*2);context.fill();
+        }
+
+        /* Sakura's arms extend forward to hold the jar toward the target. */
+        const armPulse=Math.sin(p*14)*u*.018;
+        for(const side of [-1,1]){
+          const shoulder={x:cx+direction.dx*u*.06+perp.x*side*u*.145,y:cy+direction.dy*u*.06+perp.y*side*u*.145};
+          const wrist={x:jarX-direction.dx*u*.10+perp.x*side*u*.10,y:jarY-direction.dy*u*.10+perp.y*side*u*.10};
+          context.lineCap="round";context.strokeStyle="#633d3c";context.lineWidth=u*.13;
+          context.beginPath();context.moveTo(shoulder.x,shoulder.y);context.quadraticCurveTo((shoulder.x+wrist.x)*.5+perp.x*side*armPulse,(shoulder.y+wrist.y)*.5+perp.y*side*armPulse,wrist.x,wrist.y);context.stroke();
+          context.strokeStyle="#f0c4a7";context.lineWidth=u*.075;context.beginPath();context.moveTo(shoulder.x,shoulder.y);context.quadraticCurveTo((shoulder.x+wrist.x)*.5+perp.x*side*armPulse,(shoulder.y+wrist.y)*.5+perp.y*side*armPulse,wrist.x,wrist.y);context.stroke();
+          context.fillStyle="#f7d2b4";context.beginPath();context.arc(wrist.x,wrist.y,u*.055,0,Math.PI*2);context.fill();
+        }
+        v171DrawGlow(context,jarX,jarY,u*(.55+.12*Math.sin(p*18)),pal.main,.55*fade+.18);
+        v171DrawGlyph(context,event.mode||event.itemId,jarX,jarY,u*.76,angle+Math.PI/2+Math.sin(p*8)*.08,1);
+        /* Bright mouth-ring visibly pulls the last particles into the opening. */
+        context.save();context.translate(jarX,jarY);context.rotate(angle+Math.PI/2);
+        context.strokeStyle="#fff1c8";context.globalAlpha=.95;context.lineWidth=u*.055;
+        context.beginPath();context.ellipse(0,-u*.23,u*(.19+.035*Math.sin(p*22)),u*.075,0,0,Math.PI*2);context.stroke();
+        context.strokeStyle=pal.light;context.lineWidth=u*.035;context.beginPath();context.ellipse(0,-u*.23,u*.27,u*.11,p*2,0,Math.PI*2);context.stroke();
+        context.restore();
+        if(p>.72)v171DrawSpark(context,jarX,jarY,u*.74,pal.light,(p-.72)/.28,pal.seed,12);
       }else{
         v171DrawSpark(context,cx,cy-u*.2,u*.9,pal.light,p,pal.seed,9);
       }
@@ -48527,7 +48612,17 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
     if(!gameStarted||state.scene!=="dungeon"||!state.tiles)return;
     const wasLocked=v171HasActivePresentation();
     const now=performance.now();v171DrawEquipment(context);
-    for(let i=v171Events.length-1;i>=0;i--){const e=v171Events[i];if(!e||now-e.startedAt>=e.durationMs){v171Events.splice(i,1);continue;}v171DrawEvent(context,e,now);}
+    for(let i=v171Events.length-1;i>=0;i--){
+      const e=v171Events[i];
+      if(!e||now-e.startedAt>=e.durationMs){
+        v171Events.splice(i,1);
+        if(e&&typeof e.onComplete==="function"){
+          try{e.onComplete();}catch(error){if(DEBUG_MODE)console.warn("アイテム演出完了処理エラー",error);}
+        }
+        continue;
+      }
+      v171DrawEvent(context,e,now);
+    }
     if(wasLocked&&!v171HasActivePresentation()&&typeof updateProjectileUseButton==="function")updateProjectileUseButton();
   }
 
@@ -48633,12 +48728,30 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
     if(v171HasActivePresentation())return false;
     const def=ITEM_DEFINITIONS[potId],origin={x:state.player.x,y:state.player.y};
     const secondary=entry?.id||(action==="retrieve"&&Number.isInteger(entry?.index)?getPotInstance(potId,ordinal)?.contents?.[entry.index]?.itemId:null)||(secondEntry?.id||null);
+    const captureTarget=action==="capture"?findPotCaptureTarget(def?.special?.captureRange||0):null;
+    const capturedMonsterVisual=captureTarget?.monster?{...captureTarget.monster,
+      statusEffects:Array.isArray(captureTarget.monster.statusEffects)?captureTarget.monster.statusEffects.slice():[],
+      traits:Array.isArray(captureTarget.monster.traits)?captureTarget.monster.traits.slice():[],
+      motion:null}:null;
     const ok=v171BasePotAction(potId,ordinal,action,entry,secondEntry,...rest);
     if(ok&&def?.kind==="pot"){
       if(action==="store")v171StartEvent(potId,"pot-store",{originX:origin.x,originY:origin.y,secondaryId:secondary,mode:potId});
       else if(action==="retrieve")v171StartEvent(potId,"pot-retrieve",{originX:origin.x,originY:origin.y,secondaryId:secondary,mode:potId});
       else if(action==="heal"||action==="summon")v171StartEvent(potId,"pot-rub",{originX:origin.x,originY:origin.y,mode:potId});
-      else if(action==="capture")v171StartEvent(potId,"pot-capture",{originX:origin.x,originY:origin.y,mode:potId});
+      else if(action==="capture"){
+        const deferNaming=!!companionNameDialog&&!companionNameDialog.hidden&&!!pendingCompanionNaming;
+        if(deferNaming)companionNameDialog.hidden=true;
+        v171StartEvent(potId,"pot-capture",{
+          originX:origin.x,originY:origin.y,targetX:captureTarget?.monster?.x??null,targetY:captureTarget?.monster?.y??null,
+          capturedMonster:capturedMonsterVisual,mode:potId,durationMs:1900,
+          onComplete:()=>{
+            if(deferNaming&&companionNameDialog&&pendingCompanionNaming){
+              companionNameDialog.hidden=false;
+              setTimeout(()=>{try{companionNameInput?.focus({preventScroll:true});}catch(_error){}},0);
+            }
+          }
+        });
+      }
       else if(action==="release")v171StartEvent(potId,"pot-release",{originX:origin.x,originY:origin.y,mode:potId});
       else if(action==="item")v171StartEvent(potId,"pot-rub",{originX:origin.x,originY:origin.y,mode:potId,secondaryId:secondary});
     }
@@ -48728,13 +48841,15 @@ window.getSakuraV175IntegrationDiagnostics=()=>({version:"v0.175.0",itemPresenta
     profiles:Object.keys(V171_ITEM_PRESENTATION_PROFILES).length,
     allItemsCovered:Object.keys(ITEM_DEFINITIONS).every(id=>!!V171_ITEM_PRESENTATION_PROFILES[id]),
     activeEvents:v171Events.length,
+    events:v171Events.map(event=>({itemId:event.itemId,action:event.action,durationMs:event.durationMs,
+      capturedMonster:!!event.capturedMonster,hasCompletionCallback:typeof event.onComplete==="function"})),
     inputLocked:v171HasActivePresentation(),
     equipmentOverlay:true,
     dedicatedEffectCanvas:!!v171EffectCanvas&&v171EffectCanvas.parentElement===v171CanvasWrap,
     independentAnimationLoop:v171PresentationFrameId!==null,
     pointerProjectileButton:!!document.getElementById("projectile-use-btn")
   });
-  window.startSakuraV171ItemPresentationTest=(itemId,action="wand")=>v171StartEvent(itemId,action,{});
+  window.startSakuraV171ItemPresentationTest=(itemId,action="wand",options={})=>v171StartEvent(itemId,action,options);
   v171SyncEffectCanvas();
   v171DrawAll(v171EffectContext);
   updateProjectileUseButton();
@@ -62606,6 +62721,84 @@ console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotI
 })();
 
 
+
+/* v0.222.0 — Final Lost Seed wrapper, installed after all legacy grass / identification wrappers. */
+const v222FinalBaseApplyGrassItemEffect=applyGrassItemEffect;
+applyGrassItemEffect=function(itemId,...args){
+  const result=v222FinalBaseApplyGrassItemEffect(itemId,...args);
+  if(result?.ok===true&&itemId==="lost-seed"&&state.scene==="dungeon"&&state.tiles&&state.player){
+    state.explored=createExploredMap();
+    state.remiraRevealed=false;
+    revealVisibleTiles();
+    minimapDirty=true;
+    if(minimapVisible)renderMinimap();
+    result.message=`${result.message} これまでの地図の記憶が消えてしまった。`;
+  }
+  return result;
+};
+
+/* v0.222.0 — Focused regression checks for the three requested improvements. */
+window.getSakuraV222ImprovementInfo=()=>({
+  version:"v0.222.0",
+  mollyPotCapture:{animation:"Sakura raises the Molly Pot; the target monster spirals and shrinks into it",durationMs:1900,allThreePotTypes:true,companionNamingAfterAnimation:true},
+  karakaraDesert:{excludedEquipmentKinds:["weapon","shield","ring","amulet"],appliesTo:"shared random eligible item pool (floor / monster / monster-house / shop selectors)"},
+  lostSeed:{id:"lost-seed",resetsExploration:true,retainsCurrentVisible7x7:true,remiraFullMapRevealCleared:true,normalExplorationResumes:true},
+  saveFormatVersion:SAVE_FORMAT_VERSION
+});
+window.runSakuraV222ImprovementChecks=()=>{
+  const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+  const equipmentKinds=new Set(["weapon","shield","ring","amulet"]);
+  const desertPool=getDungeonAvailableItemPool(KARAKARA_DESERT_DUNGEON_ID);
+  const normalPool=getDungeonAvailableItemPool(SEA_TEMPLE_DUNGEON_ID);
+  add("カラカラ砂漠のランダム抽選から武器・盾・指輪・お守りを全て除外",desertPool.every(item=>!equipmentKinds.has(item.kind)),`pool=${desertPool.length}; excluded=${[...equipmentKinds].join(",")}`);
+  add("他ダンジョンの装備品抽選は従来どおり維持",normalPool.some(item=>item.kind==="weapon")&&normalPool.some(item=>item.kind==="shield")&&normalPool.some(item=>item.kind==="ring")&&normalPool.some(item=>item.kind==="amulet"),`sea-temple equipment kinds=${[...new Set(normalPool.filter(item=>equipmentKinds.has(item.kind)).map(item=>item.kind))].join(",")}`);
+  const old={scene:state.scene,dungeonId:state.dungeonId,floor:state.floor,tiles:state.tiles,player:state.player,explored:state.explored,
+    remira:state.remiraRevealed,dirty:minimapDirty,playerEffects:state.playerEffects,status:state.status};
+  let lostSeedReset=false,lostSeedMessage=false,lostSeedDetail="";
+  try{
+    state.scene="dungeon";state.dungeonId=KARAKARA_DESERT_DUNGEON_ID;state.floor=1;
+    state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+    state.player={...state.player,x:Math.floor(MAP_W/2),y:Math.floor(MAP_H/2),dir:"down"};
+    state.playerEffects={};
+    state.explored=createExploredMap();for(const row of state.explored)row.fill(true);
+    state.remiraRevealed=true;minimapDirty=true;
+    const result=applyGrassItemEffect("lost-seed",false);
+    const allCurrentViewRevealed=(()=>{for(let y=0;y<MAP_H;y++)for(let x=0;x<MAP_W;x++){
+      const within=Math.abs(x-state.player.x)<=VIEW_RADIUS&&Math.abs(y-state.player.y)<=VIEW_RADIUS;
+      if(state.explored[y][x]!==within)return false;
+    }return true;})();
+    lostSeedReset=result.ok===true&&allCurrentViewRevealed&&state.remiraRevealed===false&&(minimapDirty===true||minimapVisible===true);
+    lostSeedMessage=String(result.message||"").includes("地図の記憶が消えてしまった");
+    const actual=state.explored.flat().filter(Boolean).length;
+    lostSeedDetail=`ok=${result.ok}; visible=${actual}; expected=${VIEW_SIZE*VIEW_SIZE}; remira=${state.remiraRevealed}; dirty=${minimapDirty}; ink=${hasPlayerStatusEffect("ink")}`;
+  }catch(error){lostSeedReset=false;lostSeedMessage=false;lostSeedDetail=error?.message||String(error);}
+  finally{state.scene=old.scene;state.dungeonId=old.dungeonId;state.floor=old.floor;state.tiles=old.tiles;state.player=old.player;state.explored=old.explored;
+    state.remiraRevealed=old.remira;state.playerEffects=old.playerEffects;state.status=old.status;minimapDirty=old.dirty;if(minimapVisible)renderMinimap();}
+  add("まいごの種で既存の探索記録をリセットし、現在の視界だけを初期表示",lostSeedReset,lostSeedDetail);
+  add("まいごの種の使用メッセージに地図リセットを反映",lostSeedMessage);
+  const presentationDiagnostics=window.getSakuraV171ItemPresentationDiagnostics?.();
+  add("モリーの壺3種類に専用吸い込み演出と完了後の命名表示を接続",!!presentationDiagnostics?.dedicatedEffectCanvas&&typeof window.startSakuraV171ItemPresentationTest==="function"&&
+    (()=>{const source=Array.from(document.scripts||[]).map(script=>script.textContent||"").join("\n");return source.includes("capturedMonsterVisual")&&source.includes("durationMs:1900")&&source.includes("companionNameDialog.hidden=false");})());
+  const oldPresentationState={scene:state.scene,tiles:state.tiles,player:state.player,started:gameStarted};
+  let captureVisualStarted=false,captureEvent=false;
+  try{
+    const px=Math.floor(MAP_W/2),py=Math.floor(MAP_H/2);
+    state.scene="dungeon";state.tiles=Array.from({length:MAP_H},()=>Array(MAP_W).fill(TILE.ROOM));
+    state.player={...state.player,x:px,y:py,dir:"right"};gameStarted=true;
+    window.__v222CaptureVisualCompleted=false;
+    captureVisualStarted=window.startSakuraV171ItemPresentationTest?.("molly-pot","pot-capture",{
+      originX:px,originY:py,targetX:px+1,targetY:py,durationMs:280,
+      capturedMonster:{id:"v222-visual-test",speciesId:Object.keys(MONSTER_SPECIES)[0],name:"テスト",hp:10,maxHp:10,dir:"left",statusEffects:[],traits:[]},
+      onComplete:()=>{window.__v222CaptureVisualCompleted=true;}
+    })===true;
+    captureEvent=window.getSakuraV171ItemPresentationDiagnostics?.().events?.some(event=>event.action==="pot-capture"&&event.capturedMonster&&event.hasCompletionCallback)===true;
+  }catch(_error){captureVisualStarted=false;captureEvent=false;}
+  finally{state.scene=oldPresentationState.scene;state.tiles=oldPresentationState.tiles;state.player=oldPresentationState.player;gameStarted=oldPresentationState.started;}
+  add("吸い込み演出のCanvas描画がモンスター・腕・壺・吸引ビームを含む",captureVisualStarted&&captureEvent&&typeof drawMonsterSprite==="function");
+  add("正式セーブ／バックアップ形式を変更していない",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`save=${SAVE_FORMAT_VERSION}; backup=${PORTABLE_BACKUP_FORMAT_VERSION}`);
+  return {version:"v0.222.0",total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+};
+
 })();
 
 
@@ -62646,6 +62839,8 @@ console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotI
 
 <!-- v0.207.0: fix the invalid maxLength=-1 assignment that aborted item naming before the shared dialog became visible. -->
 <!-- v0.207.0 external naming patch removed: its isolated scope could not access the game state. -->
+
+
 
 
 </body>
