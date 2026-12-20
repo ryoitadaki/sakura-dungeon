@@ -7,6 +7,7 @@
 <!-- v0.212.0: Dark Guardian boss on Dark Ruins B51F, unique dragon sprite atlas and room-wide dark breath. -->
 <!-- v0.218.0: correct the 12th normal dungeon display name and soundtrack to 月の宮殿; preserve internal save ID. -->
 <!-- v0.222.0: add cinematic Molly-Pot absorption animation, remove all equipment from Karakara Desert random item pools, and reset minimap exploration when Sakura eats the Lost Seed. -->
+<!-- v0.223.0: raise 海底神殿 B1F-B59F natural monster spawn rate to 69+sqrt(floor); preserve B60F at 250% and all prior improvements. -->
 <!-- v0.219.0: add the 13th normal dungeon エターナルタワー, 1000F boss waiting floor, futuristic procedural graphics and existing external BGM routing. -->
 <!-- v0.210.0: integrate all cumulative gameplay patches into the game scope; shared unidentified-item naming and mobile BGM handling now use the companion dialog directly. -->
 <!-- v0.202.0: preserve unidentified ring/amulet state on equip, correct exact-instance floor-drop labels through both turn announcements, and route all naming through the in-game dialog. -->
@@ -1442,7 +1443,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.222.0";
+const VERSION = "v0.223.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -59814,7 +59815,7 @@ console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotI
   getCurrentDungeonMonsterSpawnRatePercent=function(){
     if(state.dungeonId===V214_ID){
       const floor=Number.isInteger(state.floor)?state.floor:1;
-      if(floor>=1&&floor<=59)return 34+Math.sqrt(floor);
+      if(floor>=1&&floor<=59)return 69+Math.sqrt(floor);
       if(floor===60)return 250;
       return 0;
     }
@@ -59932,8 +59933,8 @@ console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotI
       add("闇の遺跡クリア後に解放される",getDungeonUnlockRequirement(V214_ID)?.id===DARK_RUINS_DUNGEON_ID&&!isDungeonUnlocked(V214_ID,[])&&isDungeonUnlocked(V214_ID,[DARK_RUINS_DUNGEON_ID]));
       add("下り60階でB1FとB60Fの階層表示が正しい",cfg?.direction==="down"&&cfg?.finalFloor===60&&getDungeonFloorLabel(1,V214_ID)==="B1F"&&getDungeonFloorLabel(60,V214_ID)==="B60F");
       state.scene="dungeon";state.dungeonId=V214_ID;
-      const samples=[];for(const floor of [1,25,59,60]){state.floor=floor;samples.push(getCurrentDungeonMonsterSpawnRatePercent());}
-      add("自然発生率が1〜59F=34+√階層、60F=250",samples[0]===35&&Math.abs(samples[1]-(34+Math.sqrt(25)))<1e-9&&Math.abs(samples[2]-(34+Math.sqrt(59)))<1e-9&&samples[3]===250,JSON.stringify(samples));
+      const samples=[];for(const floor of [1,2,25,59,60]){state.floor=floor;samples.push(getCurrentDungeonMonsterSpawnRatePercent());}
+      add("自然発生率が1〜59F=69+√階層、60F=250",samples[0]===70&&Math.abs(samples[1]-(69+Math.sqrt(2)))<1e-9&&samples[2]===74&&Math.abs(samples[3]-(69+Math.sqrt(59)))<1e-9&&samples[4]===250,JSON.stringify(samples));
       add("水路10%・空中10%・通常80%",cfg.waterwayConversionChance===.10&&cfg.airFloorChance===.10&&Math.abs(1-cfg.waterwayConversionChance-cfg.airFloorChance-.80)<1e-12);
       const mk=()=>Array.from({length:3},()=>Array(4).fill(TILE.WALL));
       const water=mk(),air=mk(),normal=mk();state.floor=1;
@@ -59957,12 +59958,12 @@ console.info("Sakura v0.213.0 pot identification fixes",window.getSakuraV213PotI
         getCurrentDungeonMonsterSpawnRatePercent()===250&&!(state.monsters||[]).some(monster=>monster?.bossId||monster?.isBoss===true),`monsters=${state.monsters?.length||0}; bossFloor=${cfg.bossFloor??"none"}; stairs=${!!state.stairs}`);
     }catch(error){add("海底神殿の検査が例外なく完了する",false,error?.stack||error?.message||error);}
     finally{Object.assign(state,{scene:saved.scene,dungeonId:saved.dungeonId,floor:saved.floor,clearedDungeonIds:saved.cleared,tiles:saved.tiles,rooms:saved.rooms,player:saved.player,stairs:saved.stairs,monsters:saved.monsters,floorItems:saved.items,floorGold:saved.gold,floorTraps:saved.traps,shopCarpetTiles:saved.shop,monsterHouse:saved.house,sanctuaryTiles:saved.crystals,identificationRunActive:saved.active,identificationRunDungeonId:saved.runId,unidentifiedRunNames:saved.names,identifiedItemIdsThisRun:saved.known,lastGenInfo:saved.last,monsterSpawnTurnProgress:saved.spawnProgress,lastMonsterSpawnInfo:saved.lastSpawn,explored:saved.explored,companions:saved.companions,inventory:saved.inventory,itemInstancesById:saved.itemInstances,equipment:saved.equipment});minimapDirty=true;}
-    return {version:"v0.214.0",total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+    return {version:"v0.223.0",total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
   }
   window.getSakuraV214UnderseaTempleInfo=()=>({
     id:V214_ID,name:V214_CONFIG.name,progressionOrder:V214_CONFIG.progressionOrder,finalFloor:V214_CONFIG.finalFloor,direction:V214_CONFIG.direction,
     unlockRequirement:getDungeonUnlockRequirement(V214_ID)?.id||null,extraDungeon:V214_CONFIG.isExtraDungeon===true,
-    spawnRate:{floors1to59:"34 + sqrt(floor)",floor60:250},waterwayChance:V214_CONFIG.waterwayConversionChance,airFloorChance:V214_CONFIG.airFloorChance,
+    spawnRate:{floors1to59:"69 + sqrt(floor)",floor60:250},waterwayChance:V214_CONFIG.waterwayConversionChance,airFloorChance:V214_CONFIG.airFloorChance,
     shop:v110CanDungeonHaveGargoyleShop(V214_ID),crystals:V214_CONFIG.crystalTilesPerFloor,boostMonsters:V214_CONFIG.boostMonsters,
     darkCorridorVision:V214_CONFIG.darkCorridorVision,monsterHouse:v142IsMonsterHouseDungeonEligible(V214_ID),
     monsterIdentification:v151IsMonsterIdentificationDungeon(V214_ID),itemIdentification:window.getSakuraV193IdentificationDiagnostics().supportedDungeonIds.includes(V214_ID),
