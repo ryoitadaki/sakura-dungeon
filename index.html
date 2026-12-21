@@ -7,6 +7,7 @@
 <!-- v0.212.0: Dark Guardian boss on Dark Ruins B51F, unique dragon sprite atlas and room-wide dark breath. -->
 <!-- v0.218.0: correct the 12th normal dungeon display name and soundtrack to 月の宮殿; preserve internal save ID. -->
 <!-- v0.222.0: add cinematic Molly-Pot absorption animation, remove all equipment from Karakara Desert random item pools, and reset minimap exploration when Sakura eats the Lost Seed. -->
+<!-- v0.224.0: set ノビスの森5F to 30% and 不気味な洞窟10F to 35%; preserve other floor rates and prior improvements. -->
 <!-- v0.223.0: raise 海底神殿 B1F-B59F natural monster spawn rate to 69+sqrt(floor); preserve B60F at 250% and all prior improvements. -->
 <!-- v0.219.0: add the 13th normal dungeon エターナルタワー, 1000F boss waiting floor, futuristic procedural graphics and existing external BGM routing. -->
 <!-- v0.210.0: integrate all cumulative gameplay patches into the game scope; shared unidentified-item naming and mobile BGM handling now use the companion dialog directly. -->
@@ -1443,7 +1444,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.223.0";
+const VERSION = "v0.224.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -4797,8 +4798,8 @@ function getCurrentDungeonMonsterSpawnRatePercent(){
   const dungeonId=state.dungeonId;
   const floor=Number.isInteger(state.floor)?state.floor:1;
   let rate=null;
-  if(dungeonId===NOVIS_FOREST_DUNGEON_ID)rate=floor>=5?50:30;
-  else if(dungeonId===DEFAULT_DUNGEON_ID)rate=floor>=10?75:35;
+  if(dungeonId===NOVIS_FOREST_DUNGEON_ID)rate=floor===5?30:(floor>5?50:30);
+  else if(dungeonId===DEFAULT_DUNGEON_ID)rate=floor===10?35:(floor>=10?75:35);
   else if(dungeonId===UNDERWATER_SEWER_DUNGEON_ID)rate=floor>=20?100:40;
   else if(dungeonId===MISTY_VALLEY_DUNGEON_ID)rate=floor>=25?125:42;
   else if(dungeonId===MELAMELA_VOLCANO_DUNGEON_ID)rate=floor>=30?150:44+Math.sqrt(floor);
@@ -12105,15 +12106,15 @@ function runDungeonTests(){
     pass:spawnSaveOk && legacySpawnMigrationOk,detail:`new=${spawnSaveOk}, legacy=${legacySpawnMigrationOk}`});
 
   // TEST-113: dungeon base rates and the 15-turn base interval remain explicit; party-size intervals are verified in v0.124.0 tests.
-  const expectedCurrentSpawnRate=state.dungeonId===NOVIS_FOREST_DUNGEON_ID?(state.floor>=5?50:30):
-    state.dungeonId===DEFAULT_DUNGEON_ID?(state.floor>=10?75:35):
-    state.dungeonId===UNDERWATER_SEWER_DUNGEON_ID?(state.floor>=20?100:40):getDungeonConfig().monsterSpawnRatePercent;
+  const expectedCurrentSpawnRate=state.dungeonId===NOVIS_FOREST_DUNGEON_ID?(state.floor===5?30:(state.floor>5?50:30)):
+    state.dungeonId===DEFAULT_DUNGEON_ID?(state.floor===10?35:(state.floor>=10?75:35)):
+    state.dungeonId===UNDERWATER_SEWER_DUNGEON_ID?(state.floor>=20?100:34+Math.sqrt(state.floor)):getDungeonConfig().monsterSpawnRatePercent;
   const currentSpawnConfigOk=getCurrentDungeonMonsterSpawnRatePercent()===expectedCurrentSpawnRate &&
     DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID].monsterSpawnRatePercent===30 &&
     DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].monsterSpawnRatePercent===35 &&
     DUNGEON_CONFIGS[UNDERWATER_SEWER_DUNGEON_ID].monsterSpawnRatePercent===40 &&
     NATURAL_MONSTER_SPAWN_INTERVAL_TURNS===15;
-  results.push({name:"TEST-113 森30%・洞窟35%・水道40%を基準値とする自然出現率と最大15ターン基準値を維持するか",
+  results.push({name:"TEST-113 森・洞窟の指定率と水道の既存階層式、自然出現率と最大15ターン基準値を維持するか",
     pass:currentSpawnConfigOk,detail:`forest=${DUNGEON_CONFIGS[NOVIS_FOREST_DUNGEON_ID].monsterSpawnRatePercent}%; cave=${DUNGEON_CONFIGS[DEFAULT_DUNGEON_ID].monsterSpawnRatePercent}%; current=${getCurrentDungeonMonsterSpawnRatePercent()}%; interval=${NATURAL_MONSTER_SPAWN_INTERVAL_TURNS}`});
 
   // TEST-114: the turn cadence continues across floor generation; only a new run resets it.
@@ -19632,9 +19633,9 @@ function runDungeonTests(){
     let ok=false,actual=[];
     try{
       const samples=[
-        [NOVIS_FOREST_DUNGEON_ID,1,30],[NOVIS_FOREST_DUNGEON_ID,4,30],[NOVIS_FOREST_DUNGEON_ID,5,50],
-        [DEFAULT_DUNGEON_ID,1,35],[DEFAULT_DUNGEON_ID,9,35],[DEFAULT_DUNGEON_ID,10,75],
-        [UNDERWATER_SEWER_DUNGEON_ID,1,40],[UNDERWATER_SEWER_DUNGEON_ID,19,40],[UNDERWATER_SEWER_DUNGEON_ID,20,100]
+        [NOVIS_FOREST_DUNGEON_ID,1,30],[NOVIS_FOREST_DUNGEON_ID,4,30],[NOVIS_FOREST_DUNGEON_ID,5,30],[NOVIS_FOREST_DUNGEON_ID,6,50],
+        [DEFAULT_DUNGEON_ID,1,35],[DEFAULT_DUNGEON_ID,9,35],[DEFAULT_DUNGEON_ID,10,35],[DEFAULT_DUNGEON_ID,11,75],
+        [UNDERWATER_SEWER_DUNGEON_ID,1,34+Math.sqrt(1)],[UNDERWATER_SEWER_DUNGEON_ID,19,34+Math.sqrt(19)],[UNDERWATER_SEWER_DUNGEON_ID,20,100]
       ];
       actual=samples.map(([id,floor])=>{state.dungeonId=id;state.floor=floor;return getCurrentDungeonMonsterSpawnRatePercent();});
       ok=samples.every((sample,index)=>actual[index]===sample[2]);
@@ -62800,6 +62801,76 @@ window.runSakuraV222ImprovementChecks=()=>{
   return {version:"v0.222.0",total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
 };
 
+
+/* v0.224.0 — focused natural-spawn-rate regression checks for the two early dungeons. */
+window.getSakuraV224SpawnRateInfo = () => ({
+  version: "v0.224.0",
+  requestedRates: {
+    novisForestFloor5: 30,
+    mysteriousCaveFloor10: 35
+  },
+  preservedRates: {
+    novisForestFloors1to4: 30,
+    novisForestOutOfRangeAbove5: 50,
+    mysteriousCaveFloors1to9: 35,
+    mysteriousCaveTutorialFloor11: 75,
+    sewerFloor1: 34 + Math.sqrt(1),
+    sewerFloor20: 100
+  },
+  naturalSpawnIntervalTurns: NATURAL_MONSTER_SPAWN_INTERVAL_TURNS
+});
+window.getSakuraV224InteractionState = () => ({
+  scene: state.scene,
+  dungeonId: state.dungeonId,
+  floor: state.floor,
+  turnCount: state.turnCount,
+  monsterCount: Array.isArray(state.monsters) ? state.monsters.length : 0
+});
+window.runSakuraV224SpawnRateChecks = () => {
+  const checks = [];
+  const add = (name, pass, detail = "") => checks.push({name, pass: !!pass, detail: String(detail)});
+  const old = {dungeonId: state.dungeonId, floor: state.floor};
+  const samples = [
+    [NOVIS_FOREST_DUNGEON_ID, 1, 30],
+    [NOVIS_FOREST_DUNGEON_ID, 4, 30],
+    [NOVIS_FOREST_DUNGEON_ID, 5, 30],
+    [NOVIS_FOREST_DUNGEON_ID, 6, 50],
+    [DEFAULT_DUNGEON_ID, 1, 35],
+    [DEFAULT_DUNGEON_ID, 9, 35],
+    [DEFAULT_DUNGEON_ID, 10, 35],
+    [DEFAULT_DUNGEON_ID, 11, 75],
+    [UNDERWATER_SEWER_DUNGEON_ID, 1, 34 + Math.sqrt(1)],
+    [UNDERWATER_SEWER_DUNGEON_ID, 20, 100]
+  ];
+  let values = [];
+  try {
+    values = samples.map(([id, floor]) => {
+      state.dungeonId = id;
+      state.floor = floor;
+      return getCurrentDungeonMonsterSpawnRatePercent();
+    });
+    add("ノビスの森5Fは指定どおり30%", values[2] === 30, `actual=${values[2]}`);
+    add("不気味な洞窟10Fは指定どおり35%", values[6] === 35, `actual=${values[6]}`);
+    add("ノビスの森1〜4Fと範囲外6Fの既存率を維持", values[0] === 30 && values[1] === 30 && values[3] === 50, `rates=${values.slice(0,4).join("/")}`);
+    add("不気味な洞窟1〜9Fおよび11Fの既存率を維持", values[4] === 35 && values[5] === 35 && values[7] === 75, `rates=${values.slice(4,8).join("/")}`);
+    add("第3ダンジョンの既存階層式を変更していない", values[8] === 34 + Math.sqrt(1) && values[9] === 100, `rates=${values.slice(8).join("/")}`);
+    state.dungeonId = NOVIS_FOREST_DUNGEON_ID;
+    state.floor = 5;
+    const emptyInfo = getNaturalMonsterSpawnRateInfo([]);
+    add("自然発生個体ゼロ時の100%保証を維持", emptyInfo.guaranteedByEmptyPopulation === true && emptyInfo.effectiveRatePercent === 100,
+      `guaranteed=${emptyInfo.guaranteedByEmptyPopulation}; effective=${emptyInfo.effectiveRatePercent}`);
+    add("自然発生の基本周期15ターンを維持", NATURAL_MONSTER_SPAWN_INTERVAL_TURNS === 15,
+      `interval=${NATURAL_MONSTER_SPAWN_INTERVAL_TURNS}`);
+  } catch (error) {
+    add("自然発生率診断が例外なく完了", false, error?.stack || error?.message || error);
+  } finally {
+    state.dungeonId = old.dungeonId;
+    state.floor = old.floor;
+  }
+  return {version:"v0.224.0", total:checks.length, passed:checks.filter(c=>c.pass).length,
+    failed:checks.filter(c=>!c.pass), checks};
+};
+
 })();
 
 
@@ -62840,6 +62911,8 @@ window.runSakuraV222ImprovementChecks=()=>{
 
 <!-- v0.207.0: fix the invalid maxLength=-1 assignment that aborted item naming before the shared dialog became visible. -->
 <!-- v0.207.0 external naming patch removed: its isolated scope could not access the game state. -->
+
+
 
 
 
