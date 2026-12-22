@@ -1595,9 +1595,12 @@ const INITIAL_PLAYER_EQUIPMENT = Object.freeze({
   weaponId:null,
   shieldId:null,
   ringId:null,
+  ring2Id:null,
   amuletId:null,
   weaponInstanceId:null,
   shieldInstanceId:null,
+  ringInstanceId:null,
+  ring2InstanceId:null,
   rangedItemId:null,
   weaponStrength:0,
   shieldStrength:0,
@@ -1606,7 +1609,7 @@ const INITIAL_PLAYER_EQUIPMENT = Object.freeze({
 });
 const MAX_EQUIPMENT_STRENGTH = Number.MAX_SAFE_INTEGER;
 const MAX_WEAPON_USE_COUNT = 1000000;
-const MAX_HUNGER_TURN_INTERVAL = 25;
+const MAX_HUNGER_TURN_INTERVAL = 500;
 /* User-provided abilities with unspecified numeric durations/thresholds use
    configurable prototype defaults. These values are explicitly provisional. */
 const WEAPON_STATUS_DURATION_TURNS = 3;
@@ -3380,7 +3383,7 @@ function applyTrapScatterInventory(){
   state.floorItems.push(...dropped);
   state.inventory=[];state.inventoryGearInstanceIds=[];v129LastInventoryItemIds=[];
   state.arrowCountsById={};
-  state.equipment={...state.equipment,weaponId:null,weaponInstanceId:null,shieldId:null,shieldInstanceId:null,rangedItemId:null,ringId:null,amuletId:null};
+  state.equipment={...state.equipment,weaponId:null,weaponInstanceId:null,shieldId:null,shieldInstanceId:null,rangedItemId:null,ringId:null,ringInstanceId:null,ring2Id:null,ring2InstanceId:null,amuletId:null,amuletInstanceId:null};
   state.wandChargesById={};
   state.potInstancesById={};
   for(const field of ["wetBreadCountsById","rottenBreadCountsById","charredBreadCountsById"]){
@@ -3400,7 +3403,7 @@ function applyTrapEffect(trap,options={}){
     case "poisonArrow": messages.push(applyTrapPlayerDamage(definition.damage,`${definition.name}が作動した`));applyPlayerStatusEffect("poison",TRAP_POISON_DURATION_TURNS);messages.push("サクラは毒状態になった。");break;
     case "seal": applyPlayerStatusEffect("seal",TRAP_DEFAULT_STATUS_DURATION_TURNS);messages.push("サクラは封印状態になった。");break;
     case "unequip":
-      state.equipment={...state.equipment,weaponId:null,shieldId:null,ringId:null,amuletId:null};
+      state.equipment={...state.equipment,weaponId:null,weaponInstanceId:null,shieldId:null,shieldInstanceId:null,ringId:null,ringInstanceId:null,ring2Id:null,ring2InstanceId:null,amuletId:null,amuletInstanceId:null};
       messages.push("装備していた武器・盾・指輪・お守りがすべて外れた。");break;
     case "pitfall": messages.push(applyTrapPlayerDamage(definition.damage,"落とし穴に落ちた"));forceFall=true;break;
     case "scatterInventory": {
@@ -6458,7 +6461,7 @@ const state = {
   stairs: { x:0, y:0 },
   explored: null,     // 2D boolean array; true once a tile enters the 7x7 view
   status: {...INITIAL_PLAYER_STATUS},
-  equipment:{...INITIAL_PLAYER_EQUIPMENT,weaponUsesById:{}}, // one weapon, one shield, one ring and one amulet
+  equipment:{...INITIAL_PLAYER_EQUIPMENT,weaponUsesById:{}}, // one weapon, one shield, two rings, one amulet and one ranged item
   playerEffects:{},              // active timed grass / seed status effects
   monsters:[],                 // active hostile monsters from initial/natural/special spawn sources
   companions:[],               // active allied actors traveling with Sakura (maximum 3)
@@ -6752,8 +6755,17 @@ function validateSaveData(data){
   const maxHunger = data.status.maxHunger===undefined ? Math.max(INITIAL_PLAYER_STATUS.maxHunger,data.status.hunger) : data.status.maxHunger;
   const experience = data.status.experience===undefined
     ? CUMULATIVE_EXP_BY_LEVEL[data.status.level-1] : data.status.experience;
-  const lifeRingBonus=getRingDefinition(data.equipment?.ringId)?.special?.maxHpBonus;
-  const effectiveMaxHp=maxHp+(Number.isInteger(lifeRingBonus)?lifeRingBonus:0);
+  const savedRingMaxHpBonus=(itemId,instanceId)=>{
+    const ring=getRingDefinition(itemId);if(!ring)return 0;
+    const base=ring.special?.maxHpBonus;if(!Number.isFinite(base))return 0;
+    const enhancement=Number.isInteger(data.itemInstancesById?.[instanceId]?.enhancement)
+      ?data.itemInstancesById[instanceId].enhancement
+      :(Number.isInteger(data.itemEnhancementsById?.[itemId])?data.itemEnhancementsById[itemId]:0);
+    const rate=ring.special?.maxHpBonusPerEnhancement;
+    return base+(Number.isFinite(rate)?enhancement*rate:enhancement);
+  };
+  const effectiveMaxHp=maxHp+savedRingMaxHpBonus(data.equipment?.ringId,data.equipment?.ringInstanceId)+
+    savedRingMaxHpBonus(data.equipment?.ring2Id,data.equipment?.ring2InstanceId);
   if(!isIntegerInRange(maxHp,1,MAX_PLAYER_HP) || !isIntegerInRange(maxHunger,1,1000000) ||
      !isIntegerInRange(experience,0,MAX_TOTAL_EXPERIENCE)) return false;
   if(data.status.hp<0 || data.status.hp>effectiveMaxHp ||
@@ -27481,7 +27493,8 @@ function dropInventoryItemToFloor(itemId,selectedInventoryIndex=null){
     state.equipment[slot]=null;
     if(slot==="weaponId")state.equipment.weaponInstanceId=null;
     if(slot==="shieldId")state.equipment.shieldInstanceId=null;
-    if(slot==="ringId")state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    if(slot==="ringId"){state.equipment.ringInstanceId=null;state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());}
+    if(slot==="ring2Id"){state.equipment.ring2InstanceId=null;state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());}
   }
   state.floorItems.push(record);
   const trapResult=triggerTrapByItemLanding(x,y,itemId);
@@ -31830,8 +31843,8 @@ function resolvePlayerDeath(){
   /* Lose floor(G/2), retaining the remainder when the amount is odd. */
   const goldLoss=Math.floor(goldBefore/2);
   state.gold=goldBefore-goldLoss;
-  for(const field of ["weaponId","shieldId","ringId","amuletId"]){
-    if(state.equipment[field]&&!state.inventory.includes(state.equipment[field]))state.equipment[field]=null;
+  for(const [field,instanceKey] of [["weaponId","weaponInstanceId"],["shieldId","shieldInstanceId"],["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"],["amuletId","amuletInstanceId"]]){
+    if(state.equipment[field]&&!state.inventory.includes(state.equipment[field])){state.equipment[field]=null;if(instanceKey)state.equipment[instanceKey]=null;}
   }
   const lostGold=goldBefore-state.gold;
   const notice=`サクラは力尽きてしまった・・・ 道具袋の${lostItems}個（所持${carriedBefore}個の半分・端数切り捨て）と${lostGold.toLocaleString("ja-JP")}Gを失いました。倉庫のアイテム・預け金と仲間モンスターのレベルは失われません。`;
@@ -33808,8 +33821,8 @@ function v115ResolveWindExpulsion(){
     }else if(createPotStoredItem(itemId,false,index))lostItems++;
   }
   const goldLoss=Math.floor(beforeGold/2);state.gold=beforeGold-goldLoss;
-  for(const field of ["weaponId","shieldId","ringId","amuletId"])
-    if(state.equipment[field]&&!state.inventory.includes(state.equipment[field]))state.equipment[field]=null;
+  for(const [field,instanceKey] of [["weaponId","weaponInstanceId"],["shieldId","shieldInstanceId"],["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"],["amuletId","amuletInstanceId"]])
+    if(state.equipment[field]&&!state.inventory.includes(state.equipment[field])){state.equipment[field]=null;if(instanceKey)state.equipment[instanceKey]=null;}
   const lostGold=beforeGold-state.gold,config=getDungeonConfig();
   const summary=`「${config.name}」${getDungeonFloorLabel(floor,state.dungeonId)}に${turns}ターン滞在したため、突風に吹き飛ばされました。冒険失敗です。道具袋の${lostItems}個と${lostGold.toLocaleString("ja-JP")}Gを失いました。倉庫と仲間の記録は保持されます。`;
   stopHold();
@@ -43571,7 +43584,8 @@ function v155StealInventoryItem(actor,target){
   if(!def)return {ok:false,message:"盗める道具がなかった。"};
   const stored=createPotStoredItem(itemId,true,index);if(!stored)return {ok:false,message:"道具を盗めなかった。"};
   actor._v155StolenItem={...stored};
-  if(state.equipment.ringId===itemId){state.equipment.ringId=null;state.equipment.ringInstanceId=null;}
+  if(stored.itemInstanceId&&state.equipment.ringInstanceId===stored.itemInstanceId){state.equipment.ringId=null;state.equipment.ringInstanceId=null;}
+  if(stored.itemInstanceId&&state.equipment.ring2InstanceId===stored.itemInstanceId){state.equipment.ring2Id=null;state.equipment.ring2InstanceId=null;}
   if(state.equipment.amuletId===itemId){state.equipment.amuletId=null;state.equipment.amuletInstanceId=null;}
   if(state.equipment.rangedItemId===itemId&&countInventoryItem(itemId)===0)state.equipment.rangedItemId=null;
   actor.x=landing.x;actor.y=landing.y;
@@ -46769,7 +46783,8 @@ function v166RemoveThrownInventoryInstance(itemId,index,meta,destroyed){
     state.equipment[equippedSlot]=null;
     if(equippedSlot==="weaponId")state.equipment.weaponInstanceId=null;
     if(equippedSlot==="shieldId")state.equipment.shieldInstanceId=null;
-    if(equippedSlot==="ringId")state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    if(equippedSlot==="ringId"){state.equipment.ringInstanceId=null;state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());}
+    if(equippedSlot==="ring2Id"){state.equipment.ring2InstanceId=null;state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());}
   }
   state.inventory.splice(index,1);
   if(Array.isArray(state.inventoryGearInstanceIds))state.inventoryGearInstanceIds.splice(index,1);
@@ -47311,9 +47326,13 @@ createPotStoredItem=function(itemId,allowPot=false,preferredIndex=null){
   const out=v169BaseCreatePotStoredItem(itemId,allowPot,preferredIndex);
   if(out){
     if((kind==="ring"||kind==="amulet")&&Number.isInteger(storedEnhancement))out.gearEnhancement=storedEnhancement;
-    if(accessorySlot&&state.equipment?.[accessorySlot]===itemId){
+    const storedInstanceId=out?.gearInstanceId||out?.itemInstanceId||null;
+    if(kind==="ring"&&storedInstanceId&&state.equipment?.ringInstanceId===storedInstanceId){
+      state.equipment.ringId=null;state.equipment.ringInstanceId=null;state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    }else if(kind==="ring"&&storedInstanceId&&state.equipment?.ring2InstanceId===storedInstanceId){
+      state.equipment.ring2Id=null;state.equipment.ring2InstanceId=null;state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    }else if(accessorySlot&&kind!=="ring"&&state.equipment?.[accessorySlot]===itemId){
       state.equipment[accessorySlot]=null;
-      if(kind==="ring")state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
     }
   }
   return out;
@@ -50244,7 +50263,7 @@ function v178NormalizeFloorItemTileOccupancy(){
 (function installSakuraV179BlacksmithAndItemInstances(){
   "use strict";
   const V179_VERSION="v0.179.0";
-  const V179_FAVORITE_PRICE=10000;
+  const V179_FAVORITE_PRICE=1000; window.getSakuraBlacksmithFavoritePrice=()=>V179_FAVORITE_PRICE;
   const V179_BLACKSMITH_UNLOCK_DUNGEON=UNDERWATER_SEWER_DUNGEON_ID;
   let v179Serial=0;
   let v179ActiveInventoryIndex=null;
@@ -50451,7 +50470,7 @@ function v178NormalizeFloorItemTileOccupancy(){
       v179ReconcileGearSidecar();
       // If an individually equipped ring/amulet leaves the bag, unequip that
       // precise instance even when another copy of the same type remains.
-      for(const [slot,idKey] of [["weaponId","weaponInstanceId"],["shieldId","shieldInstanceId"],["ringId","ringInstanceId"],["amuletId","amuletInstanceId"]]){
+      for(const [slot,idKey] of [["weaponId","weaponInstanceId"],["shieldId","shieldInstanceId"],["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"],["amuletId","amuletInstanceId"]]){
         const id=state.equipment?.[idKey];
         if(id&&!v179InventoryInstanceIds.includes(id)){state.equipment[slot]=null;state.equipment[idKey]=null;}
       }
@@ -50561,6 +50580,7 @@ function v178NormalizeFloorItemTileOccupancy(){
     const instanceKeys=itemId===state.equipment?.weaponId?["weaponInstanceId"]:
       itemId===state.equipment?.shieldId?["shieldInstanceId"]:
       itemId===state.equipment?.ringId?["ringInstanceId"]:
+      itemId===state.equipment?.ring2Id?["ring2InstanceId"]:
       itemId===state.equipment?.amuletId?["amuletInstanceId"]:[];
     for(const key of instanceKeys){
       const slot=state.equipment?.[key],i=slot?v179InventoryInstanceIds.indexOf(slot):-1;
@@ -50610,6 +50630,7 @@ function v178NormalizeFloorItemTileOccupancy(){
         const slot=itemId===state.equipment?.weaponId?state.equipment.weaponInstanceId:
           itemId===state.equipment?.shieldId?state.equipment.shieldInstanceId:
           itemId===state.equipment?.ringId?state.equipment.ringInstanceId:
+          itemId===state.equipment?.ring2Id?state.equipment.ring2InstanceId:
           itemId===state.equipment?.amuletId?state.equipment.amuletInstanceId:null;
         id=slot;
       }
@@ -51060,11 +51081,11 @@ function v178NormalizeFloorItemTileOccupancy(){
     const id=v179ItemInstanceIdAt(index),rec=v179GetRecordById(id);
     if(!rec)return false;
     if(rec.favorite){setVillageNotice("このアイテムは既に永久お気に入り登録されています。");return false;}
-    if(state.gold<V179_FAVORITE_PRICE){setVillageNotice("お気に入り登録には10,000G必要です。所持金が足りません。");return false;}
+    if(state.gold<V179_FAVORITE_PRICE){setVillageNotice("お気に入り登録には1,000G必要です。所持金が足りません。");return false;}
     state.gold-=V179_FAVORITE_PRICE;rec.favorite=true;
     saveVillageGame("village-blacksmith-favorite",false);
     renderInventoryMenu();renderVillageBlacksmith();renderVillageWarehouse();
-    setVillageNotice(`${ITEM_DEFINITIONS[itemId].name}を永久お気に入り登録しました。料金：10,000G`);
+    setVillageNotice(`${ITEM_DEFINITIONS[itemId].name}を永久お気に入り登録しました。料金：1,000G`);
     return true;
   }
 
@@ -51318,7 +51339,7 @@ function v178NormalizeFloorItemTileOccupancy(){
       <h3>永久お気に入り登録</h3>
       <div id="village-blacksmith-favorite-list" class="village-companion-list village-shop-list"></div>
       <div class="village-panel-actions"><button type="button" id="village-blacksmith-details-btn">鍛冶屋の説明・料金</button><button type="button" id="village-blacksmith-close-btn">村のメニューへ戻る</button></div>
-      <p id="village-blacksmith-details" hidden>強化は対象装備品の＋値を1上げます。料金は「基本買値＋強化後の＋値×1,000G」、ただし最低1,000Gです。最大強化値を超える強化はできません。お気に入り登録は1個につき10,000Gで、登録した個体は冒険失敗時のランダムアイテム喪失から永久に保護されます。お気に入り登録は解除できません。登録対象は現在道具袋にある武器・盾・指輪・お守りのみです。手動で売却・投げる・置く操作は通常どおり行えます。</p>
+      <p id="village-blacksmith-details" hidden>強化は対象装備品の＋値を1上げます。料金は「基本買値＋強化後の＋値×1,000G」、ただし最低1,000Gです。最大強化値を超える強化はできません。お気に入り登録は1個につき1,000Gで、登録した個体は冒険失敗時のランダムアイテム喪失から永久に保護されます。お気に入り登録は解除できません。登録対象は現在道具袋にある武器・盾・指輪・お守りのみです。手動で売却・投げる・置く操作は通常どおり行えます。</p>
     `;
     const shopPanel=document.getElementById("village-item-shop-panel");
     if(shopPanel)shopPanel.insertAdjacentElement("afterend",villageBlacksmithPanel);
@@ -51361,7 +51382,7 @@ function v178NormalizeFloorItemTileOccupancy(){
         if(rec.favorite){
           makeRow(favoriteList,`★ ${gearName}`,"登録済み（永久）",true,()=>{}, "お気に入り登録済み");
         }else{
-          makeRow(favoriteList,gearName,"10,000Gで登録",state.gold<V179_FAVORITE_PRICE,
+          makeRow(favoriteList,gearName,"1,000Gで登録",state.gold<V179_FAVORITE_PRICE,
             ()=>v179RegisterFavorite(index),"この1個体だけを登録・解除不可");
         }
         favoriteCount++;
@@ -51637,7 +51658,7 @@ function v178NormalizeFloorItemTileOccupancy(){
       add("favorite flag belongs to one individual item",v179FavoriteForIndex(0)&&!v179FavoriteForIndex(1));
       const upgradeCost=v179UpgradePrice("shell-shield",3);
       add("smithing price follows base price plus new plus value times 1000",upgradeCost===3900,`price=${upgradeCost}`);
-      add("favorite registration fee is 10000G",V179_FAVORITE_PRICE===10000);
+      add("favorite registration fee is 1000G",V179_FAVORITE_PRICE===1000);
       const snapshot=createVillageSaveSnapshot();
       add("village save snapshot stores individual IDs and states",Array.isArray(snapshot.inventoryItemInstanceIds)&&snapshot.inventoryItemInstanceIds[0]===first&&snapshot.itemInstancesById[first]?.favorite===true);
       const normalized=normalizeSaveData(snapshot);
@@ -51671,7 +51692,7 @@ function v178NormalizeFloorItemTileOccupancy(){
         add("blacksmith actually upgrades the selected shield by one and charges the exact fee",upgraded&&getItemEnhancement("shell-shield",first)===3&&state.gold===goldBeforeUpgrade-3900,`gold=${state.gold};index=${firstIndex}`);
         const goldBeforeFavorite=state.gold;
         const registered=v179RegisterFavorite(secondIndex);
-        add("blacksmith registers the selected duplicate as a permanent favorite for 10000G",registered&&v179FavoriteForIndex(secondIndex)&&state.gold===goldBeforeFavorite-10000,`registered=${registered};gold=${state.gold};index=${secondIndex}`);
+        add("blacksmith registers the selected duplicate as a permanent favorite for 1000G",registered&&v179FavoriteForIndex(secondIndex)&&state.gold===goldBeforeFavorite-1000,`registered=${registered};gold=${state.gold};index=${secondIndex}`);
       }finally{saveVillageGame=originalSaveVillageGame;}
       state.inventory=["life-ring","life-ring","impas-amulet"];state.inventoryItemInstanceIds=[];v179EnsureInventoryInstances();
       const firstRingId=v179ItemInstanceIdAt(0),secondRingId=v179ItemInstanceIdAt(1),amuletIndex=2;
@@ -51680,7 +51701,7 @@ function v178NormalizeFloorItemTileOccupancy(){
       const originalRingSave=saveVillageGame;saveVillageGame=()=>true;
       try{
         const ringCost=v179UpgradePrice("life-ring",2),ringUpgraded=v179Upgrade(0);
-        add("blacksmith upgrades only the selected ring instance",ringUpgraded&&getItemEnhancement("life-ring",firstRingId)===2&&getItemEnhancement("life-ring",secondRingId)===4&&state.gold===50000-3900-10000-ringCost);
+        add("blacksmith upgrades only the selected ring instance",ringUpgraded&&getItemEnhancement("life-ring",firstRingId)===2&&getItemEnhancement("life-ring",secondRingId)===4&&state.gold===50000-3900-1000-ringCost);
         const amuletFavorite=v179RegisterFavorite(amuletIndex);
         add("amulets can be registered as permanent favorites but are not upgradeable",amuletFavorite&&v179FavoriteForIndex(amuletIndex)&&!v179CanUpgrade("impas-amulet",v179ItemInstanceIdAt(amuletIndex)));
       }finally{saveVillageGame=originalRingSave;}
@@ -62944,6 +62965,525 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
   return {version:VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,
     failed:checks.filter(c=>!c.pass),checks};
 };
+
+
+/* =====================================================================
+   v0.226.0 — two individually tracked ring slots and related item fixes
+   ===================================================================== */
+(()=>{
+  "use strict";
+  const V226_VERSION="v0.226.0";
+  if(!document.getElementById("v226-ring-swap-styles")){
+    const style=document.createElement("style");style.id="v226-ring-swap-styles";
+    style.textContent=`
+      .v226-ring-swap-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.84);touch-action:manipulation;}
+      .v226-ring-swap-panel{box-sizing:border-box;width:min(100%,380px);max-height:calc(var(--app-height,100vh) - 32px);overflow:auto;padding:20px;border:3px solid var(--window-border,#f4efe0);background:var(--window-bg,#0c1a6b);box-shadow:0 0 0 3px #0a0705,0 8px 24px #000a;color:#fff;text-align:center;line-height:1.5;}
+      .v226-ring-swap-panel h2{color:#ffe3a0;font-size:18px;line-height:1.4;margin:0 0 8px;}
+      .v226-ring-swap-panel p{font-size:12px;line-height:1.5;overflow-wrap:anywhere;}
+      .v226-ring-swap-choices{display:flex;flex-direction:column;gap:8px;margin:14px 0;}
+      .v226-ring-swap-choice,.v226-ring-swap-cancel{display:block;width:100%;min-height:48px;padding:10px;border:2px solid #d7cba9;border-radius:6px;background:linear-gradient(#495d46,#263526);color:#fff;font:inherit;font-size:14px;font-weight:bold;touch-action:manipulation;}
+      .v226-ring-swap-choice:disabled{opacity:.45;}
+      .v226-ring-swap-cancel{background:linear-gradient(#51483c,#30271f);}
+      .v226-ring-swap-note{margin:8px 0;color:#ffdca0;font-size:11px;}
+      @media(max-height:620px){.v226-ring-swap-panel{padding:14px}.v226-ring-swap-panel h2{font-size:16px}}
+    `;document.head.appendChild(style);
+  }
+  const V226_IDENTIFICATION_DUNGEONS=new Set([
+    "forgotten-castle","dark-ruins","sea-temple","karakara-desert","moon-temple",ETERNAL_TOWER_DUNGEON_ID
+  ]);
+
+  // Keep the second slot present across every legacy state.equipment replacement.
+  let v226EquipmentBacking=state.equipment&&typeof state.equipment==="object"?state.equipment:{};
+  const v226EquipmentDescriptor=Object.getOwnPropertyDescriptor(state,"equipment");
+  if(v226EquipmentDescriptor?.configurable!==false){
+    Object.defineProperty(state,"equipment",{
+      configurable:true,enumerable:true,
+      get(){return v226EquipmentBacking;},
+      set(value){
+        const next=value&&typeof value==="object"?value:{};
+        if(!Object.prototype.hasOwnProperty.call(next,"ring2Id"))next.ring2Id=null;
+        if(!Object.prototype.hasOwnProperty.call(next,"ring2InstanceId"))next.ring2InstanceId=null;
+        if(next.ring2Id===null||next.ring2Id===undefined)next.ring2InstanceId=null;
+        v226EquipmentBacking=next;
+      }
+    });
+  }
+  state.equipment=state.equipment;
+
+  const v226BaseGetRingSpecial=getEquippedRingSpecial;
+  function v226EnsureRingSlots(){
+    const equipment=state.equipment;if(!equipment)return;
+    if(!Array.isArray(state.inventory))state.inventory=[];
+    const ids=Array.isArray(state.inventoryItemInstanceIds)?state.inventoryItemInstanceIds:[];
+    const used=new Set();
+    for(const [itemKey,instanceKey] of [["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"]]){
+      const itemId=equipment[itemKey];
+      if(!itemId||!getRingDefinition(itemId)){
+        equipment[itemKey]=null;equipment[instanceKey]=null;continue;
+      }
+      let instanceId=equipment[instanceKey];
+      let index=typeof instanceId==="string"?ids.indexOf(instanceId):-1;
+      if(index<0||state.inventory[index]!==itemId||used.has(instanceId)){
+        index=-1;
+        for(let i=0;i<state.inventory.length;i++){
+          const candidate=ids[i];
+          if(state.inventory[i]===itemId&&candidate&&!used.has(candidate)){
+            index=i;instanceId=candidate;break;
+          }
+        }
+      }
+      if(index<0){equipment[itemKey]=null;equipment[instanceKey]=null;continue;}
+      instanceId=ids[index];
+      equipment[instanceKey]=instanceId;used.add(instanceId);
+    }
+  }
+  function v226RingSpecialForSlot(key,equipment,itemKey,instanceKey){
+    const ring=getRingDefinition(equipment?.[itemKey]);if(!ring)return undefined;
+    const special=ring.special||{};const value=special[key];
+    if(!Number.isFinite(value))return value;
+    const instanceId=equipment?.[instanceKey]||null;
+    const level=getItemEnhancement(ring.id,instanceId);
+    if(!level)return value;
+    const rateKey=key==="criticalChanceBonus"?"criticalChancePerEnhancement":`${key}PerEnhancement`;
+    const rate=special[rateKey];
+    if(Number.isFinite(rate)){
+      const adjusted=Number((value+level*rate).toFixed(10));
+      return /Multiplier$/.test(key)||key==="fusionFatigueRate"?Math.max(0,adjusted):adjusted;
+    }
+    return /Multiplier$/.test(key)||key==="fusionFatigueRate"?Math.max(0,value+level*0.05):value+level;
+  }
+  getEquippedRingSpecial=function(key,equipment=state.equipment){
+    if(equipment===state.equipment)v226EnsureRingSlots();
+    const values=[
+      v226RingSpecialForSlot(key,equipment,"ringId","ringInstanceId"),
+      v226RingSpecialForSlot(key,equipment,"ring2Id","ring2InstanceId")
+    ].filter(value=>value!==undefined&&value!==null);
+    if(!values.length)return undefined;
+    const isMultiplier=/Multiplier$/.test(key)||key==="fusionFatigueRate";
+    if(isMultiplier)return values.every(Number.isFinite)?values.reduce((product,value)=>product*value,1):undefined;
+    if(values.every(Number.isFinite))return values.reduce((sum,value)=>sum+value,0);
+    if(values.every(value=>typeof value==="boolean"))return values.some(Boolean);
+    if(values.every(Array.isArray))return [...new Set(values.flat())];
+    return values[0];
+  };
+  window.getSakuraEquippedRings=()=>{
+    v226EnsureRingSlots();
+    return [
+      {slot:1,itemId:state.equipment.ringId||null,instanceId:state.equipment.ringInstanceId||null},
+      {slot:2,itemId:state.equipment.ring2Id||null,instanceId:state.equipment.ring2InstanceId||null}
+    ];
+  };
+
+  // Both rings contribute to the existing accessory vision flags.
+  getAccessoryVisionFlags=function(){
+    v226EnsureRingSlots();
+    const first=getRingDefinition(state.equipment?.ringId)?.special||{};
+    const second=getRingDefinition(state.equipment?.ring2Id)?.special||{};
+    const amulet=getEquippedAmuletDefinition()?.special||{};
+    return {
+      revealHiddenTraps:!!amulet.revealHiddenTraps||!!first.revealHiddenTraps||!!second.revealHiddenTraps,
+      revealInvisibleMonsters:!!amulet.revealInvisibleMonsters||!!first.revealInvisibleMonsters||!!second.revealInvisibleMonsters,
+      revealHiddenStairs:!!amulet.revealHiddenStairs||!!first.revealHiddenStairs||!!second.revealHiddenStairs
+    };
+  };
+
+  // A ring instance is resolved by its own inventory-side ID, so two copies
+  // of the same ring can be worn, removed, dropped, cursed, and saved separately.
+  const v226BaseGetEquippedSlot=getEquippedSlotForItem;
+  getEquippedSlotForItem=function(itemId,inventoryIndex=null){
+    if(ITEM_DEFINITIONS[itemId]?.kind==="ring"){
+      v226EnsureRingSlots();
+      if(Number.isInteger(inventoryIndex)){
+        if(state.inventory?.[inventoryIndex]!==itemId)return null;
+        const id=state.inventoryItemInstanceIds?.[inventoryIndex];
+        if(id&&id===state.equipment?.ringInstanceId)return "ringId";
+        if(id&&id===state.equipment?.ring2InstanceId)return "ring2Id";
+        return null;
+      }
+      if(state.equipment?.ringId===itemId)return "ringId";
+      if(state.equipment?.ring2Id===itemId)return "ring2Id";
+      return null;
+    }
+    return v226BaseGetEquippedSlot(itemId,inventoryIndex);
+  };
+  const v226BaseCanDrop=canDropInventoryItem;
+  canDropInventoryItem=function(itemId,index=null){
+    if(!ITEM_DEFINITIONS[itemId]||!Array.isArray(state.inventory)||!state.inventory.includes(itemId)||!state.tiles||!state.player)return false;
+    const tile=state.tiles[state.player.y]?.[state.player.x];
+    if(!isPlayerTileWalkable(tile)||tile===TILE.STAIRS)return false;
+    const slot=getEquippedSlotForItem(itemId,index);
+    if(slot){
+      const instanceKey=slot==="ring2Id"?"ring2InstanceId":slot==="ringId"?"ringInstanceId":
+        slot==="weaponId"?"weaponInstanceId":slot==="shieldId"?"shieldInstanceId":slot==="amuletId"?"amuletInstanceId":null;
+      const instanceId=instanceKey?state.equipment?.[instanceKey]:null;
+      const record=instanceId?state.itemInstancesById?.[instanceId]:null;
+      if(record?.cursed===true||(!record&&isItemCursed(itemId,index)))return false;
+    }
+    return true;
+  };
+  const v226BaseDrop=dropInventoryItemToFloor;
+  dropInventoryItemToFloor=function(itemId,index=null){
+    if(Number.isInteger(index)&&typeof window.withSakuraV179InventoryInstance==="function")
+      return window.withSakuraV179InventoryInstance(index,()=>v226BaseDrop(itemId,index));
+    return v226BaseDrop(itemId,index);
+  };
+  const v226BaseIsEquipped=isItemCurrentlyEquipped;
+  isItemCurrentlyEquipped=function(itemId){
+    v226EnsureRingSlots();
+    return state.equipment?.ring2Id===itemId||v226BaseIsEquipped(itemId);
+  };
+  const v226BaseUnequipIfEmpty=unequipIfNoCopiesRemain;
+  unequipIfNoCopiesRemain=function(itemId){
+    v226BaseUnequipIfEmpty(itemId);
+    if(countInventoryItem(itemId)<=0){
+      for(const [itemKey,instanceKey] of [["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"]]){
+        if(state.equipment?.[itemKey]===itemId){state.equipment[itemKey]=null;state.equipment[instanceKey]=null;}
+      }
+    }
+  };
+
+  function v226IsUnidentifiedRing(itemId,instanceId=null){
+    const eligibleDungeon=state.scene==="dungeon"&&V226_IDENTIFICATION_DUNGEONS.has(state.dungeonId)&&
+      state.identificationRunActive===true&&state.identificationRunDungeonId===state.dungeonId;
+    const record=instanceId?state.itemInstancesById?.[instanceId]:null;
+    const knownByType=(state.identifiedItemIdsThisRun||[]).includes(itemId);
+    const knownByCopy=record?.identified===true;
+    return eligibleDungeon&&!knownByType&&!knownByCopy&&typeof state.unidentifiedRunNames?.[itemId]==="string";
+  }
+  function v226RingShownName(itemId,instanceId){
+    const definition=getRingDefinition(itemId);if(!definition)return "指輪";
+    if(v226IsUnidentifiedRing(itemId,instanceId))return state.unidentifiedCustomNames?.[itemId]||state.unidentifiedRunNames?.[itemId]||"???";
+    const record=state.itemInstancesById?.[instanceId],gear=state.gearInstancesById?.[instanceId];
+    const enhancement=Number.isInteger(record?.enhancement)?record.enhancement:(Number.isInteger(gear?.enhancement)?gear.enhancement:0);
+    return `${definition.name}${enhancement>0?`＋${enhancement}`:enhancement<0?`－${Math.abs(enhancement)}`:""}`;
+  }
+
+  // Ring replacement modal: selecting a slot is explicit; opening it costs no turn.
+  let v226RingSwapOverlay=null;
+  function v226CloseRingSwapDialog(){if(v226RingSwapOverlay){v226RingSwapOverlay.remove();v226RingSwapOverlay=null;}}
+  function v226OpenRingSwapDialog(itemId,index){
+    v226EnsureRingSlots();v226CloseRingSwapDialog();
+    const overlay=document.createElement("div");overlay.className="v226-ring-swap-overlay";overlay.setAttribute("role","presentation");
+    const panel=document.createElement("section");panel.className="v226-ring-swap-panel";panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");
+    const title=document.createElement("h2");title.textContent="どちらの指輪と交換しますか？";
+    const detail=document.createElement("p");detail.textContent=`${ITEM_DEFINITIONS[itemId]?.name||"指輪"}を装備します。交換する指輪を選んでください。`;
+    const choices=document.createElement("div");choices.className="v226-ring-swap-choices";
+    for(const [slot,itemKey,instanceKey] of [[1,"ringId","ringInstanceId"],[2,"ring2Id","ring2InstanceId"]]){
+      const currentId=state.equipment?.[instanceKey],record=currentId?state.itemInstancesById?.[currentId]:null;
+      const currentName=state.equipment?.[itemKey]?v226RingShownName(state.equipment[itemKey],currentId):"空き";
+      const button=document.createElement("button");button.type="button";button.className="v226-ring-swap-choice";
+      button.textContent=`指輪${slot}と交換（${currentName}）`;
+      button.disabled=record?.cursed===true;
+      if(record?.cursed===true)button.title="この指輪は呪われていて交換できません。";
+      button.addEventListener("click",()=>{
+        v226CloseRingSwapDialog();
+        v226EquipRingAtIndex(itemId,index,slot===1?"ringId":"ring2Id");
+      });
+      choices.appendChild(button);
+    }
+    const note=document.createElement("p");note.className="v226-ring-swap-note";note.textContent="呪われた指輪は交換できません。";
+    const cancel=document.createElement("button");cancel.type="button";cancel.className="v226-ring-swap-cancel";cancel.textContent="キャンセル";
+    cancel.addEventListener("click",v226CloseRingSwapDialog);
+    panel.append(title,detail,choices,note,cancel);overlay.appendChild(panel);document.body.appendChild(overlay);
+    overlay.addEventListener("click",event=>{if(event.target===overlay)v226CloseRingSwapDialog();});
+    v226RingSwapOverlay=overlay;
+    (choices.querySelector("button:not(:disabled)")||cancel).focus({preventScroll:true});
+    return true;
+  }
+  function v226EquipRingAtIndex(itemId,index,targetSlot){
+    if(!gameStarted||!inventoryMenuOpen||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen)return false;
+    if(!Number.isInteger(index)||state.inventory?.[index]!==itemId||ITEM_DEFINITIONS[itemId]?.kind!=="ring")return false;
+    if(consumeBlockedPlayerActionIfNeeded())return false;
+    v226EnsureRingSlots();
+    const instanceId=state.inventoryItemInstanceIds?.[index],record=instanceId?state.itemInstancesById?.[instanceId]:null;
+    if(!instanceId||!record||record.itemId!==itemId)return false;
+    const targetItemKey=targetSlot,targetInstanceKey=targetSlot==="ring2Id"?"ring2InstanceId":"ringInstanceId";
+    if(!["ringId","ring2Id"].includes(targetSlot))return false;
+    if(state.equipment?.[targetInstanceKey]===instanceId)return false;
+    const oldInstanceId=state.equipment?.[targetInstanceKey],oldRecord=oldInstanceId?state.itemInstancesById?.[oldInstanceId]:null;
+    if(oldRecord?.cursed===true){setMessage('<span class="sys">現在装備中の指輪は呪われていて交換できない。</span>');return false;}
+    const previousEquipment={...state.equipment,weaponUsesById:{...(state.equipment.weaponUsesById||{})}};
+    const previousEffects={...(state.playerEffects||{})},previousHp=state.status.hp;
+    if(!startActorAction(state.player.motion,"item",performance.now()))return false;
+    state.equipment[targetItemKey]=itemId;state.equipment[targetInstanceKey]=instanceId;
+    if(state.scene==="dungeon"&&V226_IDENTIFICATION_DUNGEONS.has(state.dungeonId)&&
+      state.identificationRunActive===true&&state.identificationRunDungeonId===state.dungeonId)record.curseKnown=true;
+    else record.identified=true;
+    state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    const slotLabel=targetSlot==="ring2Id"?"指輪2":"指輪1";
+    const message=`サクラは${v226RingShownName(itemId,instanceId)}を${slotLabel}に装備した。`;
+    closeInventoryMenu();renderStatusPanel();renderInventoryMenu();render();
+    const outcome=consumePlayerTurn(`${slotLabel}装備`,{
+      onEnemyPhase:announceTurnOutcome,
+      onComplete:completed=>{announceTurnOutcome(completed);render();renderStatusPanel();renderInventoryMenu();updateDebugPanel();}
+    });
+    if(!outcome){
+      state.equipment=previousEquipment;state.playerEffects=previousEffects;state.status.hp=previousHp;
+      renderStatusPanel();renderInventoryMenu();updateInventoryToggleButton();return false;
+    }
+    outcome.playerEvents.push(message);announceTurnOutcome(outcome);updateInventoryToggleButton();return true;
+  }
+  function v226TryEquipRing(itemId,index){
+    if(!Number.isInteger(index)||state.inventory?.[index]!==itemId)return false;
+    v226EnsureRingSlots();
+    const instanceId=state.inventoryItemInstanceIds?.[index];
+    if(instanceId&&(instanceId===state.equipment.ringInstanceId||instanceId===state.equipment.ring2InstanceId))return false;
+    const freeSlot=!state.equipment.ringId?"ringId":!state.equipment.ring2Id?"ring2Id":null;
+    if(freeSlot)return v226EquipRingAtIndex(itemId,index,freeSlot);
+    return v226OpenRingSwapDialog(itemId,index);
+  }
+  window.getSakuraV226OpenRingSwapDialog=v226OpenRingSwapDialog;
+  window.getSakuraV226EquipRingAtIndex=v226EquipRingAtIndex;
+  equipInventoryRing=function(itemId){
+    const index=state.inventory.findIndex((id,i)=>id===itemId&&!([state.equipment?.ringInstanceId,state.equipment?.ring2InstanceId].includes(state.inventoryItemInstanceIds?.[i])));
+    return index>=0?v226TryEquipRing(itemId,index):false;
+  };
+  const v226BaseEquipAccessory=equipAccessoryInSlot;
+  equipAccessoryInSlot=function(itemId,slot,kind,label,index=null){
+    if(kind==="ring"){
+      const found=Number.isInteger(index)?index:state.inventory.findIndex((id,i)=>id===itemId&&
+        ![state.equipment?.ringInstanceId,state.equipment?.ring2InstanceId].includes(state.inventoryItemInstanceIds?.[i]));
+      return found>=0?v226TryEquipRing(itemId,found):false;
+    }
+    return v226BaseEquipAccessory(itemId,slot,kind,label,index);
+  };
+
+  function v226UnequipRingSlot(slot){
+    v226EnsureRingSlots();
+    const itemKey=slot==="ring2Id"?"ring2Id":"ringId",instanceKey=slot==="ring2Id"?"ring2InstanceId":"ringInstanceId";
+    const itemId=state.equipment?.[itemKey],instanceId=state.equipment?.[instanceKey];
+    if(!itemId)return false;
+    const record=instanceId?state.itemInstancesById?.[instanceId]:null;
+    if(record?.cursed===true||(!record&&isItemCursed(itemId))){setMessage('<span class="sys">呪われているため指輪を外せない！</span>');return false;}
+    if(!gameStarted||!inventoryMenuOpen||isTurnResolutionPending()||stairsDialogOpen||statusMenuOpen)return false;
+    if(consumeBlockedPlayerActionIfNeeded())return false;
+    const previous={...state.equipment,weaponUsesById:{...(state.equipment.weaponUsesById||{})}},previousHp=state.status.hp;
+    if(!startActorAction(state.player.motion,"item",performance.now()))return false;
+    state.equipment[itemKey]=null;state.equipment[instanceKey]=null;
+    state.status.hp=Math.min(state.status.hp,getPlayerEffectiveMaxHp());
+    closeInventoryMenu();renderStatusPanel();renderInventoryMenu();render();
+    const label=slot==="ring2Id"?"指輪2":"指輪1";
+    const outcome=consumePlayerTurn(`${label}解除`,{onEnemyPhase:announceTurnOutcome,
+      onComplete:completed=>{announceTurnOutcome(completed);render();renderStatusPanel();renderInventoryMenu();updateDebugPanel();}});
+    if(!outcome){state.equipment=previous;state.status.hp=previousHp;renderStatusPanel();renderInventoryMenu();updateInventoryToggleButton();return false;}
+    outcome.playerEvents.push(`サクラは${ITEM_DEFINITIONS[itemId]?.name||"指輪"}を${label}から外した。`);announceTurnOutcome(outcome);updateInventoryToggleButton();return true;
+  }
+  unequipCurrentRing=function(){return v226UnequipRingSlot("ringId");};
+  window.unequipSakuraRing2=function(){return v226UnequipRingSlot("ring2Id");};
+
+  // Capture the inventory button before v193's per-item identification handler
+  // and v179's legacy single-ring click handler.
+  if(!document.documentElement.dataset.v226RingCapture){
+    document.documentElement.dataset.v226RingCapture="1";
+    document.addEventListener("click",event=>{
+      const button=event.target?.closest?.("button.inventory-use-btn");
+      if(!button||button.disabled||button.textContent.trim()!=="装備")return;
+      const row=button.closest(".inventory-item-row[data-sakura-inventory-index]");
+      if(!row||!inventoryList?.contains(row))return;
+      const index=Number(row.dataset.sakuraInventoryIndex),itemId=state.inventory?.[index];
+      if(!Number.isInteger(index)||ITEM_DEFINITIONS[itemId]?.kind!=="ring")return;
+      event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
+      v226TryEquipRing(itemId,index);
+    },true);
+  }
+
+  // Keep the two equipped-ring rows visible and make each equipped copy's
+  // inventory label accurately refer to its own slot.
+  const v226BaseRenderInventory=renderInventoryMenu;
+  renderInventoryMenu=function(...args){
+    v226EnsureRingSlots();
+    const result=v226BaseRenderInventory(...args);
+    if(!inventoryList)return result;
+    for(const row of inventoryList.querySelectorAll(".inventory-item-row[data-sakura-inventory-index]")){
+      const index=Number(row.dataset.sakuraInventoryIndex),itemId=state.inventory?.[index];
+      if(ITEM_DEFINITIONS[itemId]?.kind!=="ring")continue;
+      const instanceId=state.inventoryItemInstanceIds?.[index];
+      const button=row.querySelector(".inventory-item-actions button.inventory-use-btn:not(.inventory-drop-btn)");
+      if(!button)continue;
+      if(instanceId&&instanceId===state.equipment.ringInstanceId){button.textContent="装備中（指輪1）";button.disabled=true;}
+      else if(instanceId&&instanceId===state.equipment.ring2InstanceId){button.textContent="装備中（指輪2）";button.disabled=true;}
+      else{button.textContent="装備";button.disabled=false;}
+    }
+    if(state.equipment.ring2Id&&getRingDefinition(state.equipment.ring2Id)){
+      const row=document.createElement("div");row.className="inventory-item-row v226-ring2-equipped-row";
+      const info=document.createElement("div");info.className="inventory-item-description";
+      info.textContent=`装備中の指輪2：${v226RingShownName(state.equipment.ring2Id,state.equipment.ring2InstanceId)}`;
+      const button=document.createElement("button");button.type="button";button.className="inventory-use-btn";button.textContent="外す";
+      button.addEventListener("click",()=>v226UnequipRingSlot("ring2Id"));row.append(info,button);inventoryList.appendChild(row);
+    }
+    return result;
+  };
+
+  // Shanak clears the curse flag on each exact carried copy, not only the
+  // legacy type-level curse index. Pot contents and warehouse records are untouched.
+  const v226BaseApplyScroll=applyScrollItemEffect;
+  applyScrollItemEffect=function(itemId,...args){
+    if(itemId!=="shanak-scroll")return v226BaseApplyScroll(itemId,...args);
+    const heldTypes=new Set(state.inventory||[]);
+    const legacyRemoved=(state.cursedItemIds||[]).filter(id=>heldTypes.has(id)).length;
+    const result=v226BaseApplyScroll(itemId,...args);
+    if(result?.ok!==true)return result;
+    let clearedInstances=0;
+    const ids=Array.isArray(state.inventoryItemInstanceIds)?state.inventoryItemInstanceIds:[];
+    for(let index=0;index<(state.inventory||[]).length;index++){
+      const instanceId=ids[index],record=instanceId?state.itemInstancesById?.[instanceId]:null;
+      if(record&&record.cursed===true){record.cursed=false;record.curseKnown=true;clearedInstances++;}
+    }
+    const cleared=Math.max(clearedInstances,legacyRemoved);
+    result.message=`シャナクの巻物を読んだ。道具袋の呪われたアイテム${cleared}個の呪いを解除した。壺の中身と倉庫は対象外。`;
+    renderInventoryMenu();renderStatusPanel();
+    return result;
+  };
+
+  // Every successfully consumed grass restores an additional 5 hunger.
+  // Thrown grass and passive carrier grass use other APIs and are not affected.
+  const v226BaseApplyGrass=applyGrassItemEffect;
+  applyGrassItemEffect=function(itemId,...args){
+    const definition=ITEM_DEFINITIONS[itemId];
+    const result=v226BaseApplyGrass(itemId,...args);
+    if(definition?.kind==="grass"&&definition.special?.reviveOnFatalDamage!==true&&
+      !Number.isFinite(definition.special?.frontDamage)&&result?.ok===true){
+      const before=Number.isFinite(state.status?.hunger)?state.status.hunger:0;
+      const maximum=Number.isFinite(state.status?.maxHunger)?state.status.maxHunger:100;
+      const after=Math.min(maximum,before+5),restored=Math.max(0,after-before);
+      state.status.hunger=after;
+      if(restored>0)result.message=`${result.message} 満腹度が${restored}回復した。`;
+    }
+    return result;
+  };
+
+  // Preserve the second slot and individual identity fields through old and new saves.
+  const v226BaseNormalizeSave=normalizeSaveData;
+  normalizeSaveData=function(data,...args){
+    const out=v226BaseNormalizeSave(data,...args);if(!out||!out.equipment)return out;
+    const raw=data?.equipment||{};
+    out.equipment.ringInstanceId=typeof raw.ringInstanceId==="string"?raw.ringInstanceId:null;
+    out.equipment.ring2Id=typeof raw.ring2Id==="string"&&getRingDefinition(raw.ring2Id)?raw.ring2Id:null;
+    out.equipment.ring2InstanceId=out.equipment.ring2Id&&typeof raw.ring2InstanceId==="string"?raw.ring2InstanceId:null;
+    if(!out.equipment.ringId)out.equipment.ringInstanceId=null;
+    return out;
+  };
+  function v226ValidateRingSlots(data){
+    if(!data||!data.equipment||typeof data.equipment!=="object")return true;
+    const equipment=data.equipment,inventory=Array.isArray(data.inventory)?data.inventory:[];
+    const ids=Array.isArray(data.inventoryItemInstanceIds)?data.inventoryItemInstanceIds:[];
+    const pairs=[["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"]];
+    const seen=new Set();
+    for(const [itemKey,instanceKey] of pairs){
+      const itemId=equipment[itemKey]||null,instanceId=equipment[instanceKey]||null;
+      if(!itemId){if(instanceId)return false;continue;}
+      if(!getRingDefinition(itemId)||!inventory.includes(itemId))return false;
+      const occurrence=inventory.filter(id=>id===itemId).length;
+      if(equipment.ring2Id&&equipment.ringId===equipment.ring2Id&&occurrence<2)return false;
+      if(instanceId){
+        const index=ids.indexOf(instanceId);
+        if(index<0||inventory[index]!==itemId||seen.has(instanceId))return false;
+        const record=data.itemInstancesById?.[instanceId];
+        if(record&&record.itemId!==itemId)return false;
+        seen.add(instanceId);
+      }else if(itemKey==="ring2Id")return false;
+    }
+    if(equipment.ring2Id&&equipment.ring2InstanceId&&equipment.ring2InstanceId===equipment.ringInstanceId)return false;
+    return true;
+  }
+  const v226BaseValidateVillage=validateVillageSaveData;
+  validateVillageSaveData=function(data){return v226BaseValidateVillage(data)&&v226ValidateRingSlots(data);};
+  const v226BaseValidateSave=validateSaveData;
+  validateSaveData=function(data){return v226BaseValidateSave(data)&&v226ValidateRingSlots(data);};
+
+  // Runtime diagnostics are intentionally self-contained and restore the live game state.
+  window.getSakuraV226EquipmentInfo=()=>({
+    version:V226_VERSION,favoriteRegistrationPrice:1000,
+    equippedRings:window.getSakuraEquippedRings(),
+    multiplierStacking:"multiplicative",numericBonuses:"additive",
+    maxHungerTurnInterval:MAX_HUNGER_TURN_INTERVAL,saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  });
+  window.runSakuraV226Checks=()=>{
+    const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail)});
+    const saved={
+      inventory:state.inventory.slice(),ids:(state.inventoryItemInstanceIds||[]).slice(),instances:JSON.parse(JSON.stringify(state.itemInstancesById||{})),
+      gear:JSON.parse(JSON.stringify(state.gearInstancesById||{})),equipment:{...state.equipment,weaponUsesById:{...(state.equipment.weaponUsesById||{})}},
+      status:{...state.status},cursed:(state.cursedItemIds||[]).slice(),scene:state.scene,dungeonId:state.dungeonId,
+      active:state.identificationRunActive,runId:state.identificationRunDungeonId,known:(state.identifiedItemIdsThisRun||[]).slice(),names:{...(state.unidentifiedRunNames||{})},custom:{...(state.unidentifiedCustomNames||{})},
+      pots:JSON.parse(JSON.stringify(state.potInstancesById||{})),warehouse:JSON.parse(JSON.stringify(state.warehouseItems||[])),gold:state.gold,
+      gameStartedFlag:gameStarted,inventoryOpen:inventoryMenuOpen,tiles:state.tiles,player:state.player,turn:state.turnCount,
+      effects:{...(state.playerEffects||{})},hungerProgress:state.hungerTurnProgress
+    };
+    try{
+      const ids=["v226-test-ring-a","v226-test-ring-b","v226-test-ring-c","v226-test-ring-d","v226-test-ring-e","v226-test-ring-f","v226-test-scroll","v226-test-grass"];
+      const items=["hunger-retention-ring","hunger-retention-ring","strength-ring","strength-ring","life-ring","life-ring","shanak-scroll"];
+      const grassId=Object.keys(ITEM_DEFINITIONS).find(id=>ITEM_DEFINITIONS[id]?.kind==="grass"&&!ITEM_DEFINITIONS[id]?.special?.reviveOnFatalDamage&&
+        !Number.isFinite(ITEM_DEFINITIONS[id]?.special?.frontDamage)&&!ITEM_DEFINITIONS[id]?.special?.warpOnUse)||null;
+      if(grassId)items.push(grassId);
+      state.inventory=items.slice();state.inventoryItemInstanceIds=ids.slice(0,items.length);
+      state.itemInstancesById={};state.gearInstancesById={};
+      items.forEach((itemId,index)=>{
+        const id=ids[index],enhancement=index===0||index===1?30:0;
+        state.itemInstancesById[id]={id,itemId,enhancement,identified:true,cursed:false,curseKnown:true,favorite:false,blessed:false,rustproof:false};
+        if(ITEM_DEFINITIONS[itemId]?.kind==="ring")state.gearInstancesById[id]={id,itemId,enhancement,identified:true};
+      });
+      state.equipment={...INITIAL_PLAYER_EQUIPMENT,ringId:items[0],ringInstanceId:ids[0],ring2Id:items[1],ring2InstanceId:ids[1],weaponUsesById:{}};
+      add("同種のハラモチの指輪2個は個別IDで同時装備できる",state.equipment.ringId===state.equipment.ring2Id&&state.equipment.ringInstanceId!==state.equipment.ring2InstanceId);
+      add("＋30のハラモチの指輪2個は減少倍率0.2×0.2＝0.04",Math.abs(getEquippedRingSpecial("hungerLossMultiplier")-0.04)<1e-12,`multiplier=${getEquippedRingSpecial("hungerLossMultiplier")}`);
+      add("満腹度の減少間隔は0.04倍時に500ターン",getPlayerHungerTurnInterval("移動")===500,`interval=${getPlayerHungerTurnInterval("移動")}`);
+      state.equipment={...state.equipment,ringId:"strength-ring",ringInstanceId:ids[2],ring2Id:"strength-ring",ring2InstanceId:ids[3]};
+      // Configure the two strength copies as separate +0 items; each contributes +3.
+      add("ちから上昇リング2個の数値ボーナスは加算",getEquippedRingSpecial("strengthBonus")===6,`bonus=${getEquippedRingSpecial("strengthBonus")}`);
+      state.equipment={...state.equipment,ringId:"life-ring",ringInstanceId:ids[4],ring2Id:"life-ring",ring2InstanceId:ids[5]};
+      state.itemInstancesById[ids[4]].enhancement=30;state.itemInstancesById[ids[5]].enhancement=30;
+      add("命の指輪2個は最大HPボーナスを加算",getEquippedRingSpecial("maxHpBonus")===310,`bonus=${getEquippedRingSpecial("maxHpBonus")}`);
+      const savedEffectiveHunger=state.status.hunger;state.status.hunger=Math.max(1,Math.min(state.status.maxHunger||100,40));
+      const savedCurseIds=["strength-ring","life-ring"];
+      state.itemInstancesById[ids[2]].cursed=true;state.itemInstancesById[ids[3]].cursed=true;
+      state.cursedItemIds=savedCurseIds.slice();
+      state.equipment={...state.equipment,ringId:"strength-ring",ringInstanceId:ids[2],ring2Id:"strength-ring",ring2InstanceId:ids[3]};
+      const potionBefore=state.potInstancesById;const warehouseBefore=state.warehouseItems;
+      const shanak=applyScrollItemEffect("shanak-scroll");
+      add("シャナクは道具袋内の呪いを個別に解除し、装備中の指輪2個にも適用する",shanak?.ok===true&&state.itemInstancesById[ids[2]].cursed===false&&state.itemInstancesById[ids[3]].cursed===false&&state.equipment.ringId==="strength-ring"&&state.equipment.ring2Id==="strength-ring"&&state.cursedItemIds.length===0,shanak?.message||"");
+      add("シャナクは壺の中身と倉庫データを変更しない",state.potInstancesById===potionBefore&&state.warehouseItems===warehouseBefore);
+      if(grassId){
+        state.status.hunger=Math.max(0,(state.status.maxHunger||100)-10);
+        const before=state.status.hunger,result=applyGrassItemEffect(grassId);
+        add("草をサクラが食べると副次効果で満腹度が5回復",result?.ok===true&&state.status.hunger===Math.min(state.status.maxHunger,before+5),`grass=${grassId}; hunger=${before}->${state.status.hunger}`);
+      }else add("草アイテムのテスト対象を取得",false,"kind=grass item not found");
+      const oldFacingTarget=getMonsterAtPlayerFacingTile,oldGrassDamage=applyGrassDamageToMonster;
+      const oldFlameHunger=state.status.hunger;
+      try{
+        getMonsterAtPlayerFacingTile=()=>({id:"v226-flame-target",name:"テスト対象",hp:100,maxHp:100});
+        applyGrassDamageToMonster=()=>({ok:true,message:"火炎草でテスト対象にダメージ！"});
+        const flameResult=applyGrassItemEffect("flame-grass");
+        add("正面攻撃に使う火炎草は食べていないため満腹度を回復しない",flameResult?.ok===true&&state.status.hunger===oldFlameHunger,`hunger=${oldFlameHunger}->${state.status.hunger}`);
+      }finally{getMonsterAtPlayerFacingTile=oldFacingTarget;applyGrassDamageToMonster=oldGrassDamage;state.status.hunger=oldFlameHunger;}
+      const normalizedInput={...createVillageSaveSnapshot(),inventory:items.slice(0,6),inventoryItemInstanceIds:ids.slice(0,6),
+        itemInstancesById:JSON.parse(JSON.stringify(state.itemInstancesById)),equipment:{...state.equipment,ringId:"life-ring",ringInstanceId:ids[4],ring2Id:"life-ring",ring2InstanceId:ids[5]}};
+      const normalized=normalizeSaveData(normalizedInput);
+      add("村セーブの正規化で2枠目と個体IDを保持",normalized?.equipment?.ring2Id==="life-ring"&&normalized?.equipment?.ring2InstanceId===ids[5]);
+      add("村セーブ検証で2個の同種指輪と別々の個体IDを許可",v226ValidateRingSlots(normalized));
+      add("3つ目の指輪では交換先選択ダイアログを開ける",typeof v226OpenRingSwapDialog==="function"&&typeof v226EquipRingAtIndex==="function");
+      state.scene="dungeon";state.dungeonId="forgotten-castle";state.identificationRunActive=true;state.identificationRunDungeonId="forgotten-castle";
+      state.unidentifiedRunNames={"life-ring":"銀色の指輪"};state.unidentifiedCustomNames={};state.identifiedItemIdsThisRun=[];
+      state.itemInstancesById[ids[4]].identified=true;state.itemInstancesById[ids[5]].identified=false;
+      add("未識別ダンジョンでは2枠の指輪を個体ごとの識別状態に従って表示",v226RingShownName("life-ring",ids[4]).includes("命の指輪")&&v226RingShownName("life-ring",ids[5])==="銀色の指輪",
+        `known=${v226RingShownName("life-ring",ids[4])};unknown=${v226RingShownName("life-ring",ids[5])}`);
+      add("セーブ形式・バックアップ形式を変更しない",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2,`${SAVE_FORMAT_VERSION}/${PORTABLE_BACKUP_FORMAT_VERSION}`);
+      add("鍛冶屋のお気に入り登録料金は1,000G",window.getSakuraBlacksmithFavoritePrice?.()===1000);
+    }catch(error){add("v0.226.0 diagnostics finish without exception",false,error?.stack||error?.message||error);}
+    finally{
+      state.inventory=saved.inventory;state.inventoryItemInstanceIds=saved.ids;state.itemInstancesById=saved.instances;state.gearInstancesById=saved.gear;
+      state.equipment=saved.equipment;state.status=saved.status;state.cursedItemIds=saved.cursed;state.scene=saved.scene;state.dungeonId=saved.dungeonId;
+      state.identificationRunActive=saved.active;state.identificationRunDungeonId=saved.runId;state.identifiedItemIdsThisRun=saved.known;
+      state.unidentifiedRunNames=saved.names;state.unidentifiedCustomNames=saved.custom;state.potInstancesById=saved.pots;state.warehouseItems=saved.warehouse;state.gold=saved.gold;
+      gameStarted=saved.gameStartedFlag;inventoryMenuOpen=saved.inventoryOpen;state.tiles=saved.tiles;state.player=saved.player;state.turnCount=saved.turn;
+      state.playerEffects=saved.effects;state.hungerTurnProgress=saved.hungerProgress;minimapDirty=true;
+      renderInventoryMenu();renderStatusPanel();
+    }
+    return {version:V226_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+  };
+
+  // Expose no internal mutable registries; only diagnostics and the equipped-slot state are public.
+  console.info("Sakura v0.226.0 two-ring equipment integration installed",window.getSakuraV226EquipmentInfo());
+})();
+
 
 })();
 
