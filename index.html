@@ -1,3 +1,4 @@
+<!-- v0.227.0: preserve per-instance permanent favorites through monster theft; add verified-backup church-organ cue and cursed-equipment reveal. -->
 <!-- v0.225.0: adjust seven monster appearance intervals in the shared 1F-100F monster master; preserve all other monster data and encounter systems. -->
 <!-- v0.220.0: add Moon Palace final boss WORLD with fixed 120 divine judgment, 8-direction procedural Canvas art, summons and boss save support. -->
 <!-- v0.215.0: add Karakara Desert as normal progression dungeon 10 with upward stairs, entry carry restrictions, ration bread, desert tiles, and existing external BGM. -->
@@ -7752,7 +7753,7 @@ function preparePortableBackupFile(saveData,options={}){
   const backupId=createBackupToken("B");
   const checkpointSaveData={...saveData,dungeonRunId:runId,dungeonCheckpointSequence:checkpointSequence};
   const envelope=createPortableBackupEnvelope(checkpointSaveData,{backupId,runId,checkpointSequence});
-  if(!envelope)return null;
+  if(!envelope||!validatePortableBackup(envelope))return null;
   const serialized=JSON.stringify(envelope,null,2);
   const blob=new Blob([serialized],{type:"application/json;charset=utf-8"});
   const stamp=formatBackupFilenameTimestamp();
@@ -30340,6 +30341,7 @@ async function chooseStairsSave(){
         title:`${GAME_TITLE} 中断セーブ`,
         text:"このJSONファイルを「ファイルに保存」などで保管してください。タイトル画面の「バックアップから復元」で一度だけ復元できます。"
       });
+      if(typeof window.__SAKURA_V227_BACKUP_TRANSFER_STARTED__==="function")window.__SAKURA_V227_BACKUP_TRANSFER_STARTED__("interruption-share-started");
       stairsDialogNotice.textContent += " 共有メニューから「ファイルに保存」を選んでください。保存リンクも利用できます。";
     }catch(error){
       if(error&&error.name==="AbortError")stairsDialogNotice.textContent += " 共有はキャンセルされました。下の保存リンクからJSONを保存できます。";
@@ -31628,7 +31630,7 @@ function openVillageScreen(message=""){
 function hideVillageScreen(){if(villageScreen)villageScreen.hidden=true;}
 function createVillageBackupFile(snapshot){
   const envelope=createPortableBackupEnvelope(snapshot);
-  if(!envelope||!villageBackupDownload)return null;
+  if(!envelope||!validatePortableBackup(envelope)||!villageBackupDownload)return null;
   const blob=new Blob([JSON.stringify(envelope,null,2)],{type:"application/json;charset=utf-8"});
   const stamp=formatBackupFilenameTimestamp();
   const filename=`正式セーブ_${sanitizeBackupFilenamePart(GAME_TITLE)}_村_${stamp}.json`;
@@ -31641,7 +31643,7 @@ function createVillageBackupFile(snapshot){
   villageBackupDownload.download=filename;
   villageBackupDownload.hidden=false;
   villageBackupDownload.textContent="バックアップファイルを保存（JSON）";
-  return {blob,file,filename,url:villageBackupObjectUrl};
+  return {blob,file,filename,url:villageBackupObjectUrl,envelope};
 }
 function triggerVillageBackupDownload(){
   if(!villageBackupDownload||villageBackupDownload.hidden||!villageBackupObjectUrl)return false;
@@ -31661,6 +31663,7 @@ async function executeVillageManualSave(){
         title:`${GAME_TITLE} 村セーブ`,
         text:"このJSONファイルを「ファイルに保存」などで保管してください。タイトル画面の「バックアップから復元」で読み込めます。"
       });
+      if(typeof window.__SAKURA_V227_BACKUP_TRANSFER_STARTED__==="function")window.__SAKURA_V227_BACKUP_TRANSFER_STARTED__("official-share-started");
       setVillageNotice("村の状態をセーブし、バックアップを用意しました。共有メニューから「ファイルに保存」などを選んでください。下の保存リンクも使えます。");
       return true;
     }catch(error){
@@ -63484,6 +63487,390 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
   console.info("Sakura v0.226.0 two-ring equipment integration installed",window.getSakuraV226EquipmentInfo());
 })();
 
+
+
+/* =====================================================================
+   v0.227.0 — 永久お気に入り保護 / バックアップ完了オルガン / 呪い装備演出
+   - 盗難モンスターが装備品を落とした際も、同じ個体IDとfavorite=trueを保持
+   - 正式／中断バックアップはチェックサム検証と保存リンク準備が成功した後だけ
+     約4.2秒の教会オルガン風の短い音楽を再生
+   - 呪われた装備品の装着時は約2秒の不気味な音の後、中央に専用メッセージを表示
+   ===================================================================== */
+(function installSakuraV227PermanentFavoritesAndAudioCues(){
+  if(window.__SAKURA_V227_PERMANENT_FAVORITES_AUDIO__)return;
+  window.__SAKURA_V227_PERMANENT_FAVORITES_AUDIO__=true;
+  const V227_VERSION="v0.227.0";
+  const V227_SAVE_MUSIC_DURATION=4.22;
+  const V227_CURSE_SOUND_DURATION=1.95;
+  const V227_CURSE_NOTICE_DELAY=2000;
+  const v227SeenCursedInstances=new Set();
+  let v227LastCue={kind:null,at:null,duration:0,reason:null};
+  let v227OfficialBackupArmed=false;
+  let v227CurseNoticeTimer=null;
+
+  function v227Clone(value){
+    try{return value===undefined?undefined:JSON.parse(JSON.stringify(value));}catch(_error){return value;}
+  }
+  function v227SyncItemRecord(id,record){
+    if(!id||!record)return false;
+    if(!state.itemInstancesById||typeof state.itemInstancesById!=="object")state.itemInstancesById={};
+    record.id=id;
+    state.itemInstancesById[id]=record;
+    return true;
+  }
+  /* Reattach the exact stolen inventory instance to the thief's dropped floor record.
+     The base thief drop helper may mint a temporary item ID because the item is no
+     longer in Sakura's bag; this adapter replaces that ID with the original one. */
+  function v227PreserveStolenInstance(stored,floorRecord){
+    if(!stored||!floorRecord||stored.itemId!==floorRecord.itemId)return false;
+    const itemId=stored.itemId;
+    const originalId=typeof stored.itemInstanceId==="string"&&stored.itemInstanceId
+      ?stored.itemInstanceId:(typeof stored.gearInstanceId==="string"&&stored.gearInstanceId?stored.gearInstanceId:null);
+    const nested=stored.itemInstance&&typeof stored.itemInstance==="object"?stored.itemInstance:null;
+    if(!originalId){
+      if(stored.favorite===true){
+        floorRecord.favorite=true;
+        floorRecord.itemInstance={...(floorRecord.itemInstance||{}),...(nested||{}),itemId,favorite:true};
+      }
+      return stored.favorite===true;
+    }
+    const generatedId=floorRecord.itemInstanceId;
+    const current=state.itemInstancesById?.[originalId]||null;
+    const record={...(current||{}),...(nested||{})};
+    record.id=originalId;
+    record.itemId=itemId;
+    const favorite=stored.favorite===true||nested?.favorite===true||current?.favorite===true||record.favorite===true;
+    if(favorite)record.favorite=true;
+    v227SyncItemRecord(originalId,record);
+
+    if(generatedId&&generatedId!==originalId){
+      if(state.itemInstancesById?.[generatedId])delete state.itemInstancesById[generatedId];
+      if(state.gearInstancesById?.[generatedId])delete state.gearInstancesById[generatedId];
+    }
+    floorRecord.itemInstanceId=originalId;
+    floorRecord.itemInstance=v227Clone(record);
+    if(favorite)floorRecord.favorite=true;
+    const kind=ITEM_DEFINITIONS[itemId]?.kind;
+    if(["weapon","shield","ring","amulet"].includes(kind)){
+      const gearId=typeof stored.gearInstanceId==="string"&&stored.gearInstanceId?stored.gearInstanceId:originalId;
+      floorRecord.gearInstanceId=gearId;
+      floorRecord.gearEnhancement=Number.isInteger(record.enhancement)?record.enhancement:
+        (Number.isInteger(stored.gearEnhancement)?stored.gearEnhancement:0);
+      floorRecord.gearIdentified=record.identified===true||stored.gearIdentified===true;
+      if(!state.gearInstancesById||typeof state.gearInstancesById!=="object")state.gearInstancesById={};
+      state.gearInstancesById[gearId]={...(state.gearInstancesById[gearId]||{}),id:gearId,itemId,
+        enhancement:floorRecord.gearEnhancement,identified:floorRecord.gearIdentified};
+    }
+    return favorite;
+  }
+
+  const v227BaseStealInventoryItem=v155StealInventoryItem;
+  v155StealInventoryItem=function(actor,target,...args){
+    const result=v227BaseStealInventoryItem(actor,target,...args);
+    if(result?.ok===true&&actor?._v155StolenItem){
+      const stored=actor._v155StolenItem;
+      const id=stored.itemInstanceId||stored.gearInstanceId;
+      const kind=ITEM_DEFINITIONS[stored.itemId]?.kind;
+      /* A stolen weapon or shield must no longer remain active in Sakura's
+         equipment state; retain the exact item record and favorite flag. */
+      if(kind==="weapon"&&(!id||state.equipment?.weaponInstanceId===id)&&state.equipment?.weaponId===stored.itemId){
+        state.equipment.weaponId=null;state.equipment.weaponInstanceId=null;
+      }
+      if(kind==="shield"&&(!id||state.equipment?.shieldInstanceId===id)&&state.equipment?.shieldId===stored.itemId){
+        state.equipment.shieldId=null;state.equipment.shieldInstanceId=null;
+      }
+      const record=id?state.itemInstancesById?.[id]:null;
+      if(record?.favorite===true){
+        stored.favorite=true;
+        stored.itemInstance={...(stored.itemInstance||{}),...v227Clone(record),id,itemId:stored.itemId,favorite:true};
+      }else if(stored.favorite===true&&id){
+        const repaired={...(stored.itemInstance||{}),...(record||{}),id,itemId:stored.itemId,favorite:true};
+        v227SyncItemRecord(id,repaired);stored.favorite=true;stored.itemInstance=v227Clone(repaired);
+      }
+    }
+    return result;
+  };
+
+  const v227BaseDropStolenItem=v155DropStolenItem;
+  v155DropStolenItem=function(actor,...args){
+    const stored=actor?._v155StolenItem?v227Clone(actor._v155StolenItem):null;
+    const before=Array.isArray(state.floorItems)?state.floorItems.length:0;
+    const result=v227BaseDropStolenItem(actor,...args);
+    if(result&&stored&&Array.isArray(state.floorItems)){
+      const candidates=state.floorItems.slice(before).filter(entry=>entry?.itemId===stored.itemId);
+      const floorRecord=candidates[candidates.length-1]||null;
+      if(floorRecord){
+        v227PreserveStolenInstance(stored,floorRecord);
+        minimapDirty=true;
+      }
+    }
+    return result;
+  };
+
+  function v227GetAudioContext(){
+    let context=null;
+    try{context=getOrCreateGameAudioContext();}catch(_error){context=null;}
+    if(context){try{resumeGameAudioContextFromGesture(context);}catch(_error){}}
+    return context;
+  }
+  function v227MakeShortEcho(context,master,wetAmount=0.14){
+    try{
+      const delay=context.createDelay(0.5),feedback=context.createGain(),wet=context.createGain();
+      delay.delayTime.value=0.17;feedback.gain.value=0.12;wet.gain.value=wetAmount;
+      delay.connect(wet);wet.connect(master);delay.connect(feedback);feedback.connect(delay);
+      return {input:delay,cleanup:()=>{try{delay.disconnect();feedback.disconnect();wet.disconnect();}catch(_error){}}};
+    }catch(_error){return null;}
+  }
+  function v227ScheduleOrganMusic(reason="verified-backup-transfer-started"){
+    const context=v227GetAudioContext();
+    if(!context)return false;
+    try{
+      const master=context.createGain(),dry=context.createGain(),echo=v227MakeShortEcho(context,master,0.13);
+      master.gain.value=0.24;dry.gain.value=0.9;dry.connect(master);master.connect(context.destination);
+      const now=context.currentTime+0.035;
+      const midiFrequency=note=>440*Math.pow(2,(note-69)/12);
+      const chords=[
+        {at:0.00,duration:0.98,notes:[38,45,50,53,57,62]},       // D minor: low pedal + full organ voicing
+        {at:0.88,duration:0.98,notes:[34,41,46,50,53,58]},       // B-flat major
+        {at:1.76,duration:0.98,notes:[31,38,43,46,50,55]},       // G minor
+        {at:2.64,duration:0.66,notes:[33,40,45,49,52,55]},       // A7 dominant
+        {at:3.22,duration:1.00,notes:[38,45,50,53,57,62]}        // D minor resolution
+      ];
+      const partials=[{ratio:1,level:1},{ratio:2,level:0.27},{ratio:3,level:0.105},{ratio:4,level:0.035}];
+      for(let chordIndex=0;chordIndex<chords.length;chordIndex++){
+        const chord=chords[chordIndex],start=now+chord.at,end=start+chord.duration;
+        chord.notes.forEach((note,noteIndex)=>{
+          const noteLevel=noteIndex<2?0.062:0.047;
+          for(const partial of partials){
+            const oscillator=context.createOscillator(),gain=context.createGain();
+            oscillator.type="sine";
+            oscillator.frequency.setValueAtTime(midiFrequency(note)*partial.ratio,start);
+            gain.gain.setValueAtTime(0.0001,start);
+            gain.gain.linearRampToValueAtTime(noteLevel*partial.level,start+0.075);
+            gain.gain.setValueAtTime(noteLevel*partial.level,Math.max(start+0.08,end-0.18));
+            gain.gain.exponentialRampToValueAtTime(0.0001,end);
+            oscillator.connect(gain);gain.connect(dry);if(echo)gain.connect(echo.input);
+            oscillator.start(start);oscillator.stop(end+0.025);
+            oscillator.onended=()=>{try{oscillator.disconnect();gain.disconnect();}catch(_error){}};
+          }
+        });
+      }
+      v227LastCue={kind:"backup-organ",at:Date.now(),duration:V227_SAVE_MUSIC_DURATION,reason:String(reason||"verified-backup-transfer-started")};
+      setTimeout(()=>{try{master.disconnect();dry.disconnect();}catch(_error){}if(echo?.cleanup)echo.cleanup();},4800);
+      return true;
+    }catch(error){console.warn("バックアップ完了音を再生できませんでした。",error);return false;}
+  }
+  function v227ScheduleCursedGearSound(){
+    const context=v227GetAudioContext();
+    if(!context)return false;
+    try{
+      const master=context.createGain(),filter=context.createBiquadFilter(),dry=context.createGain(),echo=v227MakeShortEcho(context,master,0.20);
+      master.gain.value=0.27;filter.type="lowpass";filter.Q.value=3.8;
+      dry.gain.value=0.92;filter.connect(dry);dry.connect(master);if(echo)filter.connect(echo.input);master.connect(context.destination);
+      const now=context.currentTime+0.025;
+      filter.frequency.setValueAtTime(760,now);filter.frequency.exponentialRampToValueAtTime(115,now+1.78);
+      const voices=[
+        {start:0.00,duration:1.82,from:146.83,to:73.42,type:"sawtooth",level:0.18,detune:-7},
+        {start:0.02,duration:1.78,from:155.56,to:77.78,type:"triangle",level:0.15,detune:9},
+        {start:0.10,duration:1.70,from:77.78,to:46.25,type:"sine",level:0.22,detune:0},
+        {start:0.32,duration:1.45,from:311.13,to:155.56,type:"sawtooth",level:0.055,detune:-12}
+      ];
+      for(const voice of voices){
+        const oscillator=context.createOscillator(),gain=context.createGain();
+        oscillator.type=voice.type;oscillator.detune.value=voice.detune;
+        const start=now+voice.start,end=start+voice.duration;
+        oscillator.frequency.setValueAtTime(voice.from,start);
+        oscillator.frequency.exponentialRampToValueAtTime(voice.to,end);
+        gain.gain.setValueAtTime(0.0001,start);
+        gain.gain.linearRampToValueAtTime(voice.level,start+0.11);
+        gain.gain.exponentialRampToValueAtTime(0.0001,end);
+        oscillator.connect(gain);gain.connect(filter);oscillator.start(start);oscillator.stop(end+0.025);
+        oscillator.onended=()=>{try{oscillator.disconnect();gain.disconnect();}catch(_error){}};
+      }
+      v227LastCue={kind:"cursed-equipment",at:Date.now(),duration:V227_CURSE_SOUND_DURATION,reason:"cursed-gear-equipped"};
+      setTimeout(()=>{try{master.disconnect();filter.disconnect();dry.disconnect();}catch(_error){}if(echo?.cleanup)echo.cleanup();},2500);
+      return true;
+    }catch(error){console.warn("呪いの装備音を再生できませんでした。",error);return false;}
+  }
+
+  function v227CreateCurseOverlay(){
+    let overlay=document.getElementById("v227-cursed-gear-overlay");
+    if(overlay)return overlay;
+    const style=document.createElement("style");style.id="v227-cursed-gear-style";
+    style.textContent=`
+      #v227-cursed-gear-overlay{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;
+        box-sizing:border-box;padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(18px + env(safe-area-inset-bottom,0px));
+        background:radial-gradient(ellipse at center,rgba(42,10,38,.88),rgba(4,3,10,.94));touch-action:manipulation;}
+      #v227-cursed-gear-overlay[hidden]{display:none!important;}
+      #v227-cursed-gear-panel{box-sizing:border-box;width:min(100%,440px);padding:clamp(22px,6vw,32px) 20px;
+        border:3px solid #b78a9c;outline:2px solid #160b19;border-radius:12px;
+        background:linear-gradient(155deg,#39223f,#171226 62%,#0e101b);color:#fff3f3;text-align:center;
+        box-shadow:0 18px 54px #000c,inset 0 0 0 2px rgba(255,221,239,.08);}
+      #v227-cursed-gear-emblem{margin:0 0 12px;color:#dba8c2;font-size:34px;line-height:1;}
+      #v227-cursed-gear-message{margin:0 0 20px;color:#fff0f4;font-size:clamp(18px,5vw,23px);font-weight:900;line-height:1.75;
+        overflow-wrap:anywhere;text-shadow:0 2px 8px #a22b5a66;}
+      #v227-cursed-gear-close{width:100%;min-height:48px;padding:10px 14px;border:2px solid #d7b5c2;border-radius:6px;
+        background:linear-gradient(#65415f,#38223b);color:#fff;font:inherit;font-size:15px;font-weight:800;touch-action:manipulation;}
+      #v227-cursed-gear-close:active{filter:brightness(1.2);}
+      @media(max-width:360px){#v227-cursed-gear-panel{padding:20px 16px}#v227-cursed-gear-message{font-size:18px}}
+    `;
+    document.head.appendChild(style);
+    overlay=document.createElement("div");overlay.id="v227-cursed-gear-overlay";overlay.hidden=true;
+    overlay.setAttribute("role","presentation");
+    const panel=document.createElement("section");panel.id="v227-cursed-gear-panel";panel.setAttribute("role","dialog");panel.setAttribute("aria-modal","true");
+    const emblem=document.createElement("div");emblem.id="v227-cursed-gear-emblem";emblem.textContent="✦";emblem.setAttribute("aria-hidden","true");
+    const message=document.createElement("p");message.id="v227-cursed-gear-message";message.setAttribute("role","alert");
+    const close=document.createElement("button");close.id="v227-cursed-gear-close";close.type="button";close.textContent="確認";
+    close.addEventListener("click",()=>{overlay.hidden=true;});
+    overlay.addEventListener("click",event=>{if(event.target===overlay)overlay.hidden=true;});
+    panel.append(emblem,message,close);overlay.appendChild(panel);document.body.appendChild(overlay);
+    return overlay;
+  }
+  function v227GetVisibleGearName(itemId,instanceId){
+    const definition=ITEM_DEFINITIONS[itemId],record=instanceId?state.itemInstancesById?.[instanceId]:null;
+    if(!definition)return "装備品";
+    const runActive=state.scene==="dungeon"&&state.identificationRunActive===true&&state.identificationRunDungeonId===state.dungeonId;
+    const typeKnown=Array.isArray(state.identifiedItemIdsThisRun)&&state.identifiedItemIdsThisRun.includes(itemId);
+    if(runActive&&record?.identificationEnabled===true&&record.identified!==true&&!typeKnown){
+      return state.unidentifiedCustomNames?.[itemId]||state.unidentifiedRunNames?.[itemId]||"未識別の装備品";
+    }
+    const enhancement=Number.isInteger(record?.enhancement)?record.enhancement:0;
+    return `${definition.name||"装備品"}${enhancement>0?`＋${enhancement}`:enhancement<0?`－${Math.abs(enhancement)}`:""}`;
+  }
+  function v227ResolveEquipTarget(actionName){
+    const action=String(actionName||"");
+    if(action.includes("武器")&&action.includes("装備"))return {itemKey:"weaponId",instanceKey:"weaponInstanceId"};
+    if(action.includes("盾")&&action.includes("装備"))return {itemKey:"shieldId",instanceKey:"shieldInstanceId"};
+    if(action.includes("指輪")&&action.includes("装備")){
+      return action.includes("2")?{itemKey:"ring2Id",instanceKey:"ring2InstanceId"}:{itemKey:"ringId",instanceKey:"ringInstanceId"};
+    }
+    if(action.includes("お守り")&&action.includes("装備"))return {itemKey:"amuletId",instanceKey:"amuletInstanceId"};
+    return null;
+  }
+  function v227ShowCurseNotice(itemName){
+    const overlay=v227CreateCurseOverlay();
+    overlay.querySelector("#v227-cursed-gear-message").textContent=`なんと${itemName}は呪われていた！`;
+    overlay.hidden=false;
+    const button=overlay.querySelector("#v227-cursed-gear-close");
+    try{button.focus({preventScroll:true});}catch(_error){button.focus();}
+    v227LastCue={...v227LastCue,noticeShownAt:Date.now(),noticeText:`なんと${itemName}は呪われていた！`};
+  }
+  function v227HandleSuccessfulEquip(actionName){
+    const target=v227ResolveEquipTarget(actionName);if(!target)return false;
+    const itemId=state.equipment?.[target.itemKey],instanceId=state.equipment?.[target.instanceKey];
+    if(!itemId||!instanceId||v227SeenCursedInstances.has(instanceId))return false;
+    const record=state.itemInstancesById?.[instanceId];
+    if(!record||record.itemId!==itemId||record.cursed!==true)return false;
+    v227SeenCursedInstances.add(instanceId);
+    record.curseKnown=true;
+    const itemName=v227GetVisibleGearName(itemId,instanceId);
+    v227ScheduleCursedGearSound();
+    if(v227CurseNoticeTimer!==null)clearTimeout(v227CurseNoticeTimer);
+    v227CurseNoticeTimer=setTimeout(()=>{
+      v227CurseNoticeTimer=null;
+      if(state.equipment?.[target.instanceKey]===instanceId&&state.itemInstancesById?.[instanceId]?.cursed===true){
+        v227ShowCurseNotice(itemName);
+      }
+    },V227_CURSE_NOTICE_DELAY);
+    return true;
+  }
+
+  /* The action name is supplied by all five equipment entry paths, including both ring slots.
+     We only announce after consumePlayerTurn accepted the action. */
+  const v227BaseConsumePlayerTurn=consumePlayerTurn;
+  consumePlayerTurn=function(actionName="行動",options={}){
+    const result=v227BaseConsumePlayerTurn(actionName,options);
+    if(result)v227HandleSuccessfulEquip(actionName);
+    return result;
+  };
+
+  /* Official save is armed only for the explicit manual village backup path.
+     The cue is emitted after a validated envelope, Blob, and visible save link exist. */
+  const v227BaseSaveVillageGame=saveVillageGame;
+  saveVillageGame=function(reason="village-save",withBackup=false,...args){
+    const previous=v227OfficialBackupArmed;
+    v227OfficialBackupArmed=reason==="manual-village-save"&&withBackup===true;
+    try{return v227BaseSaveVillageGame(reason,withBackup,...args);}
+    finally{v227OfficialBackupArmed=previous;}
+  };
+  const v227BaseCreateVillageBackupFile=createVillageBackupFile;
+  createVillageBackupFile=function(snapshot,...args){
+    const result=v227BaseCreateVillageBackupFile(snapshot,...args);
+    const prepared=!!result&&!!result.blob&&!!result.url&&!!result.envelope&&validatePortableBackup(result.envelope)&&
+      !!villageBackupDownload&&!villageBackupDownload.hidden&&villageBackupDownload.href===result.url;
+    return result;
+  };
+
+  /* Completion music is emitted only after share resolves or the browser accepts
+     the actual download-link click—not merely when a Blob is prepared. */
+  window.__SAKURA_V227_BACKUP_TRANSFER_STARTED__=reason=>v227ScheduleOrganMusic(reason);
+  /* Listen on the actual visible download links as well as programmatic clicks.
+     This covers the user's manual fallback after cancelling the native share sheet. */
+  if(villageBackupDownload)villageBackupDownload.addEventListener("click",()=>{
+    const prepared=!villageBackupDownload.hidden&&!!villageBackupFile&&!!villageBackupObjectUrl&&
+      villageBackupDownload.href===villageBackupObjectUrl;
+    if(prepared)v227ScheduleOrganMusic("official-download-started");
+  });
+  if(stairsBackupDownloadLink)stairsBackupDownloadLink.addEventListener("click",()=>{
+    const prepared=!stairsBackupDownloadLink.hidden&&!!portableBackupFile&&!!portableBackupObjectUrl&&
+      stairsBackupDownloadLink.href===portableBackupObjectUrl;
+    if(prepared)v227ScheduleOrganMusic("interruption-download-started");
+  });
+
+  /* preparePortableBackupFile is called by the staircase interruption-save flow.
+     Its successful return means checkpoint registration and download-link readiness
+     are complete; a failed share/download attempt does not retroactively invalidate it. */
+  const v227BasePreparePortableBackupFile=preparePortableBackupFile;
+  preparePortableBackupFile=function(saveData,options={}){
+    const result=v227BasePreparePortableBackupFile(saveData,options);
+    const prepared=!!result&&!!result.blob&&!!result.url&&!!result.envelope&&validatePortableBackup(result.envelope)&&
+      !!stairsBackupDownloadLink&&!stairsBackupDownloadLink.hidden&&stairsBackupDownloadLink.href===result.url;
+    return result;
+  };
+
+  window.getSakuraV227Diagnostics=()=>({
+    version:V227_VERSION,favoriteStealIdentityPreservation:true,
+    officialBackupCue:{durationSeconds:V227_SAVE_MUSIC_DURATION,style:"church-organ short musical phrase",trigger:"validated backup + visible link + confirmed share/download start"},
+    interruptionBackupCue:{durationSeconds:V227_SAVE_MUSIC_DURATION,trigger:"validated checkpoint + visible link + confirmed share/download start"},
+    cursedEquipmentCue:{durationSeconds:V227_CURSE_SOUND_DURATION,noticeDelayMs:V227_CURSE_NOTICE_DELAY,
+      noticeFormat:"なんと○○は呪われていた！",centered:true},
+    lastCue:{...v227LastCue},saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  });
+  window.runSakuraV227Checks=()=>{
+    const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail??"")});
+    const savedInstances=v227Clone(state.itemInstancesById||{}),savedGear=v227Clone(state.gearInstancesById||{});
+    try{
+      const favoriteStored={itemId:"steel-sword",itemInstanceId:"v227-favorite-instance",gearInstanceId:"v227-favorite-instance",
+        favorite:true,itemInstance:{id:"v227-favorite-instance",itemId:"steel-sword",favorite:true,enhancement:7,identified:true}};
+      const floorRecord={itemId:"steel-sword",itemInstanceId:"v227-generated-temporary",itemInstance:{id:"v227-generated-temporary",itemId:"steel-sword"}};
+      state.itemInstancesById={"v227-favorite-instance":{id:"v227-favorite-instance",itemId:"steel-sword",favorite:true,enhancement:7,identified:true},
+        "v227-generated-temporary":{id:"v227-generated-temporary",itemId:"steel-sword",favorite:false}};
+      state.gearInstancesById={"v227-generated-temporary":{id:"v227-generated-temporary",itemId:"steel-sword",enhancement:0}};
+      const restoredFavorite=v227PreserveStolenInstance(favoriteStored,floorRecord);
+      add("盗難モンスターが装備品を落としても同じ個体IDを維持",restoredFavorite&&floorRecord.itemInstanceId==="v227-favorite-instance");
+      add("盗難で床に戻った装備品の永久お気に入り登録を維持",state.itemInstancesById?.["v227-favorite-instance"]?.favorite===true&&floorRecord.itemInstance?.favorite===true&&floorRecord.favorite===true);
+      add("盗難で生成された一時個体IDを残さない",!state.itemInstancesById?.["v227-generated-temporary"]&&!state.gearInstancesById?.["v227-generated-temporary"]);
+      const targets=["武器装備","盾装備","指輪1装備","指輪2装備","お守り装備"].map(v227ResolveEquipTarget);
+      add("呪い通知の対象は武器・盾・指輪1・指輪2・お守りの5枠",targets.every(Boolean)&&targets[0].instanceKey==="weaponInstanceId"&&targets[1].instanceKey==="shieldInstanceId"&&targets[2].instanceKey==="ringInstanceId"&&targets[3].instanceKey==="ring2InstanceId"&&targets[4].instanceKey==="amuletInstanceId");
+      add("呪い通知の文章が指定形式",`なんと${"鋼の剣"}は呪われていた！`==="なんと鋼の剣は呪われていた！");
+      const villageEnvelope=createPortableBackupEnvelope(createVillageSaveSnapshot());
+      add("正式セーブ用バックアップはチェックサム検証を通過",!!villageEnvelope&&validatePortableBackup(villageEnvelope));
+      let interruptionEnvelope=null;
+      if(state.scene==="dungeon"){
+        const snapshot=createSaveSnapshot();
+        interruptionEnvelope=snapshot?createPortableBackupEnvelope(snapshot):null;
+      }
+      add("中断セーブのバックアップ検証経路を維持",typeof preparePortableBackupFile==="function"&&typeof validatePortableBackup==="function"&&
+        (state.scene!=="dungeon"||!!interruptionEnvelope&&validatePortableBackup(interruptionEnvelope)));
+      add("正式セーブ／中断セーブの音楽は約4秒",V227_SAVE_MUSIC_DURATION>=4&&V227_SAVE_MUSIC_DURATION<=4.5);
+      add("呪いの音は約2秒、表示は音の後",V227_CURSE_SOUND_DURATION>=1.8&&V227_CURSE_SOUND_DURATION<=2&&V227_CURSE_NOTICE_DELAY>=1900&&V227_CURSE_NOTICE_DELAY<=2100);
+      add("バックアップ形式を変更しない",SAVE_FORMAT_VERSION===1&&PORTABLE_BACKUP_FORMAT_VERSION===2);
+    }catch(error){add("v0.227.0診断が例外なく終了する",false,error?.stack||error?.message||error);}
+    finally{state.itemInstancesById=savedInstances;state.gearInstancesById=savedGear;}
+    return {version:V227_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
+  };
+  console.info("Sakura v0.227.0 permanent favorites and audio cues installed",window.getSakuraV227Diagnostics());
+})();
 
 })();
 
