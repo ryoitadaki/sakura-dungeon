@@ -1,4 +1,4 @@
-<!-- v0.229.0: allow one-time village-side recovery from an active interruption checkpoint only after a missing/corrupt autosave is detected. Preserve v0.228.0 and earlier improvements. -->
+<!-- v0.231.0: retain three verified IndexedDB autosave generations, request strict transaction durability when supported, refresh storage diagnostics, and strengthen lifecycle saves. Preserve v0.230.0 no-rescue-after-village-return rules. -->
 <!-- v0.225.0: adjust seven monster appearance intervals in the shared 1F-100F monster master; preserve all other monster data and encounter systems. -->
 <!-- v0.220.0: add Moon Palace final boss WORLD with fixed 120 divine judgment, 8-direction procedural Canvas art, summons and boss save support. -->
 <!-- v0.215.0: add Karakara Desert as normal progression dungeon 10 with upward stairs, entry carry restrictions, ration bread, desert tiles, and existing external BGM. -->
@@ -142,6 +142,38 @@
    Only level, HP and hunger remain in the persistent HUD. The other four
    ability values are displayed in the MENU status dialog, reducing the fixed
    header height so the 7x7 dungeon view keeps as much screen space as possible. */
+#autosave-health{
+  min-height:15px;padding:1px 8px 2px;text-align:center;font-size:10px;line-height:1.25;
+  letter-spacing:.02em;color:#c9b083;background:rgba(10,8,6,.72);
+}
+#autosave-health[data-state="dual"]{color:#9de0a6;}
+#autosave-health[data-state="partial"]{color:#f2d58a;}
+#autosave-health[data-state="failed"]{color:#ff9999;font-weight:bold;}
+#autosave-health[data-state="checking"]{color:#c9b083;}
+#autosave-storage-detail{
+  min-height:12px;padding:0 8px 2px;text-align:center;font-size:9px;line-height:1.25;
+  letter-spacing:.01em;color:#b9ae9a;background:rgba(10,8,6,.62);overflow-wrap:anywhere;
+}
+#autosave-storage-detail[data-state="warning"]{color:#f2d58a;}
+#autosave-storage-detail[data-state="failed"]{color:#ff9999;}
+#autosave-storage-detail[data-state="normal"]{color:#9de0a6;}
+#backup-import-error{
+  position:fixed;inset:0;z-index:180;display:flex;align-items:center;justify-content:center;
+  box-sizing:border-box;padding:max(18px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom));
+  background:rgba(0,0,0,.84);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+#backup-import-error[hidden]{display:none!important;}
+#backup-import-error-panel{
+  box-sizing:border-box;width:min(100%,360px);max-height:calc(var(--app-height,100vh) - 36px);overflow:auto;
+  padding:22px 18px;border:2px solid #d8b86f;border-radius:12px;
+  background:linear-gradient(155deg,#263c59,#111d34);box-shadow:0 18px 58px #000c;color:#fff;text-align:center;
+}
+#backup-import-error-title{margin:0 0 13px;color:#ffe2a1;font-size:17px;line-height:1.45;}
+#backup-import-error-message{margin:0 0 18px;color:#f8f0df;font-size:13px;line-height:1.75;overflow-wrap:anywhere;}
+#backup-import-error-close{min-height:46px;min-width:150px;padding:9px 18px;border:1px solid #f0d7a7;border-radius:8px;
+  background:linear-gradient(#d8b66c,#a77a3e);color:#201a12;font:inherit;font-size:14px;font-weight:bold;touch-action:manipulation;}
+@media(max-width:420px){#backup-import-error-panel{padding:18px 14px;}#backup-import-error-title{font-size:16px;}}
+
 #status-panel{
   width:100%;
   flex-shrink:0;
@@ -1132,6 +1164,8 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     <div class="status-cell" id="status-hp-cell"><span class="status-label">HP</span><strong class="status-value" id="status-hp">15/15</strong></div>
     <div class="status-cell" id="status-hunger-cell"><span class="status-label">おなか</span><strong class="status-value" id="status-hunger">100/100</strong></div>
   </div>
+  <div id="autosave-health" role="status" aria-live="polite" data-state="checking">保存状態：確認中</div>
+  <div id="autosave-storage-detail" role="status" aria-live="polite" data-state="checking">保存領域：確認中</div>
 
   <div id="canvas-wrap">
     <canvas id="game-canvas"></canvas>
@@ -1261,15 +1295,6 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       <button type="button" class="village-command" disabled>鍛冶屋（準備中）</button>
       <button type="button" class="village-command primary" id="village-dungeon-btn">ダンジョンへ向かう</button>
     </div>
-    <section id="village-recovery-panel" class="village-panel-section" hidden aria-labelledby="village-recovery-title">
-      <h2 id="village-recovery-title">中断セーブから復旧</h2>
-      <p>オートセーブを読み込めなかったため、保存済みの中断セーブから冒険を復旧できます。同じブラウザで作成した最新の中断セーブJSONを選択してください。</p>
-      <label id="village-recovery-picker" class="village-recovery-picker">
-        <span>中断セーブのバックアップを選択</span>
-        <input type="file" id="village-recovery-file-input" accept=".json,application/json" aria-label="中断セーブのバックアップJSONを選択">
-      </label>
-      <p id="village-recovery-help" aria-live="polite">復元を確定すると、この中断セーブは1回限りの復元として使用済みになります。</p>
-    </section>
     <section id="village-dungeon-panel" class="village-panel-section" hidden>
       <h2>向かうダンジョンを選ぶ</h2>
       <p id="village-dungeon-unlock-status" aria-live="polite">ノビスの森は最初から挑戦できます。次のダンジョンは直前のダンジョンをクリアすると解放されます。</p>
@@ -1401,6 +1426,13 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       </div>
     </div>
   </div>
+  <div id="backup-import-error" hidden role="alertdialog" aria-modal="true" aria-labelledby="backup-import-error-title">
+    <div id="backup-import-error-panel">
+      <h2 id="backup-import-error-title">バックアップを復元できません</h2>
+      <p id="backup-import-error-message"></p>
+      <button type="button" id="backup-import-error-close">閉じる</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -1496,7 +1528,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.225.0";
+const VERSION = "v0.231.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -6446,6 +6478,10 @@ function tryWeaponSurvivorItemDrop(weapon,target,randomFn=Math.random){
 const SAVE_FORMAT_VERSION = 1;
 /* Keep the original storage key so all existing v0.23-v0.26 autosaves remain visible. */
 const SAVE_STORAGE_KEY = "meikyu-tansakuki-autosave-v1";
+const AUTOSAVE_META_STORAGE_KEY = "meikyu-tansakuki-autosave-meta-v1";
+const AUTOSAVE_IDB_NAME = "sakura-dungeon-autosave-v1";
+const AUTOSAVE_IDB_VERSION = 1;
+const AUTOSAVE_IDB_STORE = "records";
 /* Portable JSON backups are independent of localStorage and can be moved
    through Files / iCloud Drive / AirDrop / other file-transfer methods. */
 /* Version 2 adds backup types and adventure/checkpoint identity. Version 1
@@ -6469,6 +6505,24 @@ const CAMPAIGN_PROGRESS_STORAGE_KEY = "meikyu-tansakuki-campaign-progress-v1";
 const CAMPAIGN_PROGRESS_FORMAT_VERSION = 1;
 let persistentCampaignProgressRevision = 0;
 const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
+let autosaveRevision = 0;
+let autosaveDatabasePromise = null;
+let autosaveDatabaseWriteQueue = Promise.resolve();
+let lastAutosaveCommitPromise = Promise.resolve({ok:true,localOk:true,indexedDbOk:false});
+let autosaveFallbackPending = false;
+let autosaveIntegrityBlocked = false;
+let autosaveStoragePersisted = null;
+let autosaveLocalCopyStatus = "unknown";
+let autosaveIndexedDbCopyStatus = "unknown";
+let autosaveStartupReady = false;
+const AUTOSAVE_IDB_MAX_GENERATIONS = 3;
+let autosaveDurabilityMode = "unknown";
+let autosaveHistoryCount = 0;
+let autosaveStorageEstimate = {status:"checking",usage:null,quota:null,percent:null,updatedAt:0};
+let autosaveStorageMonitorTimer = null;
+let autosaveLifecycleSaveReason = "none";
+let autosaveLifecycleSaveStatus = "not-yet";
+let autosaveLifecycleSaveAt = 0;
 let activeDungeonRunId = null;
 let activeDungeonCheckpointSequence = 0;
 let stairsSaveTransitionCompleted = false;
@@ -7371,7 +7425,7 @@ function beginDungeonRunContext(){
   if(previous&&previous.runId!==runId){previous.status="ended";previous.updatedAt=Date.now();}
   ledger.runs.push(createBackupRunRecord(runId));ledger.activeRunId=runId;
   const stored=writeBackupUsageLedger(ledger);
-  if(stored)clearBackupRecoveryMarker();
+  if(stored){clearBackupRecoveryMarker();persistAutosaveRunStatus(runId,"active");}
   return {runId,stored};
 }
 
@@ -7387,7 +7441,9 @@ function ensureDungeonRunContext(runId=null,checkpointSequence=0){
   if(record.status!=="active")return false;
   ledger.activeRunId=runId;
   record.updatedAt=Date.now();
-  return writeBackupUsageLedger(ledger);
+  const stored=writeBackupUsageLedger(ledger);
+  if(stored)persistAutosaveRunStatus(runId,"active",{backupId:record.latestBackupId,checkpointSequence:record.checkpointSequence});
+  return stored;
 }
 
 function registerDungeonCheckpoint(runId,backupId,checkpointSequence){
@@ -7399,13 +7455,18 @@ function registerDungeonCheckpoint(runId,backupId,checkpointSequence){
   if(record.status!=="active")return false;
   record.latestBackupId=backupId;record.checkpointSequence=checkpointSequence;
   record.consumed=false;record.updatedAt=Date.now();ledger.activeRunId=runId;
-  return writeBackupUsageLedger(ledger);
+  const stored=writeBackupUsageLedger(ledger);
+  if(stored)persistAutosaveRunStatus(runId,"active",{backupId,checkpointSequence});
+  return stored;
 }
 
 function markDungeonRunEnded(reason="dungeon-ended"){
   let runId=activeDungeonRunId;
   if(!runId&&pendingSaveData?.scene==="dungeon")runId=pendingSaveData.dungeonRunId||null;
   if(!runId)return true;
+  /* Queue the independent end marker first, even if localStorage is already
+     unavailable. The following Village autosave is queued after this write. */
+  persistAutosaveRunStatus(runId,"ended",{endReason:String(reason).slice(0,64)});
   const result=readBackupUsageLedger();
   if(!result.ok)return false;
   const ledger=result.ledger;
@@ -7606,25 +7667,465 @@ function claimDungeonCheckpointForRestore(descriptor,existingRecord=readSavedGam
   record.checkpointSequence=descriptor.checkpointSequence;record.consumed=true;record.updatedAt=Date.now();
   ledger.activeRunId=descriptor.runId;
   const stored=writeBackupUsageLedger(ledger);
-  if(stored)clearBackupRecoveryMarker(descriptor.runId);
+  if(stored){clearBackupRecoveryMarker(descriptor.runId);persistAutosaveRunStatus(descriptor.runId,"active",{backupId:descriptor.backupId,checkpointSequence:descriptor.checkpointSequence});}
   return stored;
 }
 
 function endActiveDungeonRunForVillageRestore(reason="village-backup-restore"){
-  const result=readBackupUsageLedger();
-  if(!result.ok)return false;
-  const ledger=result.ledger;
   const savedRunId=activeDungeonRunId||(pendingSaveData?.scene==="dungeon"?pendingSaveData.dungeonRunId:null);
+  const result=readBackupUsageLedger();
+  if(!result.ok){if(savedRunId)persistAutosaveRunStatus(savedRunId,"ended",{endReason:reason});return false;}
+  const ledger=result.ledger;
   const runId=ledger.activeRunId||savedRunId;
   if(runId){
     let record=findBackupRunRecord(ledger,runId);
     if(!record){record=createBackupRunRecord(runId,"ended");ledger.runs.push(record);}
     record.status="ended";record.endReason=reason;record.updatedAt=Date.now();
+    /* Write this first so it is queued before the ensuing Village autosave. */
+    persistAutosaveRunStatus(runId,"ended",{endReason:reason});
   }
   ledger.activeRunId=null;
   const stored=writeBackupUsageLedger(ledger);
   if(stored){activeDungeonRunId=null;activeDungeonCheckpointSequence=0;clearBackupRecoveryMarker(runId||null);}
   return stored;
+}
+
+function updateAutosaveHealthIndicator(stateName,detail=""){
+  const indicator=document.getElementById("autosave-health");
+  if(!indicator)return;
+  const labels={
+    checking:"保存状態：確認中",
+    dual:"保存状態：二重保存・正常",
+    partial:"保存状態：1か所のみで保存中",
+    failed:"保存失敗：次のターンを停止中"
+  };
+  let text=labels[stateName]||labels.checking;
+  if((stateName==="partial"||stateName==="failed")&&detail)text+=`（${detail}）`;
+  if(stateName!=="failed"&&autosaveStoragePersisted===true)text+=" ／ ブラウザ保護済み";
+  else if(stateName!=="failed"&&autosaveStoragePersisted===false)text+=" ／ 保護要求は未許可";
+  indicator.textContent=text;
+  indicator.dataset.state=stateName;
+  renderAutosaveStorageDetails();
+}
+
+function formatAutosaveStorageBytes(value){
+  if(!Number.isFinite(value)||value<0)return "不明";
+  if(value<1024*1024)return `${Math.round(value/1024)}KB`;
+  const mib=value/(1024*1024);
+  return `${mib>=100?Math.round(mib):mib.toFixed(1)}MB`;
+}
+
+function renderAutosaveStorageDetails(){
+  const detail=document.getElementById("autosave-storage-detail");
+  if(!detail)return;
+  const parts=[];
+  if(autosaveStorageEstimate.status==="valid"){
+    parts.push(`保存領域 ${formatAutosaveStorageBytes(autosaveStorageEstimate.usage)} / ${formatAutosaveStorageBytes(autosaveStorageEstimate.quota)}`);
+    if(Number.isFinite(autosaveStorageEstimate.percent))parts.push(`使用率 ${autosaveStorageEstimate.percent.toFixed(1)}%`);
+  }else if(autosaveStorageEstimate.status==="unavailable")parts.push("保存領域の容量情報は取得不可");
+  else parts.push("保存領域の容量を確認中");
+  parts.push(`保護 ${autosaveStoragePersisted===true?"許可":autosaveStoragePersisted===false?"未許可":"未確認"}`);
+  parts.push(`保存世代 ${Math.min(autosaveHistoryCount,AUTOSAVE_IDB_MAX_GENERATIONS)}/${AUTOSAVE_IDB_MAX_GENERATIONS}`);
+  parts.push(`耐久性 ${autosaveDurabilityMode==="strict"?"strict":autosaveDurabilityMode==="strict-requested"?"strict要求":(["default","relaxed"].includes(autosaveDurabilityMode)?"標準":"未確認")}`);
+  if(autosaveLifecycleSaveStatus==="verified")parts.push("離脱時保存済み");
+  else if(autosaveLifecycleSaveStatus==="pending")parts.push("離脱時保存確認中");
+  else if(autosaveLifecycleSaveStatus==="failed")parts.push("離脱時保存失敗");
+  detail.textContent=parts.join(" ｜ ");
+  const highUsage=autosaveStorageEstimate.status==="valid"&&Number.isFinite(autosaveStorageEstimate.percent)&&autosaveStorageEstimate.percent>=90;
+  const unavailable=autosaveStorageEstimate.status==="unavailable"||autosaveStoragePersisted===false;
+  detail.dataset.state=highUsage||unavailable?"warning":autosaveStorageEstimate.status==="valid"?"normal":"checking";
+}
+
+async function refreshAutosaveStorageEstimate(){
+  try{
+    if(!navigator.storage||typeof navigator.storage.estimate!=="function"){
+      autosaveStorageEstimate={status:"unavailable",usage:null,quota:null,percent:null,updatedAt:Date.now()};
+      renderAutosaveStorageDetails();return autosaveStorageEstimate;
+    }
+    const estimate=await navigator.storage.estimate();
+    const usage=Number.isFinite(estimate?.usage)?estimate.usage:null;
+    const quota=Number.isFinite(estimate?.quota)?estimate.quota:null;
+    const percent=usage!==null&&quota!==null&&quota>0?Math.min(100,usage/quota*100):null;
+    autosaveStorageEstimate={status:usage!==null||quota!==null?"valid":"unavailable",usage,quota,percent,updatedAt:Date.now()};
+  }catch(error){
+    autosaveStorageEstimate={status:"unavailable",usage:null,quota:null,percent:null,updatedAt:Date.now(),error:error?.name||"StorageEstimateError"};
+  }
+  renderAutosaveStorageDetails();
+  return autosaveStorageEstimate;
+}
+
+function startAutosaveStorageMonitor(){
+  if(autosaveStorageMonitorTimer!==null)return;
+  autosaveStorageMonitorTimer=setInterval(()=>{
+    if(!document.hidden)refreshAutosaveStorageEstimate();
+  },60000);
+}
+
+function openAutosaveDatabase(){
+  if(autosaveDatabasePromise)return autosaveDatabasePromise;
+  if(!window.indexedDB)return Promise.reject(new Error("IndexedDBUnavailable"));
+  autosaveDatabasePromise=new Promise((resolve,reject)=>{
+    let request;
+    try{request=window.indexedDB.open(AUTOSAVE_IDB_NAME,AUTOSAVE_IDB_VERSION);}
+    catch(error){reject(error);return;}
+    request.onupgradeneeded=()=>{
+      const db=request.result;
+      if(!db.objectStoreNames.contains(AUTOSAVE_IDB_STORE))db.createObjectStore(AUTOSAVE_IDB_STORE,{keyPath:"id"});
+    };
+    request.onsuccess=()=>{
+      const db=request.result;
+      db.onversionchange=()=>{try{db.close();}catch(error){}};
+      resolve(db);
+    };
+    request.onerror=()=>reject(request.error||new Error("IndexedDBOpenFailed"));
+    request.onblocked=()=>reject(new Error("IndexedDBBlocked"));
+  }).catch(error=>{autosaveDatabasePromise=null;throw error;});
+  return autosaveDatabasePromise;
+}
+
+function queueAutosaveDatabaseWrite(task){
+  const next=autosaveDatabaseWriteQueue.then(task,task);
+  autosaveDatabaseWriteQueue=next.catch(()=>{});
+  return next;
+}
+
+function indexedDbTransactionDone(transaction){
+  return new Promise((resolve,reject)=>{
+    transaction.oncomplete=()=>resolve(true);
+    transaction.onerror=()=>reject(transaction.error||new Error("IndexedDBTransactionFailed"));
+    transaction.onabort=()=>reject(transaction.error||new Error("IndexedDBTransactionAborted"));
+  });
+}
+
+function createAutosaveReadwriteTransaction(db){
+  try{
+    const transaction=db.transaction(AUTOSAVE_IDB_STORE,"readwrite",{durability:"strict"});
+    autosaveDurabilityMode=transaction.durability||"strict-requested";
+    return transaction;
+  }catch(strictError){
+    autosaveDurabilityMode="default";
+    return db.transaction(AUTOSAVE_IDB_STORE,"readwrite");
+  }
+}
+
+function idbRequestValue(request){
+  return new Promise((resolve,reject)=>{
+    request.onsuccess=()=>resolve(request.result||null);
+    request.onerror=()=>reject(request.error||new Error("IndexedDBRequestFailed"));
+  });
+}
+
+async function writeAutosaveIndexedDbRecord(record){
+  if(!record||record.id!=="latest")throw new Error("InvalidAutosaveRecordId");
+  const db=await openAutosaveDatabase();
+  const tx=createAutosaveReadwriteTransaction(db);
+  const txDone=indexedDbTransactionDone(tx);
+  txDone.catch(()=>{});
+  const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+  const existing={};
+  await new Promise((resolve,reject)=>{
+    let remaining=3,settled=false;
+    const fail=error=>{
+      if(settled)return;settled=true;
+      try{tx.abort();}catch(abortError){}
+      reject(error);
+    };
+    const finish=()=>{
+      if(settled||remaining!==0)return;
+      try{
+        const latest=validateIndexedDbAutosaveRecord(existing.latest,"latest")?existing.latest:null;
+        const previous1=validateIndexedDbAutosaveRecord(existing["previous-1"],"previous-1")?existing["previous-1"]:null;
+        const previous2=validateIndexedDbAutosaveRecord(existing["previous-2"],"previous-2")?existing["previous-2"]:null;
+        if(latest&&latest.revision>record.revision)throw new Error("StaleAutosaveRevision");
+        if(latest&&latest.revision===record.revision&&latest.checksum!==record.checksum)
+          throw new Error("AutosaveRevisionConflict");
+        if(latest&&latest.revision<record.revision){
+          if(previous1)store.put({...previous1,id:"previous-2"});
+          store.put({...latest,id:"previous-1"});
+        }
+        store.put(record);
+        settled=true;resolve(true);
+      }catch(error){fail(error);}
+    };
+    for(const key of ["latest","previous-1","previous-2"]){
+      let request;
+      try{request=store.get(key);}catch(error){fail(error);return;}
+      request.onsuccess=()=>{existing[key]=request.result||null;remaining-=1;finish();};
+      request.onerror=()=>fail(request.error||new Error("IndexedDBHistoryReadFailed"));
+    }
+  });
+  await txDone;
+
+  const verifyTx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+  const verifyTxDone=indexedDbTransactionDone(verifyTx);
+  verifyTxDone.catch(()=>{});
+  const verifyStore=verifyTx.objectStore(AUTOSAVE_IDB_STORE);
+  const verified=await Promise.all(["latest","previous-1","previous-2"].map(key=>idbRequestValue(verifyStore.get(key))));
+  await verifyTxDone;
+  const verifiedLatest=verified[0];
+  if(!validateIndexedDbAutosaveRecord(verifiedLatest,"latest")||
+     verifiedLatest.revision!==record.revision||verifiedLatest.checksum!==record.checksum)
+    throw new Error("IndexedDBVerifyMismatch");
+  autosaveHistoryCount=verified.filter((item,index)=>validateIndexedDbAutosaveRecord(item,["latest","previous-1","previous-2"][index])).length;
+  return true;
+}
+
+async function readAutosaveIndexedDbRecords(){
+  const db=await openAutosaveDatabase();
+  const tx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+  const txDone=indexedDbTransactionDone(tx);
+  txDone.catch(()=>{});
+  const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+  const keys=["latest","previous-1","previous-2","run-status"];
+  const baseValues=await Promise.all(keys.map(key=>idbRequestValue(store.get(key))));
+  await txDone;
+  const rawById={};keys.forEach((key,index)=>rawById[key]=baseValues[index]);
+  const records=["latest","previous-1","previous-2"]
+    .map(key=>rawById[key])
+    .filter(record=>validateIndexedDbAutosaveRecord(record));
+  autosaveHistoryCount=records.length;
+
+  const runIds=[...new Set(records.map(record=>record.data?.scene==="dungeon"?record.data.dungeonRunId:null)
+    .filter(runId=>typeof runId==="string"&&runId.length>0))];
+  const statusByRunId={};
+  if(runIds.length){
+    const statusTx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+    const statusTxDone=indexedDbTransactionDone(statusTx);
+    statusTxDone.catch(()=>{});
+    const statusStore=statusTx.objectStore(AUTOSAVE_IDB_STORE);
+    const statusRecords=await Promise.all(runIds.map(runId=>idbRequestValue(statusStore.get(`run-status:${runId}`))));
+    await statusTxDone;
+    runIds.forEach((runId,index)=>{
+      const statusRecord=statusRecords[index];
+      if(statusRecord&&statusRecord.runId===runId&&["active","ended"].includes(statusRecord.status))
+        statusByRunId[runId]=statusRecord;
+    });
+  }
+  const legacyStatus=rawById["run-status"];
+  const latest=records.find(record=>record.id==="latest")||null;
+  if(latest?.data?.scene==="dungeon"&&legacyStatus?.runId===latest.data.dungeonRunId&&
+     !statusByRunId[legacyStatus.runId])statusByRunId[legacyStatus.runId]=legacyStatus;
+  const latestRunId=latest?.data?.scene==="dungeon"?latest.data.dungeonRunId:null;
+  return {latest,previous1:records.find(record=>record.id==="previous-1")||null,
+    previous2:records.find(record=>record.id==="previous-2")||null,records,
+    status:latestRunId?statusByRunId[latestRunId]||null:null,statusByRunId};
+}
+
+function readLocalAutosaveMetadata(data){
+  try{
+    const raw=window.localStorage.getItem(AUTOSAVE_META_STORAGE_KEY);
+    if(!raw)return {ok:true,revision:0,legacy:true};
+    const meta=JSON.parse(raw);
+    if(!meta||meta.version!==1||!isIntegerInRange(meta.revision,1,Number.MAX_SAFE_INTEGER)||
+       typeof meta.checksum!=="string"||!/^[0-9a-f]{8}$/i.test(meta.checksum)||
+       meta.checksum.toLowerCase()!==checksumPortableData(data))return {ok:false,reason:"integrity"};
+    return {ok:true,revision:meta.revision,legacy:false,checksum:meta.checksum.toLowerCase()};
+  }catch(error){return {ok:false,reason:error?.name||"metadata-invalid"};}
+}
+
+function writeLocalAutosaveRecord(serialized,meta){
+  try{
+    window.localStorage.setItem(SAVE_STORAGE_KEY,serialized);
+    window.localStorage.setItem(AUTOSAVE_META_STORAGE_KEY,JSON.stringify(meta));
+    const readback=window.localStorage.getItem(SAVE_STORAGE_KEY);
+    const metaReadback=window.localStorage.getItem(AUTOSAVE_META_STORAGE_KEY);
+    if(readback!==serialized||!metaReadback)return {ok:false,reason:"readback-mismatch"};
+    const parsed=JSON.parse(readback),verifiedMeta=JSON.parse(metaReadback);
+    if(!validateSaveData(parsed)||verifiedMeta.version!==1||verifiedMeta.revision!==meta.revision||
+       verifiedMeta.checksum!==meta.checksum||checksumPortableData(parsed)!==meta.checksum)
+      return {ok:false,reason:"verification-failed"};
+    return {ok:true};
+  }catch(error){return {ok:false,reason:error?.name||"StorageError",error};}
+}
+
+function persistAutosaveSnapshotCopies(snapshot,reason="autosave"){
+  if(!snapshot||!validateSaveData(snapshot)){
+    const failed=Promise.resolve({ok:false,localOk:false,indexedDbOk:false,reason:"invalid-snapshot",revision:autosaveRevision});
+    lastAutosaveCommitPromise=failed;autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+    updateAutosaveHealthIndicator("failed","保存データを検証できません");
+    return {localOk:false,revision:autosaveRevision,promise:failed,localReason:"invalid-snapshot"};
+  }
+  let data;
+  try{data=JSON.parse(JSON.stringify(snapshot));}catch(error){
+    const failed=Promise.resolve({ok:false,localOk:false,indexedDbOk:false,reason:"clone-failed",revision:autosaveRevision});
+    lastAutosaveCommitPromise=failed;autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+    updateAutosaveHealthIndicator("failed","保存データの複製に失敗");
+    return {localOk:false,revision:autosaveRevision,promise:failed,localReason:"clone-failed"};
+  }
+  const revision=++autosaveRevision;
+  const checksum=checksumPortableData(data);
+  const serialized=JSON.stringify(data);
+  const meta={version:1,revision,checksum,savedAt:Number.isFinite(data.savedAt)?data.savedAt:Date.now(),reason:String(reason||"autosave").slice(0,80)};
+  const localResult=writeLocalAutosaveRecord(serialized,meta);
+  autosaveLocalCopyStatus=localResult.ok?"valid":"failed";
+  const indexedRecord={id:"latest",version:1,revision,checksum,savedAt:meta.savedAt,reason:meta.reason,data};
+  const indexedPromise=queueAutosaveDatabaseWrite(()=>writeAutosaveIndexedDbRecord(indexedRecord))
+    .then(()=>({ok:true}))
+    .catch(error=>({ok:false,reason:error?.name||error?.message||"IndexedDBError"}));
+  const commitPromise=indexedPromise.then(indexedResult=>{
+    autosaveIndexedDbCopyStatus=indexedResult.ok?"valid":"failed";
+    const ok=localResult.ok||indexedResult.ok;
+    autosaveFallbackPending=false;
+    autosaveIntegrityBlocked=!ok;
+    if(ok){
+      const saveHealth=localResult.ok&&indexedResult.ok?"dual":"partial";
+      const saveDetail=localResult.ok&&!indexedResult.ok?"localStorageのみ正常":(!localResult.ok&&indexedResult.ok?"IndexedDBのみ正常":"");
+      updateAutosaveHealthIndicator(saveHealth,saveDetail);
+    }else{
+      updateAutosaveHealthIndicator("failed","保存先2か所とも検証に失敗");
+      lastAutosaveError=localResult.reason||indexedResult.reason||"StorageError";
+      console.error("オートセーブを2か所に保存できませんでした。",{local:localResult.reason,indexedDB:indexedResult.reason,reason});
+    }
+    return {ok,localOk:localResult.ok,indexedDbOk:indexedResult.ok,reason:localResult.reason||indexedResult.reason||null,revision};
+  });
+  lastAutosaveCommitPromise=commitPromise;
+  if(!localResult.ok){
+    autosaveFallbackPending=true;
+    updateAutosaveHealthIndicator("checking","IndexedDBの保存結果を確認中");
+  }else{
+    updateAutosaveHealthIndicator("partial","IndexedDBを検証中");
+  }
+  return {localOk:localResult.ok,revision,promise:commitPromise,localReason:localResult.reason||null};
+}
+
+function validateIndexedDbAutosaveRecord(record,expectedId=null){
+  const allowedIds=["latest","previous-1","previous-2"];
+  if(!record||!allowedIds.includes(record.id)||(expectedId&&record.id!==expectedId)||record.version!==1||
+     !isIntegerInRange(record.revision,1,Number.MAX_SAFE_INTEGER)||
+     typeof record.checksum!=="string"||!/^[0-9a-f]{8}$/i.test(record.checksum)||!record.data||
+     !validateSaveData(record.data)||checksumPortableData(record.data)!==record.checksum.toLowerCase())return false;
+  return true;
+}
+
+async function requestPersistentBrowserStorage(){
+  try{
+    if(!navigator.storage)return null;
+    if(typeof navigator.storage.persisted==="function"&&await navigator.storage.persisted())return true;
+    if(typeof navigator.storage.persist==="function")return !!(await navigator.storage.persist());
+    return null;
+  }catch(error){return false;}
+}
+
+function isAutosaveCandidateRunEnded(data,indexedRecords,ledgerState,indexedStatusByRunId={}){
+  if(!data||data.scene!=="dungeon"||typeof data.dungeonRunId!=="string")return false;
+  const runId=data.dungeonRunId;
+  const idbStatus=indexedStatusByRunId[runId];
+  if(idbStatus?.status==="ended")return true;
+  if(ledgerState?.ok){
+    const ledgerRecord=findBackupRunRecord(ledgerState.ledger,runId);
+    if(ledgerRecord?.status==="ended")return true;
+  }
+  return false;
+}
+
+async function initializeAutosaveProtectionAtStartup(){
+  if(autosaveStartupReady)return true;
+  if(startButton)startButton.disabled=true;
+  if(newGameButton)newGameButton.disabled=true;
+  updateAutosaveHealthIndicator("checking");
+  autosaveStoragePersisted=await requestPersistentBrowserStorage();
+  let storageEstimatePromise=refreshAutosaveStorageEstimate();
+  const local=readSavedGame();
+  let indexed={latest:null,previous1:null,previous2:null,records:[],status:null,statusByRunId:{}};
+  let indexedAvailable=false;
+  try{indexed=await readAutosaveIndexedDbRecords();indexedAvailable=true;}catch(error){autosaveIndexedDbCopyStatus="failed";}
+  const idbRecords=Array.isArray(indexed.records)?indexed.records.filter(record=>validateIndexedDbAutosaveRecord(record)):[];
+  for(const record of idbRecords)autosaveRevision=Math.max(autosaveRevision,record.revision);
+  if(local.status==="valid")autosaveRevision=Math.max(autosaveRevision,local.autosaveRevision||0);
+
+  const ledgerState=readBackupUsageLedger();
+  const candidates=[];
+  if(local.status==="valid")candidates.push({data:local.data,revision:local.autosaveRevision||0,source:"localStorage",id:"local"});
+  for(const record of idbRecords)candidates.push({data:record.data,revision:record.revision,source:"indexedDB",id:record.id,record});
+  const usableCandidates=candidates.filter(candidate=>!isAutosaveCandidateRunEnded(candidate.data,idbRecords,ledgerState,indexed.statusByRunId));
+  const priority={local:4,latest:3,"previous-1":2,"previous-2":1};
+  usableCandidates.sort((a,b)=>b.revision-a.revision||(priority[b.id]||0)-(priority[a.id]||0));
+  const chosen=usableCandidates[0]||null;
+  const chosenData=chosen?.data||null;
+  const chosenSource=chosen?.source||"none";
+  const chosenRevision=chosen?.revision||0;
+
+  if(chosenData){
+    pendingSaveData=normalizeSaveData(JSON.parse(JSON.stringify(chosenData)));
+    if(chosenSource==="indexedDB"){
+      autosaveRevision=Math.max(autosaveRevision,chosenRevision);
+      const nextRevision=++autosaveRevision;
+      const serialized=JSON.stringify(chosenData),checksum=checksumPortableData(chosenData);
+      const localWrite=writeLocalAutosaveRecord(serialized,{version:1,revision:nextRevision,checksum,savedAt:chosenData.savedAt||Date.now(),reason:`startup-recovery-${chosen.id}`});
+      autosaveLocalCopyStatus=localWrite.ok?"valid":"failed";
+      const mirror={id:"latest",version:1,revision:nextRevision,checksum,savedAt:chosenData.savedAt||Date.now(),reason:`startup-recovery-${chosen.id}`,data:chosenData};
+      const mirrorResult=await queueAutosaveDatabaseWrite(()=>writeAutosaveIndexedDbRecord(mirror)).then(()=>true).catch(()=>false);
+      autosaveIndexedDbCopyStatus=mirrorResult?"valid":"failed";
+      const isDual=localWrite.ok&&mirrorResult;
+      updateAutosaveHealthIndicator(isDual?"dual":"partial",localWrite.ok?"IndexedDBの正常世代から復元":"IndexedDBから復元・localStorage未確認");
+    }else{
+      autosaveLocalCopyStatus="valid";
+      const latestRecord=indexed.records?.find(record=>record.id==="latest")||null;
+      const matches=latestRecord&&latestRecord.checksum===checksumPortableData(chosenData)&&latestRecord.revision===(local.autosaveRevision||0);
+      if(matches){autosaveIndexedDbCopyStatus="valid";updateAutosaveHealthIndicator("dual");}
+      else{
+        const migration=persistAutosaveSnapshotCopies(chosenData,"startup-migration");
+        const migrated=await migration.promise;
+        if(!migrated.ok)updateAutosaveHealthIndicator("partial","localStorageのみ正常");
+      }
+    }
+    newGameButton.hidden=false;newGameButton.textContent="最初から";
+    startButton.textContent=chosenData.scene==="village"?"▶ 村から再開":(chosenData.runEscaped===true?"▶ 帰還記録を確認":"▶ つづきから");
+    saveStatusText.textContent=chosenData.scene==="village"?"村のセーブデータがあります。所持品・所持金・倉庫を保持しています。":`前回の冒険データがあります。${getDungeonFloorLabel(chosenData.floor,chosenData.dungeonId)}・${chosenData.turnCount}ターンから再開できます。`;
+    if(chosenData.scene==="dungeon"){
+      const runId=chosenData.dungeonRunId||null;
+      if(runId)ensureDungeonRunContext(runId,chosenData.dungeonCheckpointSequence||0);
+    }
+  }else{
+    pendingSaveData=null;
+    // All valid generations belonging to an ended run are excluded. Historical
+    // generations never override the permanent village-return boundary.
+    endActiveDungeonRunForVillageRestore("autosave-lost-new-village");
+    clearBackupRecoveryMarker();
+    autosaveLocalCopyStatus=local.status==="unavailable"?"failed":"empty";
+    autosaveIndexedDbCopyStatus=indexedAvailable?(idbRecords.length?"ended-or-invalid":"empty"):"failed";
+    refreshTitleScreenSaveState();
+    if(local.status==="invalid")saveStatusText.textContent="オートセーブが破損し、IndexedDBの正常な保存世代も利用できません。新しい冒険は村から始まります。以前の冒険は復元できません。";
+    else if(local.status==="empty")saveStatusText.textContent="オートセーブが見つからず、IndexedDBの正常な保存世代も利用できません。新しい冒険は村から始まります。以前の冒険は復元できません。";
+    updateAutosaveHealthIndicator("partial","有効な冒険セーブなし");
+  }
+  if(local.status==="valid"&&chosenSource==="localStorage")seedCampaignProgressFromExistingSaveData(local.data);
+  autosaveStartupReady=true;
+  if(startButton)startButton.disabled=false;
+  if(newGameButton)newGameButton.disabled=false;
+  await storageEstimatePromise.catch(()=>null);
+  startAutosaveStorageMonitor();
+  renderAutosaveStorageDetails();
+  return true;
+}
+
+function clearAutosaveIndexedDbRecords(){
+  return queueAutosaveDatabaseWrite(async()=>{
+    const db=await openAutosaveDatabase();
+    const tx=createAutosaveReadwriteTransaction(db);
+    const txDone=indexedDbTransactionDone(tx);
+  txDone.catch(()=>{});
+    tx.objectStore(AUTOSAVE_IDB_STORE).clear();
+    await txDone;
+    return true;
+  }).catch(error=>false);
+}
+
+function persistAutosaveRunStatus(runId,status,details={}){
+  if(typeof runId!=="string"||!runId)return Promise.resolve(false);
+  const record={id:`run-status:${runId}`,version:1,runId,status,updatedAt:Date.now(),
+    backupId:typeof details.backupId==="string"?details.backupId:null,
+    checkpointSequence:Number.isInteger(details.checkpointSequence)?details.checkpointSequence:0,
+    endReason:typeof details.endReason==="string"?details.endReason:null};
+  return queueAutosaveDatabaseWrite(async()=>{
+    const db=await openAutosaveDatabase();
+    const tx=createAutosaveReadwriteTransaction(db);
+    const txDone=indexedDbTransactionDone(tx);
+  txDone.catch(()=>{});
+    tx.objectStore(AUTOSAVE_IDB_STORE).put(record);
+    await txDone;
+    return true;
+  }).catch(()=>false);
 }
 
 function readSavedGame(){
@@ -7633,8 +8134,15 @@ function readSavedGame(){
     if(!raw) return {status:"empty",data:null};
     const data=JSON.parse(raw);
     if(!validateSaveData(data)) return {status:"invalid",data:null};
+    const metadata=readLocalAutosaveMetadata(data);
+    if(!metadata.ok)return {status:"invalid",data:null,reason:"integrity",error:metadata.reason};
     const normalized=normalizeSaveData(data);
-    return {status:"valid",data:mergePersistentCampaignProgressIntoSaveData(normalized)};
+    if(data.scene==="dungeon"&&typeof data.dungeonRunId==="string"){
+      const history=readBackupUsageLedger();
+      const run=history.ok?findBackupRunRecord(history.ledger,data.dungeonRunId):null;
+      if(run&&run.status==="ended")return {status:"invalid",data:null,reason:"run-ended"};
+    }
+    return {status:"valid",data:mergePersistentCampaignProgressIntoSaveData(normalized),autosaveRevision:metadata.revision||0,legacyAutosave:metadata.legacy===true};
   }catch(error){
     return {status:error instanceof SyntaxError?"invalid":"unavailable",data:null,error};
   }
@@ -7644,23 +8152,31 @@ function autoSaveGame(reason="turn"){
   if(!gameStarted || !state.tiles) return false;
   try{
     const snapshot=createSaveSnapshot();
-    if(!snapshot) return false;
+    if(!snapshot){
+      lastAutosaveError="SnapshotCreateFailed";lastAutosaveReason=reason;
+      const failed=Promise.resolve({ok:false,localOk:false,indexedDbOk:false,reason:"snapshot-create-failed",revision:autosaveRevision});
+      lastAutosaveCommitPromise=failed;autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+      updateAutosaveHealthIndicator("failed","保存データを作成できません");
+      return false;
+    }
     const progressCommit=persistCampaignProgressFromSaveData(snapshot);
     if(!progressCommit.ok){
       const merged=mergePersistentCampaignProgressIntoSaveData(snapshot);
       Object.assign(snapshot,merged);
     }
-    const serialized=JSON.stringify(snapshot);
-    window.localStorage.setItem(SAVE_STORAGE_KEY,serialized);
+    const commit=persistAutosaveSnapshotCopies(snapshot,reason);
     savePersistentWarehouse(state.warehouseItems,state.warehouseGold);
     lastAutosaveAt=snapshot.savedAt;
-    lastAutosaveError="";
     lastAutosaveReason=reason;
+    if(commit.localOk){lastAutosaveError="";}else{lastAutosaveError=commit.localReason||"StorageError";}
     if(DEBUG_MODE) updateDebugPanel();
-    return true;
+    return commit.localOk;
   }catch(error){
     lastAutosaveError=error && error.name ? error.name : "StorageError";
     lastAutosaveReason=reason;
+    autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+    lastAutosaveCommitPromise=Promise.resolve({ok:false,localOk:false,indexedDbOk:false,reason:lastAutosaveError,revision:autosaveRevision});
+    updateAutosaveHealthIndicator("failed",lastAutosaveError);
     if(DEBUG_MODE) updateDebugPanel();
     return false;
   }
@@ -7835,6 +8351,8 @@ function clearSavedGame(){
     /* The checkpoint-use ledger intentionally lives under another key and is
        not removed when the player deletes the ordinary autosave. */
     window.localStorage.removeItem(SAVE_STORAGE_KEY);
+    window.localStorage.removeItem(AUTOSAVE_META_STORAGE_KEY);
+    clearAutosaveIndexedDbRecords();
     pendingSaveData=null;
     lastAutosaveAt=0;
     lastAutosaveError="";
@@ -28481,6 +28999,22 @@ function resolvePendingTurnCompanionPhase(token){
   return true;
 }
 
+function finishPendingTurnAfterAutosave(pending,token,outcome,playerDied){
+  if(!pending||pendingTurnResolution!==pending||pending.token!==token)return false;
+  pendingTurnResolution=null;
+  if(turnResolutionTimerId!==null){clearTimeout(turnResolutionTimerId);turnResolutionTimerId=null;}
+  if(playerDied){resolvePlayerDeath();return true;}
+  minimapDirty=true;
+  render();
+  if(DEBUG_MODE) updateDebugPanel();
+  if(typeof pending.onComplete==="function"){
+    try{pending.onComplete(outcome);}catch(error){console.error("ターン完了通知でエラーが発生しました。",error);}
+  }
+  v112FastWaitTurnResolution=false;
+  if(!state.runEscaped&&!autosaveIntegrityBlocked)resumeHeldMovementAfterTurn();
+  return true;
+}
+
 function completePendingTurnResolution(token){
   const pending=pendingTurnResolution;
   if(!pending || pending.token!==token || pending.phase!=="companion-motion") return false;
@@ -28497,24 +29031,34 @@ function completePendingTurnResolution(token){
     if(revival.revived)outcome.playerEvents.push(revival.message);
   }
   const playerDied=state.status.hp<=0&&state.scene==="dungeon";
-  if(!playerDied)autoSaveGame("turn");
-  pendingTurnResolution=null;
-  if(turnResolutionTimerId!==null){clearTimeout(turnResolutionTimerId);turnResolutionTimerId=null;}
-  if(playerDied){resolvePlayerDeath();return true;}
-  // Repaint after every resolved world turn so deaths, summons and displacement
-  // are reflected even when no previously unknown map tile was discovered.
-  minimapDirty=true;
-  render();
-  if(DEBUG_MODE) updateDebugPanel();
-  if(typeof pending.onComplete==="function"){
-    try{pending.onComplete(outcome);}catch(error){console.error("ターン完了通知でエラーが発生しました。",error);}
+  if(!playerDied){
+    const localSaved=autoSaveGame("turn");
+    if(!localSaved){
+      pending.phase="autosave-wait";
+      const commitPromise=lastAutosaveCommitPromise;
+      commitPromise.then(result=>{
+        if(pendingTurnResolution!==pending||pending.token!==token)return;
+        if(!result?.ok){
+          autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+          pendingTurnResolution=null;
+          if(turnResolutionTimerId!==null){clearTimeout(turnResolutionTimerId);turnResolutionTimerId=null;}
+          updateAutosaveHealthIndicator("failed","2か所の保存に失敗");
+          setMessage("<span class=\"sys\">オートセーブに失敗した。保存先を利用できる状態に戻すまで、次のターンへ進めない。</span>");
+          render();
+          return;
+        }
+        autosaveIntegrityBlocked=false;
+        finishPendingTurnAfterAutosave(pending,token,outcome,playerDied);
+      }).catch(error=>{
+        if(pendingTurnResolution!==pending)return;
+        autosaveIntegrityBlocked=true;autosaveFallbackPending=false;pendingTurnResolution=null;
+        updateAutosaveHealthIndicator("failed",error?.name||"StorageError");
+        setMessage("<span class=\"sys\">オートセーブの検証に失敗した。保存先を確認するまで次のターンへ進めない。</span>");render();
+      });
+      return true;
+    }
   }
-  /* A held D-pad direction may have become due while this turn was locked.
-     Start that step now instead of dropping the repeat pulse and waiting for
-     another fixed interval. stopHold() cancels this continuation on release. */
-  v112FastWaitTurnResolution=false;
-  if(!state.runEscaped)resumeHeldMovementAfterTurn();
-  return true;
+  return finishPendingTurnAfterAutosave(pending,token,outcome,playerDied);
 }
 
 /* If the browser backgrounds or unloads during a turn, resolve the pending
@@ -28543,6 +29087,18 @@ function flushPendingTurnResolution(){
 function consumePlayerTurn(actionName="行動",options={}){
   const requestedOptions=options&&typeof options==="object"?options:{};
   if(isTurnResolutionPending()||(state.runEscaped&&requestedOptions.allowEscapedTurn!==true)) return null;
+  if(autosaveFallbackPending){
+    setMessage("<span class=\"sys\">オートセーブの予備保存を確認中です。保存確認が終わってから、もう一度操作してください。</span>");
+    return null;
+  }
+  if(autosaveIntegrityBlocked){
+    const retrySaved=autoSaveGame("autosave-retry-before-turn");
+    if(!retrySaved){
+      setMessage("<span class=\"sys\">オートセーブに失敗しているため、次のターンへ進めない。ブラウザの保存領域を確認してください。</span>");
+      return null;
+    }
+    autosaveIntegrityBlocked=false;
+  }
   /* Enemy and companion attacks occur in later asynchronous turn phases.
      Unlock Web Audio now, inside the player's synchronous input gesture. */
   primeGameAudioFromPlayerInput();
@@ -30994,6 +31550,9 @@ const backupImportConfirm=document.getElementById("backup-import-confirm");
 const backupImportSummary=document.getElementById("backup-import-summary");
 const backupImportConfirmButton=document.getElementById("backup-import-confirm-btn");
 const backupImportCancelButton=document.getElementById("backup-import-cancel-btn");
+const backupImportError=document.getElementById("backup-import-error");
+const backupImportErrorMessage=document.getElementById("backup-import-error-message");
+const backupImportErrorClose=document.getElementById("backup-import-error-close");
 let stagedPortableBackupData=null;
 let stagedPortableBackupSource="title";
 let titleStartTransitionInProgress=false;
@@ -31001,6 +31560,20 @@ let titleStartTransitionInProgress=false;
 function setBackupImportNotice(message,source="title"){
   if(source==="village-recovery"&&typeof setVillageNotice==="function")setVillageNotice(message);
   else if(saveStatusText)saveStatusText.textContent=message;
+}
+
+function showBackupImportError(message){
+  if(!backupImportError||!backupImportErrorMessage)return false;
+  backupImportErrorMessage.textContent=String(message||"バックアップを復元できませんでした。ファイルと保存領域を確認してください。");
+  backupImportError.hidden=false;
+  if(backupImportErrorClose)backupImportErrorClose.focus({preventScroll:true});
+  return true;
+}
+
+function closeBackupImportError(){
+  if(!backupImportError)return false;
+  backupImportError.hidden=true;
+  return true;
 }
 
 function placeBackupImportConfirmation(source="title"){
@@ -31025,21 +31598,27 @@ function finishPortableBackupImport(importRequest){
   const existingRecord=readSavedGame();
   if(descriptor.backupKind==="dungeon-interruption"){
     const eligibility=checkPortableBackupRestoreEligibility(descriptor,existingRecord,{requireRecoveryMarker:source==="village-recovery"});
-    if(!eligibility.ok){setBackupImportNotice(getBackupRestoreRejectionMessage(eligibility.reason),source);return {ok:false,reason:eligibility.reason};}
+    if(!eligibility.ok){
+      const message=getBackupRestoreRejectionMessage(eligibility.reason);
+      if(source==="title")showBackupImportError(message);else setBackupImportNotice(message,source);
+      return {ok:false,reason:eligibility.reason};
+    }
   }
   if(source==="village-recovery"&&descriptor.backupKind!=="dungeon-interruption"){
     setBackupImportNotice("村からの復旧では中断セーブのJSONのみ選択できます。",source);
     return {ok:false,reason:"wrong-backup-kind"};
   }
 
-  let previousSaveRaw=null,previousLedgerRaw=null,previousProgressRaw=null,previousRecoveryMarkerRaw=null;
+  let previousSaveRaw=null,previousSaveMetaRaw=null,previousLedgerRaw=null,previousProgressRaw=null,previousRecoveryMarkerRaw=null;
   try{
     previousSaveRaw=window.localStorage.getItem(SAVE_STORAGE_KEY);
+    previousSaveMetaRaw=window.localStorage.getItem(AUTOSAVE_META_STORAGE_KEY);
     previousLedgerRaw=window.localStorage.getItem(BACKUP_USAGE_STORAGE_KEY);
     previousProgressRaw=window.localStorage.getItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
     previousRecoveryMarkerRaw=window.localStorage.getItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY);
   }catch(error){
-    setBackupImportNotice("現在のセーブと復旧履歴を保護できないため、バックアップ復元を中止しました。ブラウザの保存領域を確認してください。",source);
+    const message="現在のセーブと中断セーブの使用履歴を読み取れないため、バックアップ復元を中止しました。ブラウザのサイトデータへのアクセス設定を確認してください。";
+    if(source==="title")showBackupImportError(message);else setBackupImportNotice(message,source);
     return {ok:false,reason:"storage-unavailable"};
   }
   const previousPendingSaveData=pendingSaveData;
@@ -31057,7 +31636,10 @@ function finishPortableBackupImport(importRequest){
       const merged=mergePersistentCampaignProgressIntoSaveData(data);
       Object.assign(data,merged);
     }
-    window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(data));
+    const importedSerialized=JSON.stringify(data);
+    const importedMeta={version:1,revision:++autosaveRevision,checksum:checksumPortableData(data),savedAt:data.savedAt||Date.now(),reason:"portable-backup-import"};
+    const localImported=writeLocalAutosaveRecord(importedSerialized,importedMeta);
+    if(!localImported.ok)throw new Error("AutosaveStorageWriteFailed");
 
     if(descriptor.backupKind==="dungeon-interruption"){
       /* Use the pre-import save record for the second eligibility check. The
@@ -31075,6 +31657,8 @@ function finishPortableBackupImport(importRequest){
       if(!endActiveDungeonRunForVillageRestore("village-backup-import"))throw new Error("RunHistoryCommitFailed");
     }
 
+    const finalAutosaveCommit=persistAutosaveSnapshotCopies(data,"portable-backup-import");
+    if(!finalAutosaveCommit.localOk)throw new Error("AutosaveStorageWriteFailed");
     pendingSaveData=data;
     lastAutosaveAt=data.savedAt||Date.now();
     lastAutosaveError="";
@@ -31106,6 +31690,8 @@ function finishPortableBackupImport(importRequest){
     try{
       if(previousSaveRaw===null)window.localStorage.removeItem(SAVE_STORAGE_KEY);
       else window.localStorage.setItem(SAVE_STORAGE_KEY,previousSaveRaw);
+      if(previousSaveMetaRaw===null)window.localStorage.removeItem(AUTOSAVE_META_STORAGE_KEY);
+      else window.localStorage.setItem(AUTOSAVE_META_STORAGE_KEY,previousSaveMetaRaw);
       if(previousLedgerRaw===null)window.localStorage.removeItem(BACKUP_USAGE_STORAGE_KEY);
       else window.localStorage.setItem(BACKUP_USAGE_STORAGE_KEY,previousLedgerRaw);
       if(previousProgressRaw===null)window.localStorage.removeItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
@@ -31117,10 +31703,13 @@ function finishPortableBackupImport(importRequest){
     activeDungeonRunId=previousActiveRunId;
     activeDungeonCheckpointSequence=previousCheckpointSequence;
     persistentCampaignProgressRevision=previousProgressRevision;
-    const reason=error?.message==="CheckpointClaimFailed"?"history-unavailable":"storage-unavailable";
-    setBackupImportNotice(reason==="history-unavailable"
+    const reason=(error?.message==="CheckpointClaimFailed"||error?.message==="RunHistoryCommitFailed")?"history-unavailable":
+      error?.message==="AutosaveStorageWriteFailed"?"AutosaveStorageWriteFailed":"storage-unavailable";
+    const message=reason==="history-unavailable"
       ?"中断セーブの使用履歴を確定できなかったため復元を中止しました。元のオートセーブは保護されています。"
-      :"バックアップの復元に失敗しました。元のオートセーブは元の状態へ戻しました。ブラウザの保存領域を確認してください。",source);
+      :getBackupRestoreRejectionMessage(reason);
+    stagedPortableBackupData=null;backupImportConfirm.hidden=true;placeBackupImportConfirmation("title");stagedPortableBackupSource="title";
+    if(source==="title")showBackupImportError(message);else setBackupImportNotice(message,source);
     return {ok:false,reason};
   }
 }
@@ -31134,7 +31723,11 @@ function getBackupRestoreRejectionMessage(reason){
     "history-unavailable":"中断セーブの復元履歴を確認・保存できません。ブラウザのサイトデータ保存領域を確認してください。",
     "history-missing":"この中断セーブの作成履歴がこのブラウザにありません。別の端末で作成したファイル、またはサイトデータ消去後のファイルは復元できません。現在のオートセーブは変更していません。",
     "recovery-not-authorized":"この村では中断セーブからの復旧条件を満たしていません。通常の冒険終了後や、別の冒険のバックアップは復旧できません。",
-    "wrong-backup-kind":"村からの復旧では中断セーブのJSONのみ選択できます。"
+    "wrong-backup-kind":"中断セーブの復元では、中断セーブ形式のJSONを選択してください。",
+    "json":"ファイルの内容をJSONとして読み取れません。ゲームから保存したバックアップJSONを選択してください。",
+    "invalid":"バックアップの内容が壊れているか、対応していない形式です。別のバックアップファイルを選択してください。",
+    "storage-unavailable":"このブラウザの保存領域を利用できないため、復元データを保存できませんでした。ブラウザの空き容量やサイトデータ設定を確認してください。",
+    "AutosaveStorageWriteFailed":"復元データを端末内へ保存できませんでした。ブラウザの保存領域を確認して、もう一度お試しください。"
   };
   return messages[reason]||"このバックアップは現在復元できません。";
 }
@@ -31202,7 +31795,7 @@ async function handleBackupFileSelection(event){
   event.target.value=""; // allows choosing the same backup again after a failed attempt
   if(!file) return;
   if(file.size>MAX_BACKUP_FILE_BYTES){
-    saveStatusText.textContent=`ファイルが大きすぎます。5MB以下の${GAME_TITLE}バックアップJSONを選択してください。`;
+    showBackupImportError(`ファイルが大きすぎます。5MB以下の${GAME_TITLE}バックアップJSONを選択してください。`);
     return;
   }
   saveStatusText.textContent=`「${file.name || "バックアップファイル"}」を読み込んでいます…`;
@@ -31210,15 +31803,9 @@ async function handleBackupFileSelection(event){
     const text=await readBackupFileAsText(file);
     const result=importPortableBackupText(text);
     if(result.ok || result.reason==="confirmation-required") return;
-    if(result.reason==="json"){
-      saveStatusText.textContent=`JSONとして読み取れませんでした。${GAME_TITLE}のバックアップ（.json）を選択してください。`;
-    }else if(["run-ended","superseded","already-used","same-run-autosave","history-unavailable","history-missing"].includes(result.reason)){
-      saveStatusText.textContent=getBackupRestoreRejectionMessage(result.reason);
-    }else{
-      saveStatusText.textContent="バックアップが壊れているか、対応していない形式です。別のバックアップファイルを選択してください。";
-    }
+    showBackupImportError(getBackupRestoreRejectionMessage(result.reason));
   }catch(error){
-    saveStatusText.textContent="バックアップファイルを読み込めませんでした。ファイルアプリからJSONファイルを選び直してください。";
+    showBackupImportError("バックアップファイルを読み込めませんでした。ファイルアプリからJSONファイルを選び直してください。");
   }
 }
 
@@ -31365,8 +31952,7 @@ returnTitleButton.addEventListener("click",completePendingDungeonReturn);
 
 function refreshTitleScreenSaveState(){
   const record=readSavedGame();
-  if(record.status==="empty"||record.status==="invalid")markBackupRecoveryAvailableAfterAutosaveLoss(record.status);
-  else if(record.status==="valid"&&record.data?.scene==="dungeon")clearBackupRecoveryMarker();
+  if(record.status==="valid"&&record.data?.scene==="dungeon")clearBackupRecoveryMarker();
   /* Migrate v0.127.0-and-earlier autosaves before the player can choose
      "new game" or open a mobile file picker. This seeds the independent
      campaign store without replacing or deleting the original autosave. */
@@ -31391,7 +31977,7 @@ function refreshTitleScreenSaveState(){
     saveStatusText.textContent="このブラウザでは保存領域を利用できないため、自動セーブが動作しない可能性があります。";
   }else{
     startButton.textContent="▶ 村へ進む";
-    saveStatusText.textContent="毎ターンこのブラウザへ自動保存します。階段の中断セーブではJSONバックアップを端末へ保存し、消えたデータを復元できます。";
+    saveStatusText.textContent="冒険の状態はlocalStorageとIndexedDBへ二重保存します。両方の保存データが失われた場合、以前の冒険は復元できません。";
   }
 }
 
@@ -31544,8 +32130,8 @@ const villageWarehousePanel=document.getElementById("village-warehouse-panel");
 const villageDungeonPanel=document.getElementById("village-dungeon-panel");
 const villageCompanionPanel=document.getElementById("village-companion-panel");
 const villageItemShopPanel=document.getElementById("village-item-shop-panel");
-const villageRecoveryPanel=document.getElementById("village-recovery-panel");
-const villageRecoveryFileInput=document.getElementById("village-recovery-file-input");
+const villageRecoveryPanel=null;
+const villageRecoveryFileInput=null;
 const villageCompanionSummary=document.getElementById("village-companion-summary");
 const villageCompanionParty=document.getElementById("village-companion-party");
 const villageCompanionStorage=document.getElementById("village-companion-storage");
@@ -31810,7 +32396,6 @@ function openVillageScreen(message=""){
   if(villageDungeonPanel)villageDungeonPanel.hidden=true;
   if(villageCompanionPanel)villageCompanionPanel.hidden=true;
   if(villageItemShopPanel)villageItemShopPanel.hidden=true;
-  if(villageRecoveryPanel)updateVillageRecoveryPanel();
   setVillageNotice(message);
   updateVillageDungeonAvailability();
   renderVillageOverview();
@@ -31882,10 +32467,11 @@ function saveVillageGame(reason="village-save",withBackup=false){
       const merged=mergePersistentCampaignProgressIntoSaveData(snapshot);
       Object.assign(snapshot,merged);
     }
-    window.localStorage.setItem(SAVE_STORAGE_KEY,JSON.stringify(snapshot));
+    const commit=persistAutosaveSnapshotCopies(snapshot,reason);
+    if(!commit.localOk){setVillageNotice("村のオートセーブをlocalStorageへ書き込めませんでした。IndexedDB側の保存結果を確認しています。");}
     savePersistentWarehouse(state.warehouseItems,state.warehouseGold);
     pendingSaveData=snapshot;
-    lastAutosaveAt=snapshot.savedAt;lastAutosaveError="";lastAutosaveReason=reason;
+    lastAutosaveAt=snapshot.savedAt;lastAutosaveError=commit.localOk?"":(commit.localReason||"StorageError");lastAutosaveReason=reason;
     if(withBackup){
       const backup=createVillageBackupFile(snapshot);
       if(!backup){setVillageNotice("ブラウザ内にはセーブしましたが、JSONバックアップを作成できませんでした。");return false;}
@@ -33067,17 +33653,23 @@ newGameButton.addEventListener("click",startNewGameFromTitle);
    input.click() from synthetic click/touchstart handlers: iOS Safari and
    embedded LINE browsers may reject that route for hidden file controls. */
 backupFileInput.addEventListener("change",handleBackupFileSelection);
-if(villageRecoveryFileInput)villageRecoveryFileInput.addEventListener("change",handleVillageRecoveryFileSelection);
 backupImportConfirmButton.addEventListener("click",()=>{
   if(!stagedPortableBackupData) return;
-  finishPortableBackupImport(stagedPortableBackupData);
+  const result=finishPortableBackupImport(stagedPortableBackupData);
+  if(result&&!result.ok&&result.reason){
+    const message=getBackupRestoreRejectionMessage(result.reason);
+    backupImportConfirm.hidden=true;placeBackupImportConfirmation("title");
+    showBackupImportError(message);
+  }
 });
 backupImportCancelButton.addEventListener("click",cancelPortableBackupImport);
+if(backupImportErrorClose)backupImportErrorClose.addEventListener("click",closeBackupImportError);
 backupImportConfirm.addEventListener("click",event=>{
   if(event.target===backupImportConfirm) cancelPortableBackupImport();
 });
 window.addEventListener("keydown",event=>{
   if(event.key==="Escape" && !backupImportConfirm.hidden) cancelPortableBackupImport();
+  else if(event.key==="Escape"&&backupImportError&&!backupImportError.hidden)closeBackupImportError();
 });
 
 /* The title screen also starts with state.scene="village". Saving that
@@ -33091,8 +33683,18 @@ function isActiveSessionSafeToAutosave(){
 }
 function saveActiveSessionForLifecycle(reason){
   if(!isActiveSessionSafeToAutosave())return false;
-  if(state.scene==="village")return saveVillageGame(`${reason}-village`,false);
-  return autoSaveGame(reason);
+  autosaveLifecycleSaveReason=String(reason||"lifecycle");
+  autosaveLifecycleSaveAt=Date.now();
+  autosaveLifecycleSaveStatus="pending";
+  const saved=state.scene==="village"?saveVillageGame(`${reason}-village`,false):autoSaveGame(reason);
+  const fallbackExpected=autosaveFallbackPending;
+  if(!saved&&!fallbackExpected){autosaveLifecycleSaveStatus="failed";renderAutosaveStorageDetails();return false;}
+  Promise.resolve(lastAutosaveCommitPromise).then(result=>{
+    autosaveLifecycleSaveStatus=result?.ok?"verified":"failed";
+    renderAutosaveStorageDetails();
+  }).catch(()=>{autosaveLifecycleSaveStatus="failed";renderAutosaveStorageDetails();});
+  renderAutosaveStorageDetails();
+  return saved||fallbackExpected;
 }
 
 /* Save once more when an active game session hides, backgrounds or closes. */
@@ -33116,6 +33718,7 @@ document.addEventListener("visibilitychange",()=>{
     saveActiveSessionForLifecycle("hidden");
   }else{
     startSceneAnimationLoop();
+    refreshAutosaveStorageEstimate();
     const villageIsVisible=state.scene==="village"&&villageScreen&&!villageScreen.hidden;
     const titleIsVisible=!gameStarted&&titleScreen&&titleScreen.style.display!=="none";
     if(typeof bgmTheaterState!=="undefined"&&bgmTheaterState.open){
@@ -33125,12 +33728,24 @@ document.addEventListener("visibilitychange",()=>{
   }
 });
 window.addEventListener("pageshow",()=>{
+  refreshAutosaveStorageEstimate();
   const villageIsVisible=state.scene==="village"&&villageScreen&&!villageScreen.hidden;
   const titleIsVisible=!gameStarted&&titleScreen&&titleScreen.style.display!=="none";
   if(typeof bgmTheaterState!=="undefined"&&bgmTheaterState.open){
     /* The dedicated theater listener below restores its previous playback. */
   }else if(state.scene==="dungeon"&&gameStarted)startDungeonTheme(sakuraThemeWasUserUnlocked);
   else if(villageIsVisible||titleIsVisible)startTitleTheme(sakuraThemeWasUserUnlocked);
+});
+/* Chromium's Page Lifecycle API can freeze a background tab without a normal
+   unload. Save at the freeze boundary as an additional best-effort checkpoint;
+   the regular turn autosave remains authoritative on every platform. */
+document.addEventListener("freeze",()=>{
+  stopHold();
+  flushPendingTurnResolution();
+  saveActiveSessionForLifecycle("freeze");
+});
+document.addEventListener("resume",()=>{
+  refreshAutosaveStorageEstimate();
 });
 
 
@@ -38607,6 +39222,25 @@ window.__v129TestAPI={state,runDungeonTests,runDungeonTestsSafely,isMonsterVisib
   getPendingTurnForTests:()=>pendingTurnResolution};
 
 refreshTitleScreenSaveState();
+initializeAutosaveProtectionAtStartup().catch(error=>{
+  console.error("オートセーブ保護の初期化に失敗しました。",error);
+  autosaveStartupReady=true;
+  if(startButton)startButton.disabled=false;
+  if(newGameButton)newGameButton.disabled=false;
+  updateAutosaveHealthIndicator("partial","ブラウザ保存領域を確認できません");
+  refreshAutosaveStorageEstimate();
+});
+window.getSakuraV231AutosaveDiagnostics=()=>({
+  version:"v0.231.0",startupReady:autosaveStartupReady,revision:autosaveRevision,
+  localCopyStatus:autosaveLocalCopyStatus,indexedDbCopyStatus:autosaveIndexedDbCopyStatus,
+  storagePersisted:autosaveStoragePersisted,storageEstimate:{...autosaveStorageEstimate},
+  durabilityMode:autosaveDurabilityMode,historyCount:autosaveHistoryCount,maxGenerations:AUTOSAVE_IDB_MAX_GENERATIONS,
+  lifecycle:{reason:autosaveLifecycleSaveReason,status:autosaveLifecycleSaveStatus,savedAt:autosaveLifecycleSaveAt},
+  fallbackPending:autosaveFallbackPending,integrityBlocked:autosaveIntegrityBlocked,
+  localRecord:readSavedGame(),pendingScene:pendingSaveData?.scene||null,pendingDungeonRunId:pendingSaveData?.dungeonRunId||null,
+  recoveryPanelRemoved:!document.getElementById("village-recovery-panel")
+});
+
 /* Attempt audible autoplay immediately on every initial title-screen load.
    If the browser blocks it, unlockTitleThemeFromUserGesture() retries from
    the first ordinary title-screen interaction (including mobile touch). */
@@ -64327,7 +64961,7 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     return {version:V227_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
   };
   window.getSakuraV229RecoveryDiagnostics=()=>({
-    version:"v0.229.0",
+    version:"v0.230.0",
     marker:readBackupRecoveryMarker(),
     villageRecoveryPanel:{exists:!!villageRecoveryPanel,visible:!!villageRecoveryPanel&&!villageRecoveryPanel.hidden,
       fileInputExists:!!villageRecoveryFileInput,fileInputDirectlyTappable:!!villageRecoveryFileInput&&
@@ -64337,7 +64971,7 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     normalRunEndBlocksRecovery:true,
     portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
   });
-  console.info("Sakura v0.229.0 village-side interruption checkpoint recovery installed",window.getSakuraV229RecoveryDiagnostics());
+  console.info("Sakura v0.231.0 three-generation autosave protection, strict durability request, storage diagnostics and lifecycle saves installed");
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
