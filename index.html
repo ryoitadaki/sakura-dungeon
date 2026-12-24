@@ -1,4 +1,4 @@
-<!-- v0.227.0: preserve per-instance permanent favorites through monster theft; add verified-backup church-organ cue and cursed-equipment reveal. -->
+<!-- v0.228.0: pause active BGM at its exact playback position during the louder backup organ cue, then resume from that position. Preserve v0.227.0 and earlier improvements. -->
 <!-- v0.225.0: adjust seven monster appearance intervals in the shared 1F-100F monster master; preserve all other monster data and encounter systems. -->
 <!-- v0.220.0: add Moon Palace final boss WORLD with fixed 120 divine judgment, 8-direction procedural Canvas art, summons and boss save support. -->
 <!-- v0.215.0: add Karakara Desert as normal progression dungeon 10 with upward stairs, entry carry restrictions, ration bread, desert tiles, and existing external BGM. -->
@@ -63499,7 +63499,7 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
 (function installSakuraV227PermanentFavoritesAndAudioCues(){
   if(window.__SAKURA_V227_PERMANENT_FAVORITES_AUDIO__)return;
   window.__SAKURA_V227_PERMANENT_FAVORITES_AUDIO__=true;
-  const V227_VERSION="v0.227.0";
+  const V227_VERSION="v0.228.0";
   const V227_SAVE_MUSIC_DURATION=4.22;
   const V227_CURSE_SOUND_DURATION=1.95;
   const V227_CURSE_NOTICE_DELAY=2000;
@@ -63621,44 +63621,243 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
       return {input:delay,cleanup:()=>{try{delay.disconnect();feedback.disconnect();wet.disconnect();}catch(_error){}}};
     }catch(_error){return null;}
   }
-  function v227ScheduleOrganMusic(reason="verified-backup-transfer-started"){
-    const context=v227GetAudioContext();
-    if(!context)return false;
+  let v227OrganAudioContext=null;
+  let v227ActiveBackupMusicSession=null;
+  let v227BackupMusicSessionSequence=0;
+  let v227PendingNativeResumeEntries=[];
+  let v227NativeResumeGestureAttached=false;
+
+  function v227GetDedicatedOrganAudioContext(){
+    const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+    if(typeof AudioContextClass!=="function")return null;
     try{
-      const master=context.createGain(),dry=context.createGain(),echo=v227MakeShortEcho(context,master,0.13);
-      master.gain.value=0.24;dry.gain.value=0.9;dry.connect(master);master.connect(context.destination);
-      const now=context.currentTime+0.035;
-      const midiFrequency=note=>440*Math.pow(2,(note-69)/12);
-      const chords=[
-        {at:0.00,duration:0.98,notes:[38,45,50,53,57,62]},       // D minor: low pedal + full organ voicing
-        {at:0.88,duration:0.98,notes:[34,41,46,50,53,58]},       // B-flat major
-        {at:1.76,duration:0.98,notes:[31,38,43,46,50,55]},       // G minor
-        {at:2.64,duration:0.66,notes:[33,40,45,49,52,55]},       // A7 dominant
-        {at:3.22,duration:1.00,notes:[38,45,50,53,57,62]}        // D minor resolution
-      ];
-      const partials=[{ratio:1,level:1},{ratio:2,level:0.27},{ratio:3,level:0.105},{ratio:4,level:0.035}];
-      for(let chordIndex=0;chordIndex<chords.length;chordIndex++){
-        const chord=chords[chordIndex],start=now+chord.at,end=start+chord.duration;
-        chord.notes.forEach((note,noteIndex)=>{
-          const noteLevel=noteIndex<2?0.062:0.047;
-          for(const partial of partials){
-            const oscillator=context.createOscillator(),gain=context.createGain();
-            oscillator.type="sine";
-            oscillator.frequency.setValueAtTime(midiFrequency(note)*partial.ratio,start);
-            gain.gain.setValueAtTime(0.0001,start);
-            gain.gain.linearRampToValueAtTime(noteLevel*partial.level,start+0.075);
-            gain.gain.setValueAtTime(noteLevel*partial.level,Math.max(start+0.08,end-0.18));
-            gain.gain.exponentialRampToValueAtTime(0.0001,end);
-            oscillator.connect(gain);gain.connect(dry);if(echo)gain.connect(echo.input);
-            oscillator.start(start);oscillator.stop(end+0.025);
-            oscillator.onended=()=>{try{oscillator.disconnect();gain.disconnect();}catch(_error){}};
-          }
+      if(!v227OrganAudioContext||v227OrganAudioContext.state==="closed")v227OrganAudioContext=new AudioContextClass();
+      return v227OrganAudioContext;
+    }catch(_error){return null;}
+  }
+  function v227PrimeOrganAudioContextFromGesture(){
+    // Prime the separate cue context synchronously while the player is still
+    // inside the real Save / Interruption-Save button activation. The share
+    // promise may resolve after the browser's transient user activation ends.
+    const context=v227GetDedicatedOrganAudioContext();
+    if(!context)return false;
+    if(context.state==="suspended"||context.state==="interrupted"){
+      try{const promise=context.resume();promise?.catch?.(()=>{});}catch(_error){return false;}
+    }
+    return true;
+  }
+  function v227CaptureNativeMusicForPause(session,type,audio,label,isCurrent,extra={}){
+    if(!audio||!isNativeMusicPlaying(audio))return false;
+    const currentTime=Number.isFinite(audio.currentTime)?Math.max(0,audio.currentTime):0;
+    const entry={type,audio,label,currentTime,isCurrent,extra};
+    try{audio.pause();}catch(_error){return false;}
+    session.nativeTracks.push(entry);
+    return true;
+  }
+  function v227PauseActiveBgmForBackup(){
+    const session={id:++v227BackupMusicSessionSequence,startedAt:Date.now(),nativeTracks:[],contexts:[],finished:false,
+      hadWebAudioBgm:false,hadNativeBgm:false};
+
+    v227CaptureNativeMusicForPause(session,"title",sakuraThemeNativeAudio,"サクラのテーマ",
+      audio=>sakuraThemeNativeAudio===audio&&sakuraThemeRequested===true&&!gameStarted&&isTitleThemeSceneVisible());
+    const dungeonMusicId=dungeonThemeCurrentId;
+    v227CaptureNativeMusicForPause(session,"dungeon",dungeonThemeNativeAudio,`ダンジョンBGM ${dungeonMusicId||""}`,
+      audio=>dungeonThemeNativeAudio===audio&&dungeonThemeCurrentId===dungeonMusicId&&!!dungeonMusicId&&gameStarted&&state.scene==="dungeon"&&
+        !(typeof v146IsCurrentBossFloor==="function"&&v146IsCurrentBossFloor())&&
+        !(typeof v134IsMonsterHouseMusicSessionActive==="function"&&v134IsMonsterHouseMusicSessionActive()));
+    v227CaptureNativeMusicForPause(session,"monster-house",v134MonsterHouseNativeAudio,"モンスターハウスBGM",
+      audio=>v134MonsterHouseNativeAudio===audio&&typeof v134IsMonsterHouseMusicSessionActive==="function"&&v134IsMonsterHouseMusicSessionActive());
+    v227CaptureNativeMusicForPause(session,"boss",v146BossMusicNativeAudio,"ボス戦BGM",
+      audio=>v146BossMusicNativeAudio===audio&&v146BossMusicRequested===true&&typeof v146IsCurrentBossFloor==="function"&&v146IsCurrentBossFloor());
+    const theaterIndex=typeof bgmTheaterState!=="undefined"?bgmTheaterState.currentIndex:-1;
+    v227CaptureNativeMusicForPause(session,"bgm-theater",typeof bgmTheaterState!=="undefined"?bgmTheaterState.nativeAudio:null,"BGMシアター",
+      audio=>typeof bgmTheaterState!=="undefined"&&bgmTheaterState.nativeAudio===audio&&bgmTheaterState.playing===true&&bgmTheaterState.currentIndex===theaterIndex);
+
+    const contexts=new Set();
+    if(sakuraThemeSource||dungeonThemeSource)if(gameAudioContext)contexts.add(gameAudioContext);
+    if(v110SpecialThemeSource&&v110SpecialThemeContext)contexts.add(v110SpecialThemeContext);
+    if(v134MonsterHouseSource&&v134MonsterHouseContext)contexts.add(v134MonsterHouseContext);
+    if(v146BossMusicSource&&v146BossMusicContext)contexts.add(v146BossMusicContext);
+    if(typeof bgmTheaterState!=="undefined"&&bgmTheaterState.playing&&bgmTheaterState.source&&bgmTheaterState.context)contexts.add(bgmTheaterState.context);
+    session.hadWebAudioBgm=contexts.size>0;
+    session.hadNativeBgm=session.nativeTracks.length>0;
+    for(const context of contexts){
+      if(!context||context.state!=="running")continue;
+      const entry={context,wasRunning:true,promise:null,pausedAt:Number(context.currentTime)||0};
+      try{
+        // AudioContext.suspend freezes every Web Audio music source at the exact
+        // current sample. Unlike muting a GainNode, the soundtrack position does not advance.
+        entry.promise=Promise.resolve(context.suspend()).then(()=>context.state==="suspended").catch(()=>false);
+        session.contexts.push(entry);
+      }catch(_error){entry.promise=Promise.resolve(false);session.contexts.push(entry);}
+    }
+    return session;
+  }
+  function v227NativeResumeEntryIsCurrent(entry){
+    try{return typeof entry?.isCurrent==="function"&&entry.isCurrent(entry.audio);}catch(_error){return false;}
+  }
+  function v227AttemptNativeMusicResume(entry,fromGesture=false){
+    const audio=entry?.audio;
+    if(!audio||audio.ended||!v227NativeResumeEntryIsCurrent(entry))return "skip";
+    if(!audio.paused)return "playing";
+    if(entry.resumeRequested)return "requested";
+    try{
+      // Restore the captured media timestamp explicitly before resuming playback.
+      if(Number.isFinite(entry.currentTime))audio.currentTime=entry.currentTime;
+      entry.resumeRequested=true;
+      const promise=audio.play();
+      if(promise&&typeof promise.then==="function"){
+        promise.then(()=>{
+          entry.resumeRequested=false;
+          v227PendingNativeResumeEntries=v227PendingNativeResumeEntries.filter(value=>value!==entry);
+          if(!v227PendingNativeResumeEntries.length)v227RemoveNativeResumeGestureListener();
+        }).catch(()=>{
+          entry.resumeRequested=false;
+          if(!v227PendingNativeResumeEntries.includes(entry))v227PendingNativeResumeEntries.push(entry);
+          v227InstallNativeResumeGestureListener();
         });
-      }
-      v227LastCue={kind:"backup-organ",at:Date.now(),duration:V227_SAVE_MUSIC_DURATION,reason:String(reason||"verified-backup-transfer-started")};
-      setTimeout(()=>{try{master.disconnect();dry.disconnect();}catch(_error){}if(echo?.cleanup)echo.cleanup();},4800);
+      }else entry.resumeRequested=false;
+      return "requested";
+    }catch(_error){
+      entry.resumeRequested=false;
+      if(!v227PendingNativeResumeEntries.includes(entry))v227PendingNativeResumeEntries.push(entry);
+      v227InstallNativeResumeGestureListener();
+      return "pending";
+    }
+  }
+  function v227RemoveNativeResumeGestureListener(){
+    if(!v227NativeResumeGestureAttached)return;
+    document.removeEventListener("pointerdown",v227ResumePendingNativeMusicFromGesture,true);
+    document.removeEventListener("touchstart",v227ResumePendingNativeMusicFromGesture,true);
+    document.removeEventListener("keydown",v227ResumePendingNativeMusicFromGesture,true);
+    v227NativeResumeGestureAttached=false;
+  }
+  function v227ResumePendingNativeMusicFromGesture(){
+    const pending=v227PendingNativeResumeEntries.slice();
+    v227PendingNativeResumeEntries=[];
+    for(const entry of pending){
+      const result=v227AttemptNativeMusicResume(entry,true);
+      if(result==="pending"&&!v227PendingNativeResumeEntries.includes(entry))v227PendingNativeResumeEntries.push(entry);
+    }
+    if(!v227PendingNativeResumeEntries.length)v227RemoveNativeResumeGestureListener();
+  }
+  function v227InstallNativeResumeGestureListener(){
+    if(v227NativeResumeGestureAttached||!v227PendingNativeResumeEntries.length)return;
+    v227NativeResumeGestureAttached=true;
+    document.addEventListener("pointerdown",v227ResumePendingNativeMusicFromGesture,true);
+    document.addEventListener("touchstart",v227ResumePendingNativeMusicFromGesture,true);
+    document.addEventListener("keydown",v227ResumePendingNativeMusicFromGesture,true);
+  }
+  function v227ResumeBgmAfterBackup(session){
+    if(!session||session.finished)return false;
+    session.finished=true;
+    const resumePromises=[];
+    for(const entry of session.contexts||[]){
+      const context=entry.context;
+      if(!entry.wasRunning||!context||context.state==="closed"||context.state==="running")continue;
+      try{resumePromises.push(Promise.resolve(context.resume()).then(()=>context.state==="running").catch(()=>false));}
+      catch(_error){resumePromises.push(Promise.resolve(false));}
+    }
+    Promise.all(resumePromises).then(()=>{
+      for(const entry of session.nativeTracks||[])v227AttemptNativeMusicResume(entry,false);
+      if(v227ActiveBackupMusicSession===session)v227ActiveBackupMusicSession=null;
+    }).catch(()=>{
+      for(const entry of session.nativeTracks||[])v227AttemptNativeMusicResume(entry,false);
+      if(v227ActiveBackupMusicSession===session)v227ActiveBackupMusicSession=null;
+    });
+    session.resumedAt=Date.now();
+    return true;
+  }
+  function v227ScheduleOrganMusic(reason="verified-backup-transfer-started"){
+    if(v227ActiveBackupMusicSession&&!v227ActiveBackupMusicSession.finished){
+      v227LastCue={...v227LastCue,duplicateSuppressed:true,duplicateReason:String(reason||"")};
       return true;
-    }catch(error){console.warn("バックアップ完了音を再生できませんでした。",error);return false;}
+    }
+    const context=v227GetDedicatedOrganAudioContext();
+    if(!context)return false;
+    let cueResumePromise=Promise.resolve(true);
+    if(context.state==="suspended"||context.state==="interrupted"){
+      try{cueResumePromise=Promise.resolve(context.resume()).then(()=>context.state==="running").catch(()=>false);}
+      catch(_error){cueResumePromise=Promise.resolve(false);}
+    }else if(context.state!=="running")return false;
+
+    const session=v227PauseActiveBgmForBackup();
+    v227ActiveBackupMusicSession=session;
+    const pausePromises=(session.contexts||[]).map(entry=>entry.promise||Promise.resolve(false));
+    const masterNodes={master:null,dry:null,echo:null,cleanupTimer:null};
+    let cueStarted=false,safetyTimer=null;
+    const releaseBgm=()=>{
+      if(masterNodes.cleanupTimer!==null){clearTimeout(masterNodes.cleanupTimer);masterNodes.cleanupTimer=null;}
+      if(safetyTimer!==null){clearTimeout(safetyTimer);safetyTimer=null;}
+      try{masterNodes.master?.disconnect();masterNodes.dry?.disconnect();}catch(_error){}
+      if(masterNodes.echo?.cleanup)masterNodes.echo.cleanup();
+      v227ResumeBgmAfterBackup(session);
+      if(context&&context.state!=="closed"){
+        try{const closePromise=context.close();closePromise?.catch?.(()=>{});}catch(_error){}
+        if(v227OrganAudioContext===context)v227OrganAudioContext=null;
+      }
+    };
+    Promise.all([cueResumePromise,...pausePromises]).then(results=>{
+      if(session.finished)return;
+      const cueReady=results[0]===true&&context.state==="running";
+      const bgmPauseReady=(session.contexts||[]).every((entry,index)=>results[index+1]===true||entry.context.state==="suspended");
+      if(!cueReady||!bgmPauseReady){
+        v227LastCue={kind:"backup-organ-unavailable",at:Date.now(),duration:0,reason:String(reason||""),
+          bgmPauseFailed:!bgmPauseReady,cueContextReady:cueReady};
+        releaseBgm();
+        return;
+      }
+      try{
+        const master=context.createGain(),dry=context.createGain(),echo=v227MakeShortEcho(context,master,0.13);
+        masterNodes.master=master;masterNodes.dry=dry;masterNodes.echo=echo;
+        // Louder than v0.227.0 (0.24): increase output while retaining headroom.
+        master.gain.value=0.42;dry.gain.value=0.9;dry.connect(master);master.connect(context.destination);
+        const now=context.currentTime+0.035;
+        const midiFrequency=note=>440*Math.pow(2,(note-69)/12);
+        const chords=[
+          {at:0.00,duration:0.98,notes:[38,45,50,53,57,62]},
+          {at:0.88,duration:0.98,notes:[34,41,46,50,53,58]},
+          {at:1.76,duration:0.98,notes:[31,38,43,46,50,55]},
+          {at:2.64,duration:0.66,notes:[33,40,45,49,52,55]},
+          {at:3.22,duration:1.00,notes:[38,45,50,53,57,62]}
+        ];
+        const partials=[{ratio:1,level:1},{ratio:2,level:0.27},{ratio:3,level:0.105},{ratio:4,level:0.035}];
+        for(const chord of chords){
+          const start=now+chord.at,end=start+chord.duration;
+          chord.notes.forEach((note,noteIndex)=>{
+            const noteLevel=noteIndex<2?0.062:0.047;
+            for(const partial of partials){
+              const oscillator=context.createOscillator(),gain=context.createGain();
+              oscillator.type="sine";oscillator.frequency.setValueAtTime(midiFrequency(note)*partial.ratio,start);
+              gain.gain.setValueAtTime(0.0001,start);gain.gain.linearRampToValueAtTime(noteLevel*partial.level,start+0.075);
+              gain.gain.setValueAtTime(noteLevel*partial.level,Math.max(start+0.08,end-0.18));
+              gain.gain.exponentialRampToValueAtTime(0.0001,end);
+              oscillator.connect(gain);gain.connect(dry);if(echo)gain.connect(echo.input);
+              oscillator.start(start);oscillator.stop(end+0.025);
+              oscillator.onended=()=>{try{oscillator.disconnect();gain.disconnect();}catch(_error){}};
+            }
+          });
+        }
+        cueStarted=true;
+        v227LastCue={kind:"backup-organ",at:Date.now(),duration:V227_SAVE_MUSIC_DURATION,reason:String(reason||"verified-backup-transfer-started"),
+          bgmPaused:true,bgmNativeTracksPaused:session.nativeTracks.length,bgmAudioContextsSuspended:session.contexts.length,
+          bgmPlaybackPositionPreserved:true,organOutputGain:0.42,previousOrganOutputGain:0.24};
+        if(safetyTimer!==null){clearTimeout(safetyTimer);safetyTimer=null;}
+        masterNodes.cleanupTimer=setTimeout(releaseBgm,4800);
+      }catch(error){
+        console.warn("バックアップ完了音を再生できませんでした。",error);
+        v227LastCue={kind:"backup-organ-failed",at:Date.now(),duration:0,reason:String(reason||""),error:String(error?.message||error)};
+        releaseBgm();
+      }
+    }).catch(error=>{
+      console.warn("バックアップ音楽とBGMの切り替えに失敗しました。",error);
+      v227LastCue={kind:"backup-organ-failed",at:Date.now(),duration:0,reason:String(reason||""),error:String(error?.message||error)};
+      releaseBgm();
+    });
+    // Safety release if a suspend/resume promise never settles (for example after
+    // the browser interrupts audio while its share sheet is open).
+    safetyTimer=setTimeout(()=>{if(!cueStarted&&!session.finished)releaseBgm();},5200);
+    return true;
   }
   function v227ScheduleCursedGearSound(){
     const context=v227GetAudioContext();
@@ -63784,6 +63983,13 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     return result;
   };
 
+  /* Prime on capture-phase taps. The original click handlers were registered
+     earlier in startup, so a capture listener is required to run before them. */
+  const v227VillageSaveGestureButton=document.getElementById("village-save-exec-btn");
+  if(v227VillageSaveGestureButton)v227VillageSaveGestureButton.addEventListener("click",v227PrimeOrganAudioContextFromGesture,true);
+  const v227StairsSaveGestureButton=typeof stairsSaveButton!=="undefined"?stairsSaveButton:document.getElementById("stairs-save-btn");
+  if(v227StairsSaveGestureButton)v227StairsSaveGestureButton.addEventListener("click",v227PrimeOrganAudioContextFromGesture,true);
+
   /* Official save is armed only for the explicit manual village backup path.
      The cue is emitted after a validated envelope, Blob, and visible save link exist. */
   const v227BaseSaveVillageGame=saveVillageGame;
@@ -63830,12 +64036,73 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
 
   window.getSakuraV227Diagnostics=()=>({
     version:V227_VERSION,favoriteStealIdentityPreservation:true,
-    officialBackupCue:{durationSeconds:V227_SAVE_MUSIC_DURATION,style:"church-organ short musical phrase",trigger:"validated backup + visible link + confirmed share/download start"},
-    interruptionBackupCue:{durationSeconds:V227_SAVE_MUSIC_DURATION,trigger:"validated checkpoint + visible link + confirmed share/download start"},
+    officialBackupCue:{durationSeconds:V227_SAVE_MUSIC_DURATION,style:"church-organ short musical phrase",trigger:"validated backup + visible link + confirmed share/download start",
+      pausesCurrentBgm:true,resumesAtCapturedPlaybackPosition:true,outputGain:0.42,previousOutputGain:0.24},
+    interruptionBackupCue:{durationSeconds:V227_SAVE_MUSIC_DURATION,trigger:"validated checkpoint + visible link + confirmed share/download start",
+      pausesCurrentBgm:true,resumesAtCapturedPlaybackPosition:true,outputGain:0.42,previousOutputGain:0.24},
     cursedEquipmentCue:{durationSeconds:V227_CURSE_SOUND_DURATION,noticeDelayMs:V227_CURSE_NOTICE_DELAY,
       noticeFormat:"なんと○○は呪われていた！",centered:true},
     lastCue:{...v227LastCue},saveFormatVersion:SAVE_FORMAT_VERSION,portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
   });
+  window.getSakuraV228BgmDiagnostics=()=>({
+    version:"v0.228.0",method:"WebAudio AudioContext.suspend / native AudioElement.pause + captured currentTime",
+    dedicatedOrganContextState:v227OrganAudioContext?.state||"closed-or-not-created",
+    backupSessionActive:!!(v227ActiveBackupMusicSession&&!v227ActiveBackupMusicSession.finished),
+    pendingNativeResumeCount:v227PendingNativeResumeEntries.length,
+    organMasterGain:0.42,previousOrganMasterGain:0.24,resumeAfterMs:4800
+  });
+  /* Browser QA helper: creates a temporary BGM source, calls the same backup
+     transfer hook as the actual save link, and checks that its time freezes
+     and playback resumes from the captured point. Not part of game progression. */
+  window.runSakuraV228BgmPauseChecks=async(mode="web",mediaUrl="")=>{
+    const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const old={scene:state.scene,dungeonId:state.dungeonId,gameStarted,context:gameAudioContext,
+      dungeonSource:dungeonThemeSource,dungeonGain:dungeonThemeGain,dungeonIdMusic:dungeonThemeCurrentId,dungeonNative:dungeonThemeNativeAudio};
+    let source=null,gain=null,audio=null,testContext=null,result=null;
+    try{
+      gameStarted=true;state.scene="dungeon";state.dungeonId=DEFAULT_DUNGEON_ID;dungeonThemeCurrentId=DEFAULT_DUNGEON_ID;
+      if(mode==="web"){
+        testContext=getOrCreateGameAudioContext();
+        if(!testContext)throw new Error("Web Audio context unavailable");
+        await testContext.resume();
+        const buffer=testContext.createBuffer(1,Math.max(1,Math.floor(testContext.sampleRate*30)),testContext.sampleRate);
+        source=testContext.createBufferSource();source.buffer=buffer;source.loop=true;
+        gain=testContext.createGain();gain.gain.value=.2;source.connect(gain);gain.connect(testContext.destination);source.start();
+        dungeonThemeSource=source;dungeonThemeGain=gain;
+      }else if(mode==="native"){
+        if(typeof mediaUrl!=="string"||!mediaUrl.startsWith("data:audio/"))throw new Error("native test audio URL is missing");
+        audio=new Audio(mediaUrl);audio.loop=true;await audio.play();dungeonThemeNativeAudio=audio;
+      }else throw new Error("unknown test mode");
+      await wait(320);
+      const before=mode==="web"?testContext.currentTime:audio.currentTime;
+      const started=window.__SAKURA_V227_BACKUP_TRANSFER_STARTED__(`v228-${mode}-diagnostic`);
+      await wait(420);
+      const paused=mode==="web"?testContext.state==="suspended":audio.paused===true;
+      const pausedAt=mode==="web"?testContext.currentTime:audio.currentTime;
+      await wait(720);
+      const pausedAtLater=mode==="web"?testContext.currentTime:audio.currentTime;
+      await wait(4100);
+      const resumed=mode==="web"?testContext.state==="running":audio.paused===false;
+      const resumedAt=mode==="web"?testContext.currentTime:audio.currentTime;
+      await wait(180);
+      const advancedAfterResume=mode==="web"?testContext.currentTime>resumedAt+.05:audio.currentTime>resumedAt+.05;
+      const cue={...v227LastCue};
+      result={mode,started,before,paused,pausedAt,pausedAtLater,pausedTimeDelta:Math.abs(pausedAtLater-pausedAt),resumed,resumedAt,
+        advancedAfterResume,positionPreserved:Math.abs(pausedAtLater-pausedAt)<.02&&resumed&&advancedAfterResume,
+        nativeTracksPaused:cue.bgmNativeTracksPaused??0,contextsSuspended:cue.bgmAudioContextsSuspended??0,
+        outputGain:cue.organOutputGain??null,cue};
+      result.pass=started===true&&result.paused===true&&result.positionPreserved===true&&cue.bgmPlaybackPositionPreserved===true;
+      return result;
+    }catch(error){return {mode,pass:false,error:String(error?.message||error),stack:error?.stack||""};}
+    finally{
+      try{source?.stop();}catch(_error){}
+      try{source?.disconnect();gain?.disconnect();}catch(_error){}
+      if(audio){try{audio.pause();audio.removeAttribute("src");audio.load();}catch(_error){}}
+      state.scene=old.scene;state.dungeonId=old.dungeonId;gameStarted=old.gameStarted;
+      dungeonThemeSource=old.dungeonSource;dungeonThemeGain=old.dungeonGain;dungeonThemeCurrentId=old.dungeonIdMusic;dungeonThemeNativeAudio=old.dungeonNative;
+      if(testContext&&testContext!==old.context){try{if(testContext.state!=="closed")await testContext.close();}catch(_error){}gameAudioContext=old.context;}
+    }
+  };
   window.runSakuraV227Checks=()=>{
     const checks=[];const add=(name,pass,detail="")=>checks.push({name,pass:!!pass,detail:String(detail??"")});
     const savedInstances=v227Clone(state.itemInstancesById||{}),savedGear=v227Clone(state.gearInstancesById||{});
@@ -63869,7 +64136,7 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     finally{state.itemInstancesById=savedInstances;state.gearInstancesById=savedGear;}
     return {version:V227_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
   };
-  console.info("Sakura v0.227.0 permanent favorites and audio cues installed",window.getSakuraV227Diagnostics());
+  console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
 })();
