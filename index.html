@@ -1,3 +1,4 @@
+<!-- v0.232.0: move autosave status out of the dungeon layout into a fixed header icon, on-demand diagnostic overlay, and non-layout warning overlay. Preserve v0.231.0 autosave protections and no-rescue-after-village-return rules. -->
 <!-- v0.231.0: retain three verified IndexedDB autosave generations, request strict transaction durability when supported, refresh storage diagnostics, and strengthen lifecycle saves. Preserve v0.230.0 no-rescue-after-village-return rules. -->
 <!-- v0.225.0: adjust seven monster appearance intervals in the shared 1F-100F monster master; preserve all other monster data and encounter systems. -->
 <!-- v0.220.0: add Moon Palace final boss WORLD with fixed 120 divine judgment, 8-direction procedural Canvas art, summons and boss save support. -->
@@ -142,21 +143,78 @@
    Only level, HP and hunger remain in the persistent HUD. The other four
    ability values are displayed in the MENU status dialog, reducing the fixed
    header height so the 7x7 dungeon view keeps as much screen space as possible. */
-#autosave-health{
-  min-height:15px;padding:1px 8px 2px;text-align:center;font-size:10px;line-height:1.25;
-  letter-spacing:.02em;color:#c9b083;background:rgba(10,8,6,.72);
+/* Autosave telemetry is intentionally removed from normal document flow.
+   Its live text remains available to assistive technology; the visible status
+   lives in a fixed-size header control and fixed overlays only. */
+.autosave-live-region{
+  position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;
+  overflow:hidden!important;clip:rect(0,0,0,0)!important;clip-path:inset(50%)!important;
+  white-space:nowrap!important;border:0!important;
 }
-#autosave-health[data-state="dual"]{color:#9de0a6;}
-#autosave-health[data-state="partial"]{color:#f2d58a;}
-#autosave-health[data-state="failed"]{color:#ff9999;font-weight:bold;}
-#autosave-health[data-state="checking"]{color:#c9b083;}
-#autosave-storage-detail{
-  min-height:12px;padding:0 8px 2px;text-align:center;font-size:9px;line-height:1.25;
-  letter-spacing:.01em;color:#b9ae9a;background:rgba(10,8,6,.62);overflow-wrap:anywhere;
+#autosave-status-button{
+  flex:0 0 30px;width:30px;height:30px;min-height:30px;min-width:30px;margin-left:3px;padding:0;
+  display:inline-flex;align-items:center;justify-content:center;position:relative;
+  border:1px solid #6b765d;border-radius:4px;background:linear-gradient(#354533,#1c281d);
+  color:#dff5df;font-size:16px;line-height:1;touch-action:manipulation;cursor:pointer;
 }
-#autosave-storage-detail[data-state="warning"]{color:#f2d58a;}
-#autosave-storage-detail[data-state="failed"]{color:#ff9999;}
-#autosave-storage-detail[data-state="normal"]{color:#9de0a6;}
+#autosave-status-button:focus-visible{outline:2px solid #f4d77b;outline-offset:2px;}
+#autosave-status-button[data-state="dual"]{border-color:#729b70;color:#a7efb0;}
+#autosave-status-button[data-state="warning"]{border-color:#d6a64b;color:#ffdc88;background:linear-gradient(#594522,#302314);}
+#autosave-status-button[data-state="failed"]{border-color:#d36a61;color:#ffaaa3;background:linear-gradient(#5b2622,#321513);}
+#autosave-status-button[data-state="checking"]{border-color:#81765d;color:#d4c49d;}
+#autosave-status-button .autosave-status-dot{
+  position:absolute;right:2px;top:2px;width:7px;height:7px;border:1px solid #16110c;border-radius:50%;
+  background:#72d18b;pointer-events:none;
+}
+#autosave-status-button[data-state="warning"] .autosave-status-dot{background:#f2bd4f;}
+#autosave-status-button[data-state="failed"] .autosave-status-dot{background:#ff655b;}
+#autosave-warning-overlay{
+  position:fixed;z-index:175;left:50%;top:calc(env(safe-area-inset-top,0px) + 8px);
+  transform:translateX(-50%);width:min(calc(100vw - 24px),440px);max-width:440px;
+  display:flex;align-items:center;gap:6px;min-height:40px;padding:4px 7px;
+  border:1px solid #d7a34a;border-radius:7px;background:rgba(48,35,18,.97);
+  box-shadow:0 4px 16px #000b;color:#fff0c8;font-size:11px;line-height:1.25;
+  pointer-events:auto;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+#autosave-warning-overlay[hidden]{display:none!important;}
+#autosave-warning-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#autosave-warning-details,#autosave-warning-dismiss{
+  flex:0 0 auto;min-height:30px;padding:4px 7px;border:1px solid #d6bd87;border-radius:5px;
+  background:#42311c;color:#fff1cf;font:inherit;font-size:11px;font-weight:bold;touch-action:manipulation;
+}
+#autosave-warning-dismiss{width:28px;min-width:28px;padding:3px 5px;font-size:15px;}
+#autosave-diagnostics-dialog{
+  position:fixed;inset:0;z-index:205;display:flex;align-items:center;justify-content:center;
+  padding:max(16px,env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom));
+  background:rgba(0,0,0,.82);-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);
+}
+#autosave-diagnostics-dialog[hidden]{display:none!important;}
+#autosave-diagnostics-panel{
+  width:min(100%,390px);max-height:calc(var(--app-height,100vh) - 36px);overflow:auto;
+  padding:18px 16px;border:2px solid #d6bd87;border-radius:10px;
+  background:linear-gradient(155deg,#263c59,#111d34);box-shadow:0 16px 48px #000c;color:#fff;
+}
+#autosave-diagnostics-title{margin:0 0 7px;text-align:center;color:#ffe2a1;font-size:17px;}
+#autosave-diagnostics-summary{margin:0 0 13px;text-align:center;color:#e8dfcf;font-size:12px;line-height:1.5;}
+.autosave-diagnostic-list{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:0 10px;margin:0;}
+.autosave-diagnostic-list dt,.autosave-diagnostic-list dd{
+  margin:0;padding:8px 2px;border-top:1px solid rgba(255,255,255,.13);font-size:12px;line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.autosave-diagnostic-list dt{color:#c9d4df;}
+.autosave-diagnostic-list dd{text-align:right;color:#fff;font-weight:bold;}
+#autosave-diagnostic-last-error{display:none;margin:10px 0 0;padding:9px;border-radius:6px;background:rgba(120,35,28,.4);color:#ffd8d2;font-size:11px;line-height:1.5;overflow-wrap:anywhere;}
+#autosave-diagnostic-last-error[data-visible="true"]{display:block;}
+#autosave-diagnostics-close{
+  display:block;width:100%;min-height:44px;margin:15px 0 0;padding:9px 14px;
+  border:1px solid #f0d7a7;border-radius:7px;background:linear-gradient(#d8b66c,#a77a3e);
+  color:#201a12;font:inherit;font-weight:bold;touch-action:manipulation;
+}
+@media(max-width:420px){
+  #autosave-diagnostics-panel{padding:16px 13px;}
+  #autosave-diagnostics-title{font-size:16px;}
+  .autosave-diagnostic-list dt,.autosave-diagnostic-list dd{font-size:11px;padding:7px 1px;}
+}
 #backup-import-error{
   position:fixed;inset:0;z-index:180;display:flex;align-items:center;justify-content:center;
   box-sizing:border-box;padding:max(18px,env(safe-area-inset-top)) 16px max(18px,env(safe-area-inset-bottom));
@@ -1157,6 +1215,9 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     <button type="button" id="menu-toggle" aria-haspopup="dialog" aria-controls="status-menu" aria-expanded="false">MENU</button>
     <button type="button" id="move-lock-toggle" aria-label="移動ロックを切り替える" aria-pressed="false" title="移動ロック：方向転換のみ">ロック OFF</button>
     <button id="debug-toggle">DEBUG</button>
+    <button type="button" id="autosave-status-button" data-state="checking" aria-label="オートセーブの状態を確認" aria-haspopup="dialog" aria-controls="autosave-diagnostics-dialog" aria-expanded="false" title="オートセーブの状態を確認">
+      <span aria-hidden="true">▣</span><span class="autosave-status-dot" aria-hidden="true"></span>
+    </button>
   </div>
 
   <div id="status-panel" aria-label="常時表示ステータス">
@@ -1164,8 +1225,8 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
     <div class="status-cell" id="status-hp-cell"><span class="status-label">HP</span><strong class="status-value" id="status-hp">15/15</strong></div>
     <div class="status-cell" id="status-hunger-cell"><span class="status-label">おなか</span><strong class="status-value" id="status-hunger">100/100</strong></div>
   </div>
-  <div id="autosave-health" role="status" aria-live="polite" data-state="checking">保存状態：確認中</div>
-  <div id="autosave-storage-detail" role="status" aria-live="polite" data-state="checking">保存領域：確認中</div>
+  <div id="autosave-health" class="autosave-live-region" role="status" aria-live="polite" data-state="checking">保存状態：確認中</div>
+  <div id="autosave-storage-detail" class="autosave-live-region" role="status" aria-live="polite" data-state="checking">保存領域：確認中</div>
 
   <div id="canvas-wrap">
     <canvas id="game-canvas"></canvas>
@@ -1435,12 +1496,40 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
   </div>
 </div>
 
+<div id="autosave-warning-overlay" hidden role="alert" aria-live="assertive">
+  <span aria-hidden="true">⚠</span>
+  <span id="autosave-warning-text">オートセーブに問題があります。</span>
+  <button type="button" id="autosave-warning-details">詳細</button>
+  <button type="button" id="autosave-warning-dismiss" aria-label="警告を閉じる">×</button>
+</div>
+
+<div id="autosave-diagnostics-dialog" hidden role="dialog" aria-modal="true" aria-labelledby="autosave-diagnostics-title">
+  <section id="autosave-diagnostics-panel">
+    <h2 id="autosave-diagnostics-title">オートセーブ診断</h2>
+    <p id="autosave-diagnostics-summary">保存状態を確認しています。</p>
+    <dl class="autosave-diagnostic-list">
+      <dt>全体の保存状態</dt><dd id="autosave-diag-health">確認中</dd>
+      <dt>保存先A（localStorage）</dt><dd id="autosave-diag-local">確認中</dd>
+      <dt>保存先B（IndexedDB）</dt><dd id="autosave-diag-indexeddb">確認中</dd>
+      <dt>保存世代</dt><dd id="autosave-diag-generations">確認中</dd>
+      <dt>ブラウザ保存領域の保護</dt><dd id="autosave-diag-persist">確認中</dd>
+      <dt>保存領域の使用量</dt><dd id="autosave-diag-usage">確認中</dd>
+      <dt>使用率</dt><dd id="autosave-diag-percent">確認中</dd>
+      <dt>トランザクション耐久性</dt><dd id="autosave-diag-durability">確認中</dd>
+      <dt>離脱時の追加保存</dt><dd id="autosave-diag-lifecycle">未実施</dd>
+      <dt>最後の保存理由</dt><dd id="autosave-diag-reason">未確認</dd>
+    </dl>
+    <p id="autosave-diagnostic-last-error" data-visible="false"></p>
+    <button type="button" id="autosave-diagnostics-close">閉じる</button>
+  </section>
+</div>
+
 <script>
 
 
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.161.0
+   Version: v0.232.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
@@ -1528,7 +1617,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.231.0";
+const VERSION = "v0.232.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -7715,6 +7804,93 @@ function formatAutosaveStorageBytes(value){
   return `${mib>=100?Math.round(mib):mib.toFixed(1)}MB`;
 }
 
+function autosaveHealthLabel(){
+  if(autosaveIntegrityBlocked)return "保存失敗：次のターンを停止中";
+  const localValid=autosaveLocalCopyStatus==="valid";
+  const indexedValid=autosaveIndexedDbCopyStatus==="valid";
+  if(localValid&&indexedValid)return "二重保存・正常";
+  if(autosaveLocalCopyStatus==="failed"&&autosaveIndexedDbCopyStatus==="failed")return "保存失敗：両方の保存先で異常";
+  if(localValid!==indexedValid||autosaveLocalCopyStatus==="failed"||autosaveIndexedDbCopyStatus==="failed")return "1か所のみ正常／要確認";
+  if(!autosaveStartupReady)return "保存状態を確認中";
+  return "保存データを確認中";
+}
+function autosaveStatusVisualState(){
+  const highUsage=autosaveStorageEstimate.status==="valid"&&Number.isFinite(autosaveStorageEstimate.percent)&&autosaveStorageEstimate.percent>=90;
+  const localValid=autosaveLocalCopyStatus==="valid";
+  const indexedValid=autosaveIndexedDbCopyStatus==="valid";
+  const oneCopyOnly=autosaveStartupReady&&(localValid!==indexedValid);
+  if(autosaveIntegrityBlocked||(autosaveLocalCopyStatus==="failed"&&autosaveIndexedDbCopyStatus==="failed"))return "failed";
+  if(autosaveLocalCopyStatus==="failed"||autosaveIndexedDbCopyStatus==="failed"||oneCopyOnly||highUsage||autosaveStoragePersisted===false)return "warning";
+  if(localValid&&indexedValid)return "dual";
+  return "checking";
+}
+function autosaveStorageUsageLabel(){
+  if(autosaveStorageEstimate.status==="valid"){
+    const usage=formatAutosaveStorageBytes(autosaveStorageEstimate.usage);
+    const quota=formatAutosaveStorageBytes(autosaveStorageEstimate.quota);
+    return `${usage} / ${quota}`;
+  }
+  return autosaveStorageEstimate.status==="unavailable"?"取得できません":"確認中";
+}
+function autosaveDurabilityLabel(){
+  return autosaveDurabilityMode==="strict"?"strict（確認済み）":autosaveDurabilityMode==="strict-requested"?"strict要求":(["default","relaxed"].includes(autosaveDurabilityMode)?"標準":"未確認");
+}
+function updateAutosaveDiagnosticField(id,value){
+  const node=document.getElementById(id);if(node)node.textContent=String(value??"不明");
+}
+function renderAutosaveDiagnosticsUI(){
+  const button=document.getElementById("autosave-status-button");
+  const warning=document.getElementById("autosave-warning-overlay");
+  const warningText=document.getElementById("autosave-warning-text");
+  const visualState=autosaveStatusVisualState();
+  const healthLabel=autosaveHealthLabel();
+  const persistedLabel=autosaveStoragePersisted===true?"許可済み":autosaveStoragePersisted===false?"未許可":"未確認";
+  const highUsage=autosaveStorageEstimate.status==="valid"&&Number.isFinite(autosaveStorageEstimate.percent)&&autosaveStorageEstimate.percent>=90;
+  const copyFailed=autosaveLocalCopyStatus==="failed"||autosaveIndexedDbCopyStatus==="failed";
+  const localValid=autosaveLocalCopyStatus==="valid";
+  const indexedValid=autosaveIndexedDbCopyStatus==="valid";
+  const oneCopyOnly=autosaveStartupReady&&(localValid!==indexedValid);
+  const totalFailed=autosaveIntegrityBlocked||(autosaveLocalCopyStatus==="failed"&&autosaveIndexedDbCopyStatus==="failed");
+  let warningType="";
+  let warningMessage="";
+  if(totalFailed){warningType="failed";warningMessage="オートセーブに重大な異常があります。";}
+  else if(copyFailed||oneCopyOnly){warningType="partial";warningMessage="一方のオートセーブ保存先に異常があります。";}
+  else if(highUsage){warningType="capacity";warningMessage="保存領域の使用率が90%以上です。";}
+  if(button){
+    button.dataset.state=visualState;
+    button.setAttribute("aria-label",`オートセーブ状態を確認。${healthLabel}。ブラウザ保護${persistedLabel}。`);
+    button.title=`オートセーブ：${healthLabel}／保存領域保護：${persistedLabel}`;
+  }
+  const liveHealth=document.getElementById("autosave-health");
+  if(liveHealth)liveHealth.textContent=`保存状態：${healthLabel}／保護${persistedLabel}`;
+  updateAutosaveDiagnosticField("autosave-diag-health",healthLabel);
+  updateAutosaveDiagnosticField("autosave-diag-local",autosaveLocalCopyStatus==="valid"?"正常":autosaveLocalCopyStatus==="failed"?"異常":autosaveLocalCopyStatus==="empty"?"データなし":autosaveLocalCopyStatus==="ended-or-invalid"?"終了済み／無効":"未確認");
+  updateAutosaveDiagnosticField("autosave-diag-indexeddb",autosaveIndexedDbCopyStatus==="valid"?"正常":autosaveIndexedDbCopyStatus==="failed"?"異常":autosaveIndexedDbCopyStatus==="empty"?"データなし":autosaveIndexedDbCopyStatus==="ended-or-invalid"?"終了済み／無効":"未確認");
+  updateAutosaveDiagnosticField("autosave-diag-generations",`${Math.min(autosaveHistoryCount,AUTOSAVE_IDB_MAX_GENERATIONS)} / ${AUTOSAVE_IDB_MAX_GENERATIONS}`);
+  updateAutosaveDiagnosticField("autosave-diag-persist",persistedLabel);
+  updateAutosaveDiagnosticField("autosave-diag-usage",autosaveStorageUsageLabel());
+  updateAutosaveDiagnosticField("autosave-diag-percent",Number.isFinite(autosaveStorageEstimate.percent)?`${autosaveStorageEstimate.percent.toFixed(1)}%`:"不明");
+  updateAutosaveDiagnosticField("autosave-diag-durability",autosaveDurabilityLabel());
+  const lifecycleLabel=autosaveLifecycleSaveStatus==="verified"?"保存済み（検証済み）":autosaveLifecycleSaveStatus==="pending"?"保存確認中":autosaveLifecycleSaveStatus==="failed"?"失敗": "未実施";
+  updateAutosaveDiagnosticField("autosave-diag-lifecycle",lifecycleLabel);
+  updateAutosaveDiagnosticField("autosave-diag-reason",autosaveLifecycleSaveReason!=="none"?autosaveLifecycleSaveReason:lastAutosaveReason||"未確認");
+  const summary=document.getElementById("autosave-diagnostics-summary");
+  if(summary)summary.textContent=visualState==="failed"?"オートセーブに重大な問題があります。次の操作を行う前に状態を確認してください。":visualState==="warning"?"保存機能は動作していますが、注意が必要な項目があります。":"保存状態は正常です。詳しい保存先・容量・耐久性を確認できます。";
+  const errorNode=document.getElementById("autosave-diagnostic-last-error");
+  const errorText=lastAutosaveError||((autosaveLifecycleSaveStatus==="failed")?"画面離脱時の追加保存を検証できませんでした。":"");
+  if(errorNode){errorNode.textContent=errorText;errorNode.dataset.visible=errorText?"true":"false";}
+  const signature=warningMessage?`${warningType}|${autosaveLocalCopyStatus}|${autosaveIndexedDbCopyStatus}`:"";
+  if(warning&&warningText){
+    if(warningMessage){
+      warningText.textContent=warningMessage;
+      warning.dataset.signature=signature;
+      warning.hidden=autosaveWarningDismissedSignature===signature;
+    }else{
+      warning.hidden=true;delete warning.dataset.signature;
+      autosaveWarningDismissedSignature="";
+    }
+  }
+}
 function renderAutosaveStorageDetails(){
   const detail=document.getElementById("autosave-storage-detail");
   if(!detail)return;
@@ -7726,7 +7902,7 @@ function renderAutosaveStorageDetails(){
   else parts.push("保存領域の容量を確認中");
   parts.push(`保護 ${autosaveStoragePersisted===true?"許可":autosaveStoragePersisted===false?"未許可":"未確認"}`);
   parts.push(`保存世代 ${Math.min(autosaveHistoryCount,AUTOSAVE_IDB_MAX_GENERATIONS)}/${AUTOSAVE_IDB_MAX_GENERATIONS}`);
-  parts.push(`耐久性 ${autosaveDurabilityMode==="strict"?"strict":autosaveDurabilityMode==="strict-requested"?"strict要求":(["default","relaxed"].includes(autosaveDurabilityMode)?"標準":"未確認")}`);
+  parts.push(`耐久性 ${autosaveDurabilityLabel()}`);
   if(autosaveLifecycleSaveStatus==="verified")parts.push("離脱時保存済み");
   else if(autosaveLifecycleSaveStatus==="pending")parts.push("離脱時保存確認中");
   else if(autosaveLifecycleSaveStatus==="failed")parts.push("離脱時保存失敗");
@@ -7734,6 +7910,7 @@ function renderAutosaveStorageDetails(){
   const highUsage=autosaveStorageEstimate.status==="valid"&&Number.isFinite(autosaveStorageEstimate.percent)&&autosaveStorageEstimate.percent>=90;
   const unavailable=autosaveStorageEstimate.status==="unavailable"||autosaveStoragePersisted===false;
   detail.dataset.state=highUsage||unavailable?"warning":autosaveStorageEstimate.status==="valid"?"normal":"checking";
+  renderAutosaveDiagnosticsUI();
 }
 
 async function refreshAutosaveStorageEstimate(){
@@ -31553,6 +31730,38 @@ const backupImportCancelButton=document.getElementById("backup-import-cancel-btn
 const backupImportError=document.getElementById("backup-import-error");
 const backupImportErrorMessage=document.getElementById("backup-import-error-message");
 const backupImportErrorClose=document.getElementById("backup-import-error-close");
+const autosaveStatusButton=document.getElementById("autosave-status-button");
+const autosaveDiagnosticsDialog=document.getElementById("autosave-diagnostics-dialog");
+const autosaveDiagnosticsClose=document.getElementById("autosave-diagnostics-close");
+const autosaveWarningOverlay=document.getElementById("autosave-warning-overlay");
+const autosaveWarningDetails=document.getElementById("autosave-warning-details");
+const autosaveWarningDismiss=document.getElementById("autosave-warning-dismiss");
+let autosaveDiagnosticsReturnFocus=null;
+let autosaveWarningDismissedSignature="";
+function openAutosaveDiagnostics(){
+  if(!autosaveDiagnosticsDialog)return false;
+  autosaveDiagnosticsReturnFocus=document.activeElement;
+  renderAutosaveStorageDetails();
+  autosaveDiagnosticsDialog.hidden=false;
+  if(autosaveStatusButton)autosaveStatusButton.setAttribute("aria-expanded","true");
+  if(autosaveDiagnosticsClose)autosaveDiagnosticsClose.focus({preventScroll:true});
+  return true;
+}
+function closeAutosaveDiagnostics(){
+  if(!autosaveDiagnosticsDialog)return false;
+  autosaveDiagnosticsDialog.hidden=true;
+  if(autosaveStatusButton)autosaveStatusButton.setAttribute("aria-expanded","false");
+  const target=autosaveDiagnosticsReturnFocus&&autosaveDiagnosticsReturnFocus.isConnected?autosaveDiagnosticsReturnFocus:autosaveStatusButton;
+  target?.focus?.({preventScroll:true});
+  return true;
+}
+if(autosaveStatusButton)autosaveStatusButton.addEventListener("click",openAutosaveDiagnostics);
+if(autosaveDiagnosticsClose)autosaveDiagnosticsClose.addEventListener("click",closeAutosaveDiagnostics);
+if(autosaveWarningDetails)autosaveWarningDetails.addEventListener("click",openAutosaveDiagnostics);
+if(autosaveWarningDismiss)autosaveWarningDismiss.addEventListener("click",()=>{
+  if(autosaveWarningOverlay){autosaveWarningDismissedSignature=autosaveWarningOverlay.dataset.signature||"";autosaveWarningOverlay.hidden=true;}
+});
+if(autosaveDiagnosticsDialog)autosaveDiagnosticsDialog.addEventListener("click",event=>{if(event.target===autosaveDiagnosticsDialog)closeAutosaveDiagnostics();});
 let stagedPortableBackupData=null;
 let stagedPortableBackupSource="title";
 let titleStartTransitionInProgress=false;
@@ -33668,7 +33877,8 @@ backupImportConfirm.addEventListener("click",event=>{
   if(event.target===backupImportConfirm) cancelPortableBackupImport();
 });
 window.addEventListener("keydown",event=>{
-  if(event.key==="Escape" && !backupImportConfirm.hidden) cancelPortableBackupImport();
+  if(event.key==="Escape" && autosaveDiagnosticsDialog&&!autosaveDiagnosticsDialog.hidden)closeAutosaveDiagnostics();
+  else if(event.key==="Escape" && !backupImportConfirm.hidden) cancelPortableBackupImport();
   else if(event.key==="Escape"&&backupImportError&&!backupImportError.hidden)closeBackupImportError();
 });
 
@@ -39231,15 +39441,17 @@ initializeAutosaveProtectionAtStartup().catch(error=>{
   refreshAutosaveStorageEstimate();
 });
 window.getSakuraV231AutosaveDiagnostics=()=>({
-  version:"v0.231.0",startupReady:autosaveStartupReady,revision:autosaveRevision,
+  version:"v0.232.0",startupReady:autosaveStartupReady,revision:autosaveRevision,
   localCopyStatus:autosaveLocalCopyStatus,indexedDbCopyStatus:autosaveIndexedDbCopyStatus,
   storagePersisted:autosaveStoragePersisted,storageEstimate:{...autosaveStorageEstimate},
   durabilityMode:autosaveDurabilityMode,historyCount:autosaveHistoryCount,maxGenerations:AUTOSAVE_IDB_MAX_GENERATIONS,
   lifecycle:{reason:autosaveLifecycleSaveReason,status:autosaveLifecycleSaveStatus,savedAt:autosaveLifecycleSaveAt},
   fallbackPending:autosaveFallbackPending,integrityBlocked:autosaveIntegrityBlocked,
   localRecord:readSavedGame(),pendingScene:pendingSaveData?.scene||null,pendingDungeonRunId:pendingSaveData?.dungeonRunId||null,
-  recoveryPanelRemoved:!document.getElementById("village-recovery-panel")
+  recoveryPanelRemoved:!document.getElementById("village-recovery-panel"),
+  autosaveDisplay:{button:!!autosaveStatusButton,diagnosticsDialog:!!autosaveDiagnosticsDialog,liveRegionsOutOfFlow:true}
 });
+window.getSakuraV232AutosaveDiagnostics=window.getSakuraV231AutosaveDiagnostics;
 
 /* Attempt audible autoplay immediately on every initial title-screen load.
    If the browser blocks it, unlockTitleThemeFromUserGesture() retries from
@@ -64971,7 +65183,7 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     normalRunEndBlocksRecovery:true,
     portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
   });
-  console.info("Sakura v0.231.0 three-generation autosave protection, strict durability request, storage diagnostics and lifecycle saves installed");
+  console.info("Sakura v0.232.0 fixed autosave status icon, diagnostic overlay and layout-independent warnings installed");
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
