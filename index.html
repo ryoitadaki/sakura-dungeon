@@ -1,4 +1,4 @@
-<!-- v0.228.0: pause active BGM at its exact playback position during the louder backup organ cue, then resume from that position. Preserve v0.227.0 and earlier improvements. -->
+<!-- v0.229.0: allow one-time village-side recovery from an active interruption checkpoint only after a missing/corrupt autosave is detected. Preserve v0.228.0 and earlier improvements. -->
 <!-- v0.225.0: adjust seven monster appearance intervals in the shared 1F-100F monster master; preserve all other monster data and encounter systems. -->
 <!-- v0.220.0: add Moon Palace final boss WORLD with fixed 120 divine judgment, 8-direction procedural Canvas art, summons and boss save support. -->
 <!-- v0.215.0: add Karakara Desert as normal progression dungeon 10 with upward stairs, entry carry restrictions, ration bread, desert tiles, and existing external BGM. -->
@@ -583,6 +583,47 @@ html.short-viewport .stairs-choice{min-height:44px; padding:8px 10px; font-size:
 #village-screen[hidden]{display:none;}
 #village-panel{width:min(620px,100%);max-height:calc(var(--app-height,100vh) - 36px);overflow:auto;padding:22px 18px;border:3px solid #b99b59;outline:3px solid #0a0705;background:linear-gradient(160deg,rgba(42,53,36,.98),rgba(19,28,21,.99));box-shadow:0 14px 46px #000b;text-align:center;}
 #village-panel h1{margin:0 0 8px;color:#f2d58a;font-size:clamp(23px,5vw,32px);letter-spacing:.12em;text-shadow:2px 2px #000;}
+
+/* v0.229.0: native iOS/Android file picker placed directly over the village recovery control. */
+.village-recovery-picker{
+  position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  width:100%;min-height:48px;margin-top:8px;padding:10px 12px;
+  border:2px solid #e0ba69;border-radius:5px;
+  background:linear-gradient(#806238,#49331d);color:#fff3d7;
+  font:inherit;font-size:14px;font-weight:bold;line-height:1.4;text-align:center;
+  cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.village-recovery-picker:active{filter:brightness(1.15);}
+.village-recovery-picker:focus-within{outline:2px solid #f4d77b;outline-offset:3px;}
+.village-recovery-picker input{
+  position:absolute;inset:0;display:block;width:100%;height:100%;margin:0;padding:0;
+  opacity:.001;border:0;cursor:pointer;font-size:16px;touch-action:manipulation;
+}
+#village-recovery-help{margin-top:7px;color:#d9d0b8;font-size:11px;line-height:1.55;text-align:center;}
+#village-screen #backup-import-confirm{
+  position:fixed;inset:0;z-index:130;display:flex;align-items:center;justify-content:center;
+  box-sizing:border-box;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
+  background:rgba(2,8,23,.84);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+}
+#village-screen #backup-import-confirm[hidden]{display:none!important;}
+#village-screen #backup-import-confirm-panel{
+  box-sizing:border-box;width:min(100%,360px);padding:20px 18px;border:1px solid #edcf91;border-radius:16px;
+  background:linear-gradient(150deg,#173862,#0b1e3e);box-shadow:0 18px 52px rgba(0,0,0,.48);color:#fff;text-align:center;
+}
+#village-screen #backup-import-title{margin:0 0 12px;color:#ffe7b0;font-size:17px;}
+#village-screen #backup-import-summary{margin:0 0 10px;font-size:13px;line-height:1.6;}
+#village-screen .backup-import-warning{margin:0 0 14px;color:#f4d7a5;font-size:11px;line-height:1.55;}
+#village-screen .backup-import-actions{display:flex;flex-direction:column;gap:8px;}
+#village-screen .backup-import-actions button{
+  min-height:46px;padding:9px 12px;border:1px solid #f0d7a7;border-radius:10px;
+  background:linear-gradient(#f1cb78,#bd8742);color:#2d2340;font:inherit;font-size:13px;font-weight:900;touch-action:manipulation;
+}
+#village-screen #backup-import-cancel-btn{background:linear-gradient(#536c91,#2b3d60);color:#fff4df;}
+@media(max-width:420px){
+  .village-recovery-picker{min-height:50px;font-size:13px;}
+  #village-screen #backup-import-confirm-panel{padding:16px 13px;}
+}
+
 #village-intro{margin:0 0 16px;color:#e4d6b8;font-size:13px;line-height:1.65;}
 #village-status{margin:0 auto 16px;padding:9px 12px;border:1px solid #85734d;background:#151e17;color:#f7eacb;font-size:12px;line-height:1.8;}
 #village-command-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}
@@ -1220,6 +1261,15 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
       <button type="button" class="village-command" disabled>鍛冶屋（準備中）</button>
       <button type="button" class="village-command primary" id="village-dungeon-btn">ダンジョンへ向かう</button>
     </div>
+    <section id="village-recovery-panel" class="village-panel-section" hidden aria-labelledby="village-recovery-title">
+      <h2 id="village-recovery-title">中断セーブから復旧</h2>
+      <p>オートセーブを読み込めなかったため、保存済みの中断セーブから冒険を復旧できます。同じブラウザで作成した最新の中断セーブJSONを選択してください。</p>
+      <label id="village-recovery-picker" class="village-recovery-picker">
+        <span>中断セーブのバックアップを選択</span>
+        <input type="file" id="village-recovery-file-input" accept=".json,application/json" aria-label="中断セーブのバックアップJSONを選択">
+      </label>
+      <p id="village-recovery-help" aria-live="polite">復元を確定すると、この中断セーブは1回限りの復元として使用済みになります。</p>
+    </section>
     <section id="village-dungeon-panel" class="village-panel-section" hidden>
       <h2>向かうダンジョンを選ぶ</h2>
       <p id="village-dungeon-unlock-status" aria-live="polite">ノビスの森は最初から挑戦できます。次のダンジョンは直前のダンジョンをクリアすると解放されます。</p>
@@ -6406,6 +6456,10 @@ const PORTABLE_BACKUP_TYPE = "meikyu-tansakuki-portable-backup";
 const PORTABLE_BACKUP_FORMAT_VERSION = 2;
 const LEGACY_PORTABLE_BACKUP_FORMAT_VERSION = 1;
 const BACKUP_USAGE_STORAGE_KEY = "meikyu-tansakuki-backup-usage-v1";
+/* Independent marker: set only when startup detects an empty/corrupt autosave
+   while the usage ledger still has an active, unused interruption checkpoint. */
+const BACKUP_RECOVERY_MARKER_STORAGE_KEY = "meikyu-tansakuki-backup-recovery-marker-v1";
+const BACKUP_RECOVERY_MARKER_VERSION = 1;
 const BACKUP_USAGE_LEDGER_VERSION = 1;
 const MAX_BACKUP_USAGE_RUN_RECORDS = 10000;
 /* Campaign progression is persisted independently from the current run's
@@ -7248,6 +7302,59 @@ function writeBackupUsageLedger(ledger){
   }catch(error){return false;}
 }
 
+function readBackupRecoveryMarker(){
+  try{
+    const raw=window.localStorage.getItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY);
+    if(!raw)return {status:"empty",marker:null};
+    const parsed=JSON.parse(raw);
+    if(!parsed||parsed.version!==BACKUP_RECOVERY_MARKER_VERSION||
+       typeof parsed.runId!=="string"||!/^[A-Za-z0-9_-]{8,100}$/.test(parsed.runId)||
+       typeof parsed.backupId!=="string"||!/^B_[A-Za-z0-9_-]{8,100}$/.test(parsed.backupId)||
+       !isIntegerInRange(parsed.checkpointSequence,1,1000000000)||
+       !["empty","invalid"].includes(parsed.autosaveStatus))return {status:"invalid",marker:null};
+    return {status:"valid",marker:{version:parsed.version,runId:parsed.runId,backupId:parsed.backupId,
+      checkpointSequence:parsed.checkpointSequence,autosaveStatus:parsed.autosaveStatus,
+      detectedAt:Number.isFinite(parsed.detectedAt)?parsed.detectedAt:0}};
+  }catch(error){return {status:"unavailable",marker:null,error};}
+}
+
+function markBackupRecoveryAvailableAfterAutosaveLoss(autosaveStatus){
+  if(!["empty","invalid"].includes(autosaveStatus))return false;
+  const history=readBackupUsageLedger();
+  if(!history.ok||!history.ledger.activeRunId)return false;
+  const record=findBackupRunRecord(history.ledger,history.ledger.activeRunId);
+  if(!record||record.status!=="active"||record.consumed||!record.latestBackupId||record.checkpointSequence<1)return false;
+  const marker={version:BACKUP_RECOVERY_MARKER_VERSION,runId:record.runId,backupId:record.latestBackupId,
+    checkpointSequence:record.checkpointSequence,autosaveStatus,detectedAt:Date.now()};
+  try{
+    window.localStorage.setItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY,JSON.stringify(marker));
+    return true;
+  }catch(error){return false;}
+}
+
+function clearBackupRecoveryMarker(runId=null){
+  try{
+    const current=readBackupRecoveryMarker();
+    if(runId&&current.status==="valid"&&current.marker.runId!==runId)return true;
+    window.localStorage.removeItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY);
+    return true;
+  }catch(error){return false;}
+}
+
+function isBackupRecoveryMarkerEligibleFor(descriptor){
+  if(!descriptor||descriptor.backupKind!=="dungeon-interruption")return false;
+  const stored=readBackupRecoveryMarker();
+  if(stored.status!=="valid")return false;
+  const marker=stored.marker;
+  if(marker.runId!==descriptor.runId||marker.backupId!==descriptor.backupId||
+     marker.checkpointSequence!==descriptor.checkpointSequence)return false;
+  const history=readBackupUsageLedger();
+  if(!history.ok)return false;
+  const record=findBackupRunRecord(history.ledger,descriptor.runId);
+  return !!record&&record.status==="active"&&!record.consumed&&
+    record.latestBackupId===descriptor.backupId&&record.checkpointSequence===descriptor.checkpointSequence;
+}
+
 function findBackupRunRecord(ledger,runId){return ledger.runs.find(record=>record.runId===runId)||null;}
 
 function createBackupRunRecord(runId,status="active"){
@@ -7263,7 +7370,9 @@ function beginDungeonRunContext(){
   const previous=findBackupRunRecord(ledger,ledger.activeRunId);
   if(previous&&previous.runId!==runId){previous.status="ended";previous.updatedAt=Date.now();}
   ledger.runs.push(createBackupRunRecord(runId));ledger.activeRunId=runId;
-  return {runId,stored:writeBackupUsageLedger(ledger)};
+  const stored=writeBackupUsageLedger(ledger);
+  if(stored)clearBackupRecoveryMarker();
+  return {runId,stored};
 }
 
 function ensureDungeonRunContext(runId=null,checkpointSequence=0){
@@ -7305,7 +7414,7 @@ function markDungeonRunEnded(reason="dungeon-ended"){
   record.status="ended";record.endReason=String(reason).slice(0,64);record.updatedAt=Date.now();
   if(ledger.activeRunId===runId)ledger.activeRunId=null;
   const stored=writeBackupUsageLedger(ledger);
-  if(stored){activeDungeonRunId=null;activeDungeonCheckpointSequence=0;}
+  if(stored){activeDungeonRunId=null;activeDungeonCheckpointSequence=0;clearBackupRecoveryMarker(runId);}
   return stored;
 }
 
@@ -7448,9 +7557,11 @@ function restorePersistentCampaignProgressIntoState(){
   return true;
 }
 
-function checkPortableBackupRestoreEligibility(descriptor,existingRecord=readSavedGame()){
+function checkPortableBackupRestoreEligibility(descriptor,existingRecord=readSavedGame(),options={}){
   if(!descriptor)return {ok:false,reason:"invalid"};
   if(descriptor.backupKind==="official-village")return {ok:true};
+  if(options.requireRecoveryMarker===true&&!isBackupRecoveryMarkerEligibleFor(descriptor))
+    return {ok:false,reason:"recovery-not-authorized"};
   const ledgerResult=readBackupUsageLedger();
   if(!ledgerResult.ok)return {ok:false,reason:"history-unavailable"};
   const record=findBackupRunRecord(ledgerResult.ledger,descriptor.runId);
@@ -7494,7 +7605,9 @@ function claimDungeonCheckpointForRestore(descriptor,existingRecord=readSavedGam
   record.status="active";record.latestBackupId=descriptor.backupId;
   record.checkpointSequence=descriptor.checkpointSequence;record.consumed=true;record.updatedAt=Date.now();
   ledger.activeRunId=descriptor.runId;
-  return writeBackupUsageLedger(ledger);
+  const stored=writeBackupUsageLedger(ledger);
+  if(stored)clearBackupRecoveryMarker(descriptor.runId);
+  return stored;
 }
 
 function endActiveDungeonRunForVillageRestore(reason="village-backup-restore"){
@@ -7510,7 +7623,7 @@ function endActiveDungeonRunForVillageRestore(reason="village-backup-restore"){
   }
   ledger.activeRunId=null;
   const stored=writeBackupUsageLedger(ledger);
-  if(stored){activeDungeonRunId=null;activeDungeonCheckpointSequence=0;}
+  if(stored){activeDungeonRunId=null;activeDungeonCheckpointSequence=0;clearBackupRecoveryMarker(runId||null);}
   return stored;
 }
 
@@ -7523,7 +7636,7 @@ function readSavedGame(){
     const normalized=normalizeSaveData(data);
     return {status:"valid",data:mergePersistentCampaignProgressIntoSaveData(normalized)};
   }catch(error){
-    return {status:"unavailable",data:null,error};
+    return {status:error instanceof SyntaxError?"invalid":"unavailable",data:null,error};
   }
 }
 
@@ -30882,10 +30995,25 @@ const backupImportSummary=document.getElementById("backup-import-summary");
 const backupImportConfirmButton=document.getElementById("backup-import-confirm-btn");
 const backupImportCancelButton=document.getElementById("backup-import-cancel-btn");
 let stagedPortableBackupData=null;
+let stagedPortableBackupSource="title";
 let titleStartTransitionInProgress=false;
+
+function setBackupImportNotice(message,source="title"){
+  if(source==="village-recovery"&&typeof setVillageNotice==="function")setVillageNotice(message);
+  else if(saveStatusText)saveStatusText.textContent=message;
+}
+
+function placeBackupImportConfirmation(source="title"){
+  if(source==="village-recovery"){
+    if(villageScreen&&backupImportConfirm.parentElement!==villageScreen)villageScreen.appendChild(backupImportConfirm);
+  }else if(titleScreen&&backupImportConfirm.parentElement!==titleScreen){
+    titleScreen.appendChild(backupImportConfirm);
+  }
+}
 
 function finishPortableBackupImport(importRequest){
   const request=importRequest&&importRequest.data?importRequest:{data:importRequest,descriptor:null};
+  const source=request.source||"title";
   const importedData=request.data;
   const descriptor=request.descriptor||{backupKind:importedData?.scene==="village"?"official-village":"dungeon-interruption",
     backupId:createBackupToken("B"),runId:importedData?.dungeonRunId||createDungeonRunId(),checkpointSequence:Math.max(1,importedData?.dungeonCheckpointSequence||1),
@@ -30896,17 +31024,22 @@ function finishPortableBackupImport(importRequest){
      selecting an already-used checkpoint is a read-only rejection. */
   const existingRecord=readSavedGame();
   if(descriptor.backupKind==="dungeon-interruption"){
-    const eligibility=checkPortableBackupRestoreEligibility(descriptor,existingRecord);
-    if(!eligibility.ok){saveStatusText.textContent=getBackupRestoreRejectionMessage(eligibility.reason);return {ok:false,reason:eligibility.reason};}
+    const eligibility=checkPortableBackupRestoreEligibility(descriptor,existingRecord,{requireRecoveryMarker:source==="village-recovery"});
+    if(!eligibility.ok){setBackupImportNotice(getBackupRestoreRejectionMessage(eligibility.reason),source);return {ok:false,reason:eligibility.reason};}
+  }
+  if(source==="village-recovery"&&descriptor.backupKind!=="dungeon-interruption"){
+    setBackupImportNotice("村からの復旧では中断セーブのJSONのみ選択できます。",source);
+    return {ok:false,reason:"wrong-backup-kind"};
   }
 
-  let previousSaveRaw=null,previousLedgerRaw=null,previousProgressRaw=null;
+  let previousSaveRaw=null,previousLedgerRaw=null,previousProgressRaw=null,previousRecoveryMarkerRaw=null;
   try{
     previousSaveRaw=window.localStorage.getItem(SAVE_STORAGE_KEY);
     previousLedgerRaw=window.localStorage.getItem(BACKUP_USAGE_STORAGE_KEY);
     previousProgressRaw=window.localStorage.getItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
+    previousRecoveryMarkerRaw=window.localStorage.getItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY);
   }catch(error){
-    saveStatusText.textContent="現在のセーブを保護できないため、バックアップ復元を中止しました。保存領域を確認してください。";
+    setBackupImportNotice("現在のセーブと復旧履歴を保護できないため、バックアップ復元を中止しました。ブラウザの保存領域を確認してください。",source);
     return {ok:false,reason:"storage-unavailable"};
   }
   const previousPendingSaveData=pendingSaveData;
@@ -30952,9 +31085,20 @@ function finishPortableBackupImport(importRequest){
     const resumeText=data.scene==="village"
       ? "正式セーブを復元しました。村の状態から再開できます。正式セーブは何度でも復元できます。"
       : `中断セーブを復元しました。${getDungeonConfig(data.dungeonId).name} ${getDungeonFloorLabel(data.floor,data.dungeonId)}・${data.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
-    saveStatusText.textContent=`${resumeText} このブラウザにもセーブしました。`;
     stagedPortableBackupData=null;
     backupImportConfirm.hidden=true;
+    placeBackupImportConfirmation("title");
+    stagedPortableBackupSource="title";
+    if(source==="village-recovery"){
+      stopTitleTheme();
+      if(!applySavedGame(data))throw new Error("ApplyRestoredDataFailed");
+      gameStarted=true;
+      enterGameShell();
+      startDungeonTheme(sakuraThemeWasUserUnlocked);
+      setMessage(`${PLAYER_NAME}は中断セーブから復旧した。${getDungeonConfig(data.dungeonId).name} ${getDungeonFloorLabel(data.floor,data.dungeonId)}・${data.turnCount}ターンから冒険を再開する。`);
+      return {ok:true,stored:true,data,resumed:true};
+    }
+    saveStatusText.textContent=`${resumeText} このブラウザにもセーブしました。`;
     return {ok:true,stored:true,data};
   }catch(error){
     /* A failed import must never destroy the prior autosave or consume a
@@ -30966,15 +31110,17 @@ function finishPortableBackupImport(importRequest){
       else window.localStorage.setItem(BACKUP_USAGE_STORAGE_KEY,previousLedgerRaw);
       if(previousProgressRaw===null)window.localStorage.removeItem(CAMPAIGN_PROGRESS_STORAGE_KEY);
       else window.localStorage.setItem(CAMPAIGN_PROGRESS_STORAGE_KEY,previousProgressRaw);
+      if(previousRecoveryMarkerRaw===null)window.localStorage.removeItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY);
+      else window.localStorage.setItem(BACKUP_RECOVERY_MARKER_STORAGE_KEY,previousRecoveryMarkerRaw);
     }catch(rollbackError){console.error("バックアップ復元失敗後のセーブ保護ロールバックに失敗しました。",rollbackError);}
     pendingSaveData=previousPendingSaveData;
     activeDungeonRunId=previousActiveRunId;
     activeDungeonCheckpointSequence=previousCheckpointSequence;
     persistentCampaignProgressRevision=previousProgressRevision;
     const reason=error?.message==="CheckpointClaimFailed"?"history-unavailable":"storage-unavailable";
-    saveStatusText.textContent=reason==="history-unavailable"
+    setBackupImportNotice(reason==="history-unavailable"
       ?"中断セーブの使用履歴を確定できなかったため復元を中止しました。元のオートセーブは保護されています。"
-      :"バックアップの復元に失敗しました。元のオートセーブは元の状態へ戻しました。ブラウザの保存領域を確認してください。";
+      :"バックアップの復元に失敗しました。元のオートセーブは元の状態へ戻しました。ブラウザの保存領域を確認してください。",source);
     return {ok:false,reason};
   }
 }
@@ -30986,19 +31132,26 @@ function getBackupRestoreRejectionMessage(reason){
     "already-used":"この中断セーブファイルは既に復元済みです。一度使用したファイルは再利用できません。",
     "same-run-autosave":"この冒険のオートセーブがこのブラウザに残っています。オートセーブから続けてください。古い中断セーブで進行状況を戻すことはできません。",
     "history-unavailable":"中断セーブの復元履歴を確認・保存できません。ブラウザのサイトデータ保存領域を確認してください。",
-    "history-missing":"この中断セーブの作成履歴がこのブラウザにありません。別の端末で作成したファイル、またはサイトデータ消去後のファイルは復元できません。現在のオートセーブは変更していません。"
+    "history-missing":"この中断セーブの作成履歴がこのブラウザにありません。別の端末で作成したファイル、またはサイトデータ消去後のファイルは復元できません。現在のオートセーブは変更していません。",
+    "recovery-not-authorized":"この村では中断セーブからの復旧条件を満たしていません。通常の冒険終了後や、別の冒険のバックアップは復旧できません。",
+    "wrong-backup-kind":"村からの復旧では中断セーブのJSONのみ選択できます。"
   };
   return messages[reason]||"このバックアップは現在復元できません。";
 }
 
 function cancelPortableBackupImport(){
+  const source=stagedPortableBackupSource;
   stagedPortableBackupData=null;
+  stagedPortableBackupSource="title";
   backupImportConfirm.hidden=true;
-  saveStatusText.textContent="バックアップの復元をキャンセルしました。現在のセーブと中断セーブの使用履歴は変更していません。";
+  placeBackupImportConfirmation("title");
+  setBackupImportNotice("バックアップの復元をキャンセルしました。現在のセーブと中断セーブの使用履歴は変更していません。",source);
 }
 
-function showPortableBackupImportConfirmation(importedData,descriptor){
-  stagedPortableBackupData={data:importedData,descriptor};
+function showPortableBackupImportConfirmation(importedData,descriptor,source="title"){
+  stagedPortableBackupData={data:importedData,descriptor,source};
+  stagedPortableBackupSource=source;
+  placeBackupImportConfirmation(source);
   if(descriptor.backupKind==="official-village"){
     backupImportSummary.textContent="正式セーブ（村）のバックアップです。何度でも復元できます。現在のブラウザ内セーブを置き換えますか？";
   }else{
@@ -31006,11 +31159,12 @@ function showPortableBackupImportConfirmation(importedData,descriptor){
     backupImportSummary.textContent=`中断セーブ：${dungeonName} ${getDungeonFloorLabel(importedData.floor,importedData.dungeonId)}（チェックポイント${descriptor.checkpointSequence}）。復元はこのブラウザで一度限りです。復元後、このファイルは使用済みになります。現在のセーブを置き換えますか？`;
   }
   backupImportConfirm.hidden=false;
-  saveStatusText.textContent="バックアップの種類と復元内容を確認してください。復元を確定するまでは中断セーブは使用済みになりません。";
+  setBackupImportNotice("バックアップの種類と復元内容を確認してください。復元を確定するまでは中断セーブは使用済みになりません。",source);
   backupImportConfirmButton.focus({preventScroll:true});
 }
 
-function importPortableBackupText(text){
+function importPortableBackupText(text,options={}){
+  const source=options.source||"title";
   let envelope;
   try{envelope=JSON.parse(text);}
   catch(error){return {ok:false,reason:"json"};}
@@ -31020,16 +31174,17 @@ function importPortableBackupText(text){
   if(descriptor.backupKind==="dungeon-interruption"){
     importedData.dungeonRunId=descriptor.runId;
     importedData.dungeonCheckpointSequence=descriptor.checkpointSequence;
-    const eligibility=checkPortableBackupRestoreEligibility(descriptor,readSavedGame());
+    const eligibility=checkPortableBackupRestoreEligibility(descriptor,readSavedGame(),{requireRecoveryMarker:source==="village-recovery"});
     if(!eligibility.ok)return {ok:false,reason:eligibility.reason};
   }
+  if(source==="village-recovery"&&descriptor.backupKind!=="dungeon-interruption")return {ok:false,reason:"wrong-backup-kind"};
   const existingRecord=readSavedGame();
   const hasExisting=!!pendingSaveData||existingRecord.status==="valid";
   if(hasExisting){
-    showPortableBackupImportConfirmation(importedData,descriptor);
-    return {ok:false,reason:"confirmation-required",data:importedData,descriptor};
+    showPortableBackupImportConfirmation(importedData,descriptor,source);
+    return {ok:false,reason:"confirmation-required",data:importedData,descriptor,source};
   }
-  return finishPortableBackupImport({data:importedData,descriptor});
+  return finishPortableBackupImport({data:importedData,descriptor,source});
 }
 
 function readBackupFileAsText(file){
@@ -31065,6 +31220,23 @@ async function handleBackupFileSelection(event){
   }catch(error){
     saveStatusText.textContent="バックアップファイルを読み込めませんでした。ファイルアプリからJSONファイルを選び直してください。";
   }
+}
+
+async function handleVillageRecoveryFileSelection(event){
+  const file=event.target.files&&event.target.files[0];
+  event.target.value="";
+  if(!file)return;
+  if(file.size>MAX_BACKUP_FILE_BYTES){setVillageNotice(`ファイルが大きすぎます。5MB以下の${GAME_TITLE}中断セーブJSONを選択してください。`);return;}
+  setVillageNotice(`「${file.name||"中断セーブファイル"}」を読み込んでいます…`);
+  try{
+    const text=await readBackupFileAsText(file);
+    const result=importPortableBackupText(text,{source:"village-recovery"});
+    if(result.ok||result.reason==="confirmation-required")return;
+    if(result.reason==="json")setVillageNotice(`JSONとして読み取れませんでした。${GAME_TITLE}の中断セーブJSONを選択してください。`);
+    else if(["run-ended","superseded","already-used","same-run-autosave","history-unavailable","history-missing","recovery-not-authorized","wrong-backup-kind"].includes(result.reason))
+      setVillageNotice(getBackupRestoreRejectionMessage(result.reason));
+    else setVillageNotice("中断セーブが壊れているか、対応していない形式です。正しいJSONファイルを選択してください。");
+  }catch(error){setVillageNotice("中断セーブファイルを読み込めませんでした。端末のファイルアプリからJSONを選び直してください。");}
 }
 
 function openReturnDialog(){
@@ -31193,6 +31365,8 @@ returnTitleButton.addEventListener("click",completePendingDungeonReturn);
 
 function refreshTitleScreenSaveState(){
   const record=readSavedGame();
+  if(record.status==="empty"||record.status==="invalid")markBackupRecoveryAvailableAfterAutosaveLoss(record.status);
+  else if(record.status==="valid"&&record.data?.scene==="dungeon")clearBackupRecoveryMarker();
   /* Migrate v0.127.0-and-earlier autosaves before the player can choose
      "new game" or open a mobile file picker. This seeds the independent
      campaign store without replacing or deleting the original autosave. */
@@ -31348,6 +31522,8 @@ function startNewGameFromTitle(){
     activeDungeonCheckpointSequence=pendingSaveData.dungeonCheckpointSequence||0;
   }
   if(activeDungeonRunId)markDungeonRunEnded("new-game-reset");
+  else endActiveDungeonRunForVillageRestore("new-game-reset");
+  clearBackupRecoveryMarker();
   if(!clearSavedGame()){
     saveStatusText.textContent="保存データを削除できませんでした。ブラウザの保存領域を確認してください。";return;
   }
@@ -31368,10 +31544,22 @@ const villageWarehousePanel=document.getElementById("village-warehouse-panel");
 const villageDungeonPanel=document.getElementById("village-dungeon-panel");
 const villageCompanionPanel=document.getElementById("village-companion-panel");
 const villageItemShopPanel=document.getElementById("village-item-shop-panel");
+const villageRecoveryPanel=document.getElementById("village-recovery-panel");
+const villageRecoveryFileInput=document.getElementById("village-recovery-file-input");
 const villageCompanionSummary=document.getElementById("village-companion-summary");
 const villageCompanionParty=document.getElementById("village-companion-party");
 const villageCompanionStorage=document.getElementById("village-companion-storage");
 const villageCompanionDetail=document.getElementById("village-companion-detail");
+function updateVillageRecoveryPanel(){
+  if(!villageRecoveryPanel)return false;
+  const marker=readBackupRecoveryMarker();
+  const history=marker.status==="valid"?readBackupUsageLedger():{ok:false};
+  const record=history.ok&&marker.marker?findBackupRunRecord(history.ledger,marker.marker.runId):null;
+  const eligible=!!record&&record.status==="active"&&!record.consumed&&
+    record.latestBackupId===marker.marker.backupId&&record.checkpointSequence===marker.marker.checkpointSequence;
+  villageRecoveryPanel.hidden=!eligible;
+  return eligible;
+}
 let villageBackupObjectUrl=null;
 let villageBackupFile=null;
 const villageBackupDownload=document.getElementById("village-backup-download");
@@ -31622,6 +31810,7 @@ function openVillageScreen(message=""){
   if(villageDungeonPanel)villageDungeonPanel.hidden=true;
   if(villageCompanionPanel)villageCompanionPanel.hidden=true;
   if(villageItemShopPanel)villageItemShopPanel.hidden=true;
+  if(villageRecoveryPanel)updateVillageRecoveryPanel();
   setVillageNotice(message);
   updateVillageDungeonAvailability();
   renderVillageOverview();
@@ -32878,6 +33067,7 @@ newGameButton.addEventListener("click",startNewGameFromTitle);
    input.click() from synthetic click/touchstart handlers: iOS Safari and
    embedded LINE browsers may reject that route for hidden file controls. */
 backupFileInput.addEventListener("change",handleBackupFileSelection);
+if(villageRecoveryFileInput)villageRecoveryFileInput.addEventListener("change",handleVillageRecoveryFileSelection);
 backupImportConfirmButton.addEventListener("click",()=>{
   if(!stagedPortableBackupData) return;
   finishPortableBackupImport(stagedPortableBackupData);
@@ -36997,7 +37187,7 @@ window.runSakuraV125InitialPopulationChecks=function(){
 window.runSakuraV128SaveSafetyChecks=function(){
   const results=[];
   const record=(name,pass,detail="")=>results.push({name,pass:!!pass,detail:String(detail)});
-  const keys=[SAVE_STORAGE_KEY,BACKUP_USAGE_STORAGE_KEY,CAMPAIGN_PROGRESS_STORAGE_KEY];
+  const keys=[SAVE_STORAGE_KEY,BACKUP_USAGE_STORAGE_KEY,BACKUP_RECOVERY_MARKER_STORAGE_KEY,CAMPAIGN_PROGRESS_STORAGE_KEY];
   const originals={};
   try{for(const key of keys)originals[key]=window.localStorage.getItem(key);}catch(error){return [{name:"localStorage available for save-safety tests",pass:false,detail:error?.name||"error"}];}
   const savedPending=pendingSaveData,savedRun=activeDungeonRunId,savedSeq=activeDungeonCheckpointSequence,
@@ -64136,6 +64326,18 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     finally{state.itemInstancesById=savedInstances;state.gearInstancesById=savedGear;}
     return {version:V227_VERSION,total:checks.length,passed:checks.filter(c=>c.pass).length,failed:checks.filter(c=>!c.pass),checks};
   };
+  window.getSakuraV229RecoveryDiagnostics=()=>({
+    version:"v0.229.0",
+    marker:readBackupRecoveryMarker(),
+    villageRecoveryPanel:{exists:!!villageRecoveryPanel,visible:!!villageRecoveryPanel&&!villageRecoveryPanel.hidden,
+      fileInputExists:!!villageRecoveryFileInput,fileInputDirectlyTappable:!!villageRecoveryFileInput&&
+        villageRecoveryFileInput.type==="file"&&!villageRecoveryFileInput.hidden&&getComputedStyle(villageRecoveryFileInput).display!=="none"&&
+        Number(getComputedStyle(villageRecoveryFileInput).opacity)>0},
+    recoveryRequiresExactActiveUnusedCheckpoint:true,
+    normalRunEndBlocksRecovery:true,
+    portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
+  });
+  console.info("Sakura v0.229.0 village-side interruption checkpoint recovery installed",window.getSakuraV229RecoveryDiagnostics());
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
