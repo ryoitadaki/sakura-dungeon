@@ -1,3 +1,4 @@
+<!-- v0.234.0: add a blocking emergency official dungeon backup when both autosave paths critically fail; allow repeatable restore even after village return. -->
 <!-- v0.232.0: move autosave status out of the dungeon layout into a fixed header icon, on-demand diagnostic overlay, and non-layout warning overlay. Preserve v0.231.0 autosave protections and no-rescue-after-village-return rules. -->
 <!-- v0.231.0: retain three verified IndexedDB autosave generations, request strict transaction durability when supported, refresh storage diagnostics, and strengthen lifecycle saves. Preserve v0.230.0 no-rescue-after-village-return rules. -->
 <!-- v0.225.0: adjust seven monster appearance intervals in the shared 1F-100F monster master; preserve all other monster data and encounter systems. -->
@@ -1531,7 +1532,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.233.0
+   Version: v0.234.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
@@ -1619,7 +1620,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.233.0";
+const VERSION = "v0.234.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -7356,7 +7357,9 @@ function createPortableBackupEnvelope(saveData,options={}){
   if(!validateSaveData(saveData)) return null;
   const exportedAt=new Date().toISOString();
   const isVillage=saveData.scene==="village";
-  const backupKind=isVillage?"official-village":"dungeon-interruption";
+  const requestedKind=options.backupKind;
+  const backupKind=requestedKind==="official-dungeon-emergency"&&!isVillage
+    ?"official-dungeon-emergency":(isVillage?"official-village":"dungeon-interruption");
   const backupId=typeof options.backupId==="string"&&options.backupId?options.backupId:createBackupToken("B");
   const runId=isVillage?null:(options.runId||saveData.dungeonRunId||activeDungeonRunId||createDungeonRunId());
   const checkpointSequence=isVillage?null:Math.max(1,Number.isInteger(options.checkpointSequence)?options.checkpointSequence:
@@ -7390,7 +7393,7 @@ function validatePortableBackup(envelope){
   if(typeof envelope.backupId!=="string"||!/^B_[A-Za-z0-9_-]{8,100}$/.test(envelope.backupId))return false;
   if(envelope.backupKind==="official-village"){
     if(envelope.saveData.scene!=="village"||envelope.runId!==undefined||envelope.checkpointSequence!==undefined)return false;
-  }else if(envelope.backupKind==="dungeon-interruption"){
+  }else if(envelope.backupKind==="dungeon-interruption"||envelope.backupKind==="official-dungeon-emergency"){
     if(envelope.saveData.scene!=="dungeon"||typeof envelope.runId!=="string"||
        !/^[A-Za-z0-9_-]{8,100}$/.test(envelope.runId)||
        !isIntegerInRange(envelope.checkpointSequence,1,1000000000))return false;
@@ -31861,6 +31864,19 @@ function finishPortableBackupImport(importRequest){
       data.dungeonCheckpointSequence=descriptor.checkpointSequence;
       activeDungeonRunId=descriptor.runId;
       activeDungeonCheckpointSequence=descriptor.checkpointSequence;
+    }else if(descriptor.backupKind==="official-dungeon-emergency"){
+      /* Emergency dungeon backups are formal, repeatable saves. They may be
+         restored after the original run was ended by a village return. Create
+         a fresh run identity so the old ended-run marker cannot reject the
+         restored expedition, and never consume the portable file. */
+      if(data.scene!=="dungeon")throw new Error("InvalidEmergencyDungeonBackup");
+      if(!endActiveDungeonRunForVillageRestore("emergency-formal-backup-import"))throw new Error("RunHistoryCommitFailed");
+      const restoredRunId=createDungeonRunId();
+      if(!ensureDungeonRunContext(restoredRunId,0))throw new Error("RunHistoryCommitFailed");
+      data.dungeonRunId=restoredRunId;
+      data.dungeonCheckpointSequence=0;
+      activeDungeonRunId=restoredRunId;
+      activeDungeonCheckpointSequence=0;
     }else{
       /* Official village files are repeatable. End an active dungeon run only
          after the replacement save has been written; rollback both keys if the
@@ -31874,12 +31890,14 @@ function finishPortableBackupImport(importRequest){
     lastAutosaveAt=data.savedAt||Date.now();
     lastAutosaveError="";
     lastAutosaveReason="portable-backup-import";
-    startButton.textContent=data.scene==="village"?"▶ 村から再開":"▶ 中断セーブから再開";
+    startButton.textContent=data.scene==="village"?"▶ 村から再開":(descriptor.backupKind==="official-dungeon-emergency"?"▶ 緊急正式セーブから再開":"▶ 中断セーブから再開");
     newGameButton.hidden=false;
     newGameButton.textContent="最初から";
     const resumeText=data.scene==="village"
       ? "正式セーブを復元しました。村の状態から再開できます。正式セーブは何度でも復元できます。"
-      : `中断セーブを復元しました。${getDungeonConfig(data.dungeonId).name} ${getDungeonFloorLabel(data.floor,data.dungeonId)}・${data.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
+      : descriptor.backupKind==="official-dungeon-emergency"
+        ? `緊急正式セーブを復元しました。${getDungeonConfig(data.dungeonId).name} ${getDungeonFloorLabel(data.floor,data.dungeonId)}・${data.turnCount}ターンから再開できます。この正式セーブは村への帰還後も何度でも復元できます。`
+        : `中断セーブを復元しました。${getDungeonConfig(data.dungeonId).name} ${getDungeonFloorLabel(data.floor,data.dungeonId)}・${data.turnCount}ターンから再開できます。この中断セーブファイルは使用済みになりました。`;
     stagedPortableBackupData=null;
     backupImportConfirm.hidden=true;
     placeBackupImportConfirmation("title");
@@ -31916,9 +31934,11 @@ function finishPortableBackupImport(importRequest){
     persistentCampaignProgressRevision=previousProgressRevision;
     const reason=(error?.message==="CheckpointClaimFailed"||error?.message==="RunHistoryCommitFailed")?"history-unavailable":
       error?.message==="AutosaveStorageWriteFailed"?"AutosaveStorageWriteFailed":"storage-unavailable";
-    const message=reason==="history-unavailable"
-      ?"中断セーブの使用履歴を確定できなかったため復元を中止しました。元のオートセーブは保護されています。"
-      :getBackupRestoreRejectionMessage(reason);
+    const message=reason==="history-unavailable"&&descriptor.backupKind==="official-dungeon-emergency"
+      ?"緊急正式セーブから冒険を再開するための履歴を保存できなかったため、復元を中止しました。ブラウザの保存領域を確認してください。"
+      :reason==="history-unavailable"
+        ?"中断セーブの使用履歴を確定できなかったため復元を中止しました。元のオートセーブは保護されています。"
+        :getBackupRestoreRejectionMessage(reason);
     stagedPortableBackupData=null;backupImportConfirm.hidden=true;placeBackupImportConfirmation("title");stagedPortableBackupSource="title";
     if(source==="title")showBackupImportError(message);else setBackupImportNotice(message,source);
     return {ok:false,reason};
@@ -31956,11 +31976,18 @@ function showPortableBackupImportConfirmation(importedData,descriptor,source="ti
   stagedPortableBackupData={data:importedData,descriptor,source};
   stagedPortableBackupSource=source;
   placeBackupImportConfirmation(source);
+  const importWarning=backupImportConfirm.querySelector(".backup-import-warning");
   if(descriptor.backupKind==="official-village"){
     backupImportSummary.textContent="正式セーブ（村）のバックアップです。何度でも復元できます。現在のブラウザ内セーブを置き換えますか？";
+    if(importWarning)importWarning.textContent="正式セーブは何度でも復元できます。復元すると現在のブラウザ内セーブが置き換わります。";
+  }else if(descriptor.backupKind==="official-dungeon-emergency"){
+    const dungeonName=getDungeonConfig(importedData.dungeonId).name;
+    backupImportSummary.textContent=`緊急正式セーブ：${dungeonName} ${getDungeonFloorLabel(importedData.floor,importedData.dungeonId)}・${importedData.turnCount}ターン。オートセーブ重大異常時に作成した正式セーブです。村へ帰還した後でも、何度でもこの冒険途中から復元できます。現在のセーブを置き換えますか？`;
+    if(importWarning)importWarning.textContent="このファイルは正式セーブです。復元回数の制限はありません。保存した時点より後の冒険進行は失われます。";
   }else{
     const dungeonName=getDungeonConfig(importedData.dungeonId).name;
     backupImportSummary.textContent=`中断セーブ：${dungeonName} ${getDungeonFloorLabel(importedData.floor,importedData.dungeonId)}（チェックポイント${descriptor.checkpointSequence}）。復元はこのブラウザで一度限りです。復元後、このファイルは使用済みになります。現在のセーブを置き換えますか？`;
+    if(importWarning)importWarning.textContent="中断セーブは復元を確定した時点で使用済みになります。キャンセルした場合は使用済みになりません。ブラウザのサイトデータ全体を消去すると復元履歴も失われます。";
   }
   backupImportConfirm.hidden=false;
   setBackupImportNotice("バックアップの種類と復元内容を確認してください。復元を確定するまでは中断セーブは使用済みになりません。",source);
@@ -66149,7 +66176,271 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
+/* v0.234.0: when both autosave copies critically fail during a dungeon run,
+   require a portable, repeatable official dungeon backup before allowing input. */
+(()=>{
+  const V234_VERSION="v0.234.0";
+  const V234_BACKUP_KIND="official-dungeon-emergency";
+  let v234EmergencyDialogActive=false;
+  let v234EmergencyBackup=null;
+  let v234EmergencyTransferStarted=false;
+  let v234EmergencyPromptScheduled=false;
+  let v234EmergencyReason="";
+  let v234EmergencyOpenCount=0;
+
+  const style=document.createElement("style");
+  style.id="v234-emergency-official-save-style";
+  style.textContent=`
+    #v234-emergency-save-dialog{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;
+      box-sizing:border-box;padding:max(16px,env(safe-area-inset-top)) 14px max(16px,env(safe-area-inset-bottom));
+      background:rgba(0,0,0,.92);-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);touch-action:manipulation;}
+    #v234-emergency-save-dialog[hidden]{display:none!important;}
+    #v234-emergency-save-panel{box-sizing:border-box;width:min(100%,390px);max-height:calc(var(--app-height,100vh) - 32px);overflow:auto;
+      padding:20px 17px;border:3px solid #efce83;border-radius:12px;background:linear-gradient(155deg,#4b2520,#1e1514 68%,#111827);
+      box-shadow:0 18px 60px #000;color:#fff;text-align:center;line-height:1.55;overscroll-behavior:contain;}
+    #v234-emergency-save-title{margin:0 0 12px;color:#ffe4a6;font-size:19px;line-height:1.35;}
+    #v234-emergency-save-reason{margin:0 0 12px;padding:10px;border:1px solid rgba(255,218,159,.42);border-radius:7px;
+      background:rgba(0,0,0,.24);color:#fff2df;font-size:12px;line-height:1.65;overflow-wrap:anywhere;}
+    #v234-emergency-save-progress{min-height:2.8em;margin:10px 0 12px;color:#ffe1a3;font-size:12px;line-height:1.55;}
+    #v234-emergency-save-actions{display:flex;flex-direction:column;gap:9px;}
+    #v234-emergency-share,#v234-emergency-download,#v234-emergency-confirm,#v234-emergency-retry{
+      display:flex;align-items:center;justify-content:center;box-sizing:border-box;width:100%;min-height:48px;padding:10px 12px;
+      border:2px solid #e5cf9e;border-radius:7px;background:linear-gradient(#70503a,#402b20);color:#fff4df;
+      font:inherit;font-size:13px;font-weight:bold;line-height:1.4;text-decoration:none;touch-action:manipulation;}
+    #v234-emergency-share{background:linear-gradient(#536c91,#2b3d60);}
+    #v234-emergency-download{background:linear-gradient(#6c5a32,#3f321c);}
+    #v234-emergency-confirm{background:linear-gradient(#8b6335,#59401f);border-color:#f3d18a;color:#fff4d5;}
+    #v234-emergency-confirm:disabled{opacity:.42;filter:grayscale(.7);}
+    #v234-emergency-retry{min-height:42px;background:linear-gradient(#493b32,#2b211c);font-size:12px;}
+    #v234-emergency-file-help{margin:10px 0 0;color:#d8d0bf;font-size:10px;line-height:1.55;}
+    @media(max-width:360px){#v234-emergency-save-panel{padding:16px 12px;}#v234-emergency-save-title{font-size:17px;}
+      #v234-emergency-share,#v234-emergency-download,#v234-emergency-confirm{min-height:46px;font-size:12px;}}
+  `;
+  document.head.appendChild(style);
+
+  const dialog=document.createElement("div");
+  dialog.id="v234-emergency-save-dialog";
+  dialog.hidden=true;
+  dialog.setAttribute("role","alertdialog");
+  dialog.setAttribute("aria-modal","true");
+  dialog.setAttribute("aria-labelledby","v234-emergency-save-title");
+  dialog.innerHTML=`
+    <section id="v234-emergency-save-panel">
+      <h2 id="v234-emergency-save-title">重大なオートセーブ異常</h2>
+      <p id="v234-emergency-save-reason">オートセーブが機能していないので強制的に正式なセーブを行います。</p>
+      <div id="v234-emergency-save-actions">
+        <button type="button" id="v234-emergency-share">共有メニューで正式セーブを保存</button>
+        <a id="v234-emergency-download" href="#" download>緊急正式セーブJSONを端末に保存</a>
+        <button type="button" id="v234-emergency-confirm" disabled>バックアップを保存したので冒険を続ける</button>
+        <button type="button" id="v234-emergency-retry">バックアップを作り直す</button>
+      </div>
+      <p id="v234-emergency-save-progress" role="status" aria-live="polite">バックアップを準備しています。</p>
+      <p id="v234-emergency-file-help">JSONの生成・検証・ダウンロード開始まではゲーム側で確認します。端末の「ファイル」への保存完了は自動判定できないため、保存後に確認ボタンを押してください。保存確認が済むまで、サクラ・仲間・敵のターン進行とゲーム操作を停止します。</p>
+    </section>`;
+  document.body.appendChild(dialog);
+
+  const reasonNode=dialog.querySelector("#v234-emergency-save-reason");
+  const progressNode=dialog.querySelector("#v234-emergency-save-progress");
+  const shareButton=dialog.querySelector("#v234-emergency-share");
+  const downloadLink=dialog.querySelector("#v234-emergency-download");
+  const confirmButton=dialog.querySelector("#v234-emergency-confirm");
+  const retryButton=dialog.querySelector("#v234-emergency-retry");
+
+  function v234SetProgress(message){if(progressNode)progressNode.textContent=String(message||"");}
+  function v234RevokeCurrentBackup(){
+    if(v234EmergencyBackup?.url){try{URL.revokeObjectURL(v234EmergencyBackup.url);}catch(_error){}}
+    v234EmergencyBackup=null;
+    v234EmergencyTransferStarted=false;
+    if(downloadLink){downloadLink.removeAttribute("href");downloadLink.removeAttribute("download");}
+    if(confirmButton)confirmButton.disabled=true;
+  }
+  function v234PrepareEmergencyBackup(){
+    v234RevokeCurrentBackup();
+    try{
+      if(state.scene!=="dungeon"||!gameStarted)throw new Error("ダンジョン冒険中の状態を取得できません。");
+      const snapshot=createSaveSnapshot();
+      if(!snapshot||!validateSaveData(snapshot))throw new Error("現在のダンジョン状態を正式セーブ用データとして検証できません。");
+      const runId=(typeof activeDungeonRunId==="string"&&/^[A-Za-z0-9_-]{8,100}$/.test(activeDungeonRunId))
+        ?activeDungeonRunId:createDungeonRunId();
+      const sequence=Math.max(1,Number.isInteger(activeDungeonCheckpointSequence)?activeDungeonCheckpointSequence:1);
+      const saveData={...snapshot,dungeonRunId:runId,dungeonCheckpointSequence:sequence};
+      if(!validateSaveData(saveData))throw new Error("緊急正式セーブの内容を検証できません。");
+      const backupId=createBackupToken("B");
+      const envelope=createPortableBackupEnvelope(saveData,{backupKind:V234_BACKUP_KIND,backupId,runId,checkpointSequence:sequence});
+      if(!envelope||!validatePortableBackup(envelope))throw new Error("正式バックアップのチェックサム検証に失敗しました。");
+      const serialized=JSON.stringify(envelope,null,2);
+      const blob=new Blob([serialized],{type:"application/json;charset=utf-8"});
+      if(!blob.size||blob.size>MAX_BACKUP_FILE_BYTES)throw new Error(`バックアップ容量が上限を超えています（${blob.size} bytes）。`);
+      const dungeonName=sanitizeBackupFilenamePart(getDungeonConfig(saveData.dungeonId).name);
+      const stamp=formatBackupFilenameTimestamp();
+      const filename=`正式セーブ_緊急_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_${sanitizeBackupFilenamePart(getDungeonFloorLabel(saveData.floor,saveData.dungeonId))}_${stamp}.json`;
+      const url=URL.createObjectURL(blob);
+      let file=null;
+      try{if(typeof File==="function")file=new File([blob],filename,{type:"application/json"});}catch(_error){file=null;}
+      if(!url)throw new Error("バックアップファイルの保存リンクを作成できません。");
+      v234EmergencyBackup={blob,file,filename,url,envelope,saveData,createdAt:Date.now()};
+      downloadLink.href=url;downloadLink.download=filename;downloadLink.hidden=false;
+      shareButton.hidden=!canSharePortableBackup(file);
+      confirmButton.disabled=true;
+      v234SetProgress(`正式セーブを作成し、内容とチェックサムを検証しました（${(blob.size/1024).toFixed(1)}KB）。端末へ保存してください。`);
+      return true;
+    }catch(error){
+      v234SetProgress(`バックアップを作成できませんでした。${error?.message||"保存データを確認してください。"}「バックアップを作り直す」を押して再試行してください。`);
+      if(shareButton)shareButton.hidden=true;
+      if(downloadLink){downloadLink.hidden=true;downloadLink.removeAttribute("href");downloadLink.removeAttribute("download");}
+      return false;
+    }
+  }
+  function v234OpenEmergencySave(reason="保存先2か所の検証に失敗"){
+    if(v234EmergencyDialogActive||state.scene!=="dungeon"||!gameStarted||state.runEscaped)return false;
+    v234EmergencyDialogActive=true;v234EmergencyOpenCount++;v234EmergencyReason=String(reason||lastAutosaveError||"重大なオートセーブ異常");
+    stopHold();
+    if(typeof v112FastWaitTurnResolution!=="undefined")v112FastWaitTurnResolution=false;
+    reasonNode.textContent=`オートセーブが機能していないので強制的に正式なセーブを行います。
+
+検知した異常：${v234EmergencyReason}${lastAutosaveError?`
+詳細：${lastAutosaveError}`:""}
+
+対象：${getDungeonConfig(state.dungeonId).name} ${getDungeonFloorLabel(state.floor,state.dungeonId)}・${state.turnCount}ターン`;
+    dialog.hidden=false;
+    v234SetProgress("緊急正式セーブを準備しています。");
+    const prepared=v234PrepareEmergencyBackup();
+    if(!prepared)confirmButton.disabled=true;
+    const initialFocus=shareButton.hidden?(downloadLink.hidden?retryButton:downloadLink):shareButton;
+    try{initialFocus?.focus({preventScroll:true});}catch(_error){try{initialFocus?.focus();}catch(__error){}}
+    return true;
+  }
+  function v234ScheduleEmergencySave(reason){
+    if(v234EmergencyDialogActive||v234EmergencyPromptScheduled||state.scene!=="dungeon"||!gameStarted||state.runEscaped)return;
+    v234EmergencyPromptScheduled=true;
+    const attempt=()=>{
+      if(!autosaveIntegrityBlocked){v234EmergencyPromptScheduled=false;return;}
+      if(state.scene!=="dungeon"||!gameStarted||state.runEscaped){v234EmergencyPromptScheduled=false;return;}
+      if(typeof pendingTurnResolution!=="undefined"&&pendingTurnResolution){setTimeout(attempt,35);return;}
+      v234EmergencyPromptScheduled=false;
+      v234OpenEmergencySave(reason);
+    };
+    setTimeout(attempt,0);
+  }
+
+  // The failed state is raised only after the primary and mirror autosave paths,
+  // or another required durable component such as the independent roster, fail.
+  const v234BaseUpdateAutosaveHealthIndicator=updateAutosaveHealthIndicator;
+  updateAutosaveHealthIndicator=function(stateName,detail=""){
+    const result=v234BaseUpdateAutosaveHealthIndicator(stateName,detail);
+    if(stateName==="failed"&&autosaveIntegrityBlocked){
+      v234ScheduleEmergencySave(detail||lastAutosaveError||"保存先の検証に失敗");
+    }
+    return result;
+  };
+
+  // While the modal is active, stop every input path (including keyboard and held touch)
+  // except the modal's own share/download/retry/confirmation controls.
+  const v234BlockedEvents=["pointerdown","pointerup","touchstart","touchend","click","keydown","keyup","keypress","contextmenu","wheel"];
+  for(const eventName of v234BlockedEvents){
+    window.addEventListener(eventName,event=>{
+      if(!v234EmergencyDialogActive)return;
+      const path=typeof event.composedPath==="function"?event.composedPath():[];
+      const inside=path.includes(dialog)||dialog.contains(event.target);
+      if(inside){
+        /* Arrow keys must never leak to the dungeon keyboard controller while
+           focus is on a modal button. Enter/Space remain available for native
+           activation of the modal's own controls. */
+        if(["keydown","keyup","keypress"].includes(eventName)&&
+           ["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Home","End","PageUp","PageDown","7","9","1","3"].includes(event.key)){
+          event.preventDefault();event.stopPropagation();
+          if(typeof event.stopImmediatePropagation==="function")event.stopImmediatePropagation();
+        }
+        return;
+      }
+      event.preventDefault();event.stopPropagation();
+      if(typeof event.stopImmediatePropagation==="function")event.stopImmediatePropagation();
+    },{capture:true,passive:false});
+  }
+  dialog.addEventListener("keydown",event=>{
+    if(event.key!=="Tab")return;
+    const focusable=[...dialog.querySelectorAll('button:not([disabled]):not([hidden]),a[href]:not([hidden])')]
+      .filter(node=>node.offsetWidth||node.offsetHeight||node.getClientRects().length);
+    if(!focusable.length){event.preventDefault();return;}
+    const first=focusable[0],last=focusable[focusable.length-1];
+    if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus({preventScroll:true});}
+    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus({preventScroll:true});}
+  });
+  /* The central turn gate is a second line of defense for keyboard, touch,
+     and programmatic movement paths that bypass individual DOM controls. */
+  const v234BaseConsumePlayerTurn=consumePlayerTurn;
+  consumePlayerTurn=function(...args){
+    if(v234EmergencyDialogActive)return null;
+    return v234BaseConsumePlayerTurn(...args);
+  };
+  window.addEventListener("beforeunload",event=>{
+    if(!v234EmergencyDialogActive)return;
+    event.preventDefault();event.returnValue="";
+  });
+
+  if(shareButton)shareButton.addEventListener("click",async()=>{
+    if(!v234EmergencyBackup?.file){v234SetProgress("共有用ファイルがありません。バックアップを作り直してください。");return;}
+    if(!canSharePortableBackup(v234EmergencyBackup.file)){v234SetProgress("このブラウザではファイル共有に対応していません。下のJSON保存リンクを使用してください。");return;}
+    shareButton.disabled=true;
+    v234SetProgress("共有メニューを開いています。「ファイルに保存」などを選択してください。");
+    try{
+      await navigator.share({files:[v234EmergencyBackup.file],title:`${GAME_TITLE} 緊急正式セーブ`,
+        text:"オートセーブ重大異常時の正式セーブです。端末のファイルに保存してください。タイトル画面の「バックアップから復元」から何度でも復元できます。"});
+      v234EmergencyTransferStarted=true;confirmButton.disabled=false;
+      v234SetProgress("共有メニューが終了しました。端末のファイルに保存できたことを確認してから、下の確認ボタンを押してください。");
+    }catch(error){
+      if(error?.name==="AbortError")v234SetProgress("共有はキャンセルされました。保存完了とは扱いません。下のJSON保存リンクから保存してください。");
+      else v234SetProgress(`共有を開始できませんでした（${error?.name||"ShareError"}）。下のJSON保存リンクから保存してください。`);
+    }finally{shareButton.disabled=false;}
+  });
+
+  if(downloadLink)downloadLink.addEventListener("click",event=>{
+    if(!v234EmergencyBackup?.url||downloadLink.href!==v234EmergencyBackup.url){event.preventDefault();v234SetProgress("保存リンクが無効です。バックアップを作り直してください。");return;}
+    v234EmergencyTransferStarted=true;confirmButton.disabled=false;
+    v234SetProgress("JSONのダウンロードを開始しました。端末の「ファイル」などに保存されたことを確認してから、下の確認ボタンを押してください。");
+  });
+
+  if(retryButton)retryButton.addEventListener("click",()=>{
+    if(!v234EmergencyDialogActive)return;
+    v234SetProgress("現在の冒険状態からバックアップを作り直しています。");
+    const ok=v234PrepareEmergencyBackup();
+    if(ok)reasonNode.textContent=`オートセーブが機能していないので強制的に正式なセーブを行います。
+
+検知した異常：${v234EmergencyReason}
+
+対象：${getDungeonConfig(state.dungeonId).name} ${getDungeonFloorLabel(state.floor,state.dungeonId)}・${state.turnCount}ターン`;
+  });
+
+  if(confirmButton)confirmButton.addEventListener("click",()=>{
+    if(!v234EmergencyDialogActive||!v234EmergencyBackup||!v234EmergencyTransferStarted||confirmButton.disabled)return;
+    v234EmergencyDialogActive=false;dialog.hidden=true;
+    // The portable formal save is now a confirmed recovery point. Allow the next
+    // action to attempt a fresh autosave; if it still fails, capture that new state
+    // and require another confirmed formal backup before further turn progression.
+    autosaveIntegrityBlocked=false;autosaveFallbackPending=false;
+    setMessage('<span class="sys">緊急正式セーブの端末保存を確認した。オートセーブの再検証を続ける。次の保存も失敗した場合は、再び正式セーブが必要になる。</span>');
+    updateAutosaveHealthIndicator("failed","緊急正式セーブ確認済み・オートセーブ復旧待ち");
+    render();
+  });
+
+  window.getSakuraV234EmergencySaveDiagnostics=()=>({version:V234_VERSION,active:v234EmergencyDialogActive,
+    promptScheduled:v234EmergencyPromptScheduled,openCount:v234EmergencyOpenCount,reason:v234EmergencyReason,
+    backupPrepared:!!v234EmergencyBackup,backupValidated:!!v234EmergencyBackup&&validatePortableBackup(v234EmergencyBackup.envelope),
+    transferStarted:v234EmergencyTransferStarted,confirmEnabled:!!confirmButton&&!confirmButton.disabled,
+    backupKind:V234_BACKUP_KIND,repeatable:true,restoreAfterVillageReturn:true,blocksInputWhileActive:v234EmergencyDialogActive,
+    emergencyPromptText:reasonNode?.textContent||"",downloadLinkReady:!!v234EmergencyBackup?.url&&downloadLink?.href===v234EmergencyBackup.url});
+
+  /* Cover a rare case where the first severe failure happened during early
+     startup before this layer was installed; dungeon entry will re-evaluate it. */
+  if(autosaveIntegrityBlocked&&state.scene==="dungeon"&&gameStarted)
+    v234ScheduleEmergencySave(lastAutosaveError||"起動時に重大なオートセーブ異常を検知");
+  console.info("Sakura v0.234.0 emergency official dungeon backup gate installed");
 })();
+
+})();
+
+
+
 
 
 
