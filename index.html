@@ -1527,9 +1527,11 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 <script>
 
 
+
+
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.232.0
+   Version: v0.233.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
@@ -1617,7 +1619,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.232.0";
+const VERSION = "v0.233.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -39441,7 +39443,7 @@ initializeAutosaveProtectionAtStartup().catch(error=>{
   refreshAutosaveStorageEstimate();
 });
 window.getSakuraV231AutosaveDiagnostics=()=>({
-  version:"v0.232.0",startupReady:autosaveStartupReady,revision:autosaveRevision,
+  version:"v0.233.0",startupReady:autosaveStartupReady,revision:autosaveRevision,
   localCopyStatus:autosaveLocalCopyStatus,indexedDbCopyStatus:autosaveIndexedDbCopyStatus,
   storagePersisted:autosaveStoragePersisted,storageEstimate:{...autosaveStorageEstimate},
   durabilityMode:autosaveDurabilityMode,historyCount:autosaveHistoryCount,maxGenerations:AUTOSAVE_IDB_MAX_GENERATIONS,
@@ -65183,11 +65185,973 @@ window.runSakuraV225MonsterAppearanceChecks = () => {
     normalRunEndBlocksRecovery:true,
     portableBackupFormatVersion:PORTABLE_BACKUP_FORMAT_VERSION
   });
-  console.info("Sakura v0.232.0 fixed autosave status icon, diagnostic overlay and layout-independent warnings installed");
+  /* v0.233.0 — independent companion roster protection + lower-overhead autosave + smoother actor interpolation. */
+const V233_VERSION="v0.233.0";
+const V233_COMPANION_ROSTER_STORAGE_KEY="sakura-dungeon-companion-roster-v1";
+const V233_COMPANION_ROSTER_IDB_KEY="companion-roster";
+const V233_FNV_ALGORITHM="fnv1a32-json-v1";
+let v233CompanionRosterRevision=0;
+let v233CompanionRosterPayload=null;
+let v233CompanionRosterSignature="";
+let v233RosterQuickSignature=null;
+let v233CompanionRosterReady=false;
+let v233CompanionRosterAuthoritative=false;
+let v233DungeonRosterMismatch=null;
+let v233CompanionRosterWriteQueue=Promise.resolve();
+let v233CampaignProgressSignature=null;
+let v233CampaignProgressCachedRevision=null;
+let v233CompanionRosterChecksum="";
+let v233WarehouseFastSignature=null;
+let v233LastSnapshotOmitInfo=null;
+let v233AutosaveMirrorInterval=5;
+let v233AutosaveLastSerializedBytes=0;
+let v233AutosaveSaveCount=0;
+let v233LocalMirrorScheduledRevision=0;
+let v233CurrentAutosaveReason="";
+let v233AutosaveTiming={validationMs:0,serializationMs:0,indexedDbCommitMs:0,lastTotalMs:0,lastSynchronousSaveMs:0};
+
+function v233FastChecksumText(text){
+  let hash=0x811c9dc5;
+  for(let i=0;i<text.length;i++){
+    hash^=text.charCodeAt(i);
+    hash=Math.imul(hash,0x01000193);
+  }
+  return (hash>>>0).toString(16).padStart(8,"0");
+}
+function v233StableCompanionRecord(record,index,group){
+  const normalized=normalizeCompanionRecord(record);
+  if(!normalized)return null;
+  const result={...normalized};
+  if(typeof result.companionId!=="string"||!result.companionId){
+    const existingId=typeof result.id==="string"&&result.id?result.id:null;
+    result.companionId=existingId||`companion-legacy-${v233FastChecksumText(`${result.speciesId}|${result.nickname||result.name||""}|${group}|${index}`)}`;
+  }
+  // A party returning to the Village is healed and has its temporary status cleared.
+  // Position, animation and floor-only state are deliberately not part of the roster.
+  result.hp=Number.isInteger(result.maxHp)&&result.maxHp>0?result.maxHp:result.hp;
+  result.hpRegenProgress=0;
+  result.statusEffects=[];result.statusEffectTurns={};result.statusEffectAppliedAt={};
+  for(const key of ["x","y","dir","motion","_v129VisualX","_v129VisualY","_v129VisualUpdatedAt",
+    "walkUntil","moveFromX","moveFromY","moveToX","moveToY","moveStartedAt","moveDurationMs",
+    "swapConsumedAtTurn","actionBudgetTurn","lastActionTurn","targetX","targetY"]){delete result[key];}
+  result.heldWands=normalizeMonsterHeldWands(result.heldWands);
+  result.faction="companion";result.hostile=false;result.isCompanion=true;
+  return result;
+}
+function v233MakeCompanionRosterPayload(companions,storage){
+  const active=(Array.isArray(companions)?companions:[]).slice(0,MAX_ACTIVE_COMPANIONS)
+    .map((record,index)=>v233StableCompanionRecord(record,index,"party")).filter(Boolean);
+  const stored=(Array.isArray(storage)?storage:[]).slice(0,MAX_PERSISTED_COMPANION_STORAGE)
+    .map((record,index)=>v233StableCompanionRecord(record,index,"storage")).filter(Boolean);
+  const seen=new Set();
+  const unique=[];
+  for(const list of [active,stored]){
+    for(const record of list){
+      const id=record.companionId||record.id;
+      if(id&&seen.has(id))continue;
+      if(id)seen.add(id);
+      unique.push({list,record});
+    }
+  }
+  const activeIds=new Set(active.map(record=>record.companionId||record.id));
+  return {
+    companions:unique.filter(entry=>activeIds.has(entry.record.companionId||entry.record.id)).map(entry=>entry.record),
+    companionStorage:unique.filter(entry=>!activeIds.has(entry.record.companionId||entry.record.id)).map(entry=>entry.record)
+  };
+}
+function v233RosterEnvelopeChecksum(payload,authoritative){
+  return checksumPortableData({authoritative:authoritative===true,payload});
+}
+function v233ValidateRosterEnvelope(envelope,expectedId=null){
+  if(!envelope||envelope.version!==1||typeof envelope.authoritative!=="boolean"||!Number.isSafeInteger(envelope.revision)||envelope.revision<1||
+     (expectedId&&envelope.id!==expectedId)||!envelope.payload||
+     !Array.isArray(envelope.payload.companions)||!Array.isArray(envelope.payload.companionStorage)||
+     envelope.payload.companions.length>MAX_ACTIVE_COMPANIONS||
+     envelope.payload.companionStorage.length>MAX_PERSISTED_COMPANION_STORAGE||
+     typeof envelope.checksum!=="string"||!/^[0-9a-f]{8}$/i.test(envelope.checksum))return false;
+  const ids=new Set();
+  for(const record of [...envelope.payload.companions,...envelope.payload.companionStorage]){
+    if(!isValidSavedCompanion(record))return false;
+    const id=record.companionId||record.id;
+    if(typeof id!=="string"||!id||ids.has(id))return false;
+    ids.add(id);
+  }
+  return v233RosterEnvelopeChecksum(envelope.payload,envelope.authoritative)===envelope.checksum.toLowerCase();
+}
+function v233MakeRosterEnvelope(payload,revision,authoritative=true){
+  const frozenPayload=JSON.parse(JSON.stringify(payload));
+  const isAuthoritative=authoritative===true;
+  return {id:V233_COMPANION_ROSTER_IDB_KEY,version:1,revision,updatedAt:Date.now(),
+    authoritative:isAuthoritative,checksum:v233RosterEnvelopeChecksum(frozenPayload,isAuthoritative),payload:frozenPayload};
+}
+function v233ReadLocalRosterEnvelope(){
+  try{
+    const raw=window.localStorage.getItem(V233_COMPANION_ROSTER_STORAGE_KEY);
+    if(!raw)return null;
+    const record=JSON.parse(raw);
+    return v233ValidateRosterEnvelope(record,V233_COMPANION_ROSTER_IDB_KEY)?record:null;
+  }catch(_error){return null;}
+}
+async function v233ReadIndexedRosterEnvelope(){
+  const db=await openAutosaveDatabase();
+  const tx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+  const done=indexedDbTransactionDone(tx);done.catch(()=>{});
+  const record=await idbRequestValue(tx.objectStore(AUTOSAVE_IDB_STORE).get(V233_COMPANION_ROSTER_IDB_KEY));
+  await done;
+  return v233ValidateRosterEnvelope(record,V233_COMPANION_ROSTER_IDB_KEY)?record:null;
+}
+function v233PersistRosterEnvelope(envelope){
+  let localOk=false,localReason="";
+  try{
+    const serialized=JSON.stringify(envelope);
+    window.localStorage.setItem(V233_COMPANION_ROSTER_STORAGE_KEY,serialized);
+    localOk=window.localStorage.getItem(V233_COMPANION_ROSTER_STORAGE_KEY)===serialized;
+    if(!localOk)localReason="companion-local-readback-mismatch";
+  }catch(error){localReason=error?.name||"companion-local-storage-failed";}
+  const idbPromise=queueAutosaveDatabaseWrite(async()=>{
+    const db=await openAutosaveDatabase();
+    const tx=createAutosaveReadwriteTransaction(db);
+    const done=indexedDbTransactionDone(tx);done.catch(()=>{});
+    tx.objectStore(AUTOSAVE_IDB_STORE).put(envelope);
+    await done;
+    const verify=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+    const verifyDone=indexedDbTransactionDone(verify);verifyDone.catch(()=>{});
+    const record=await idbRequestValue(verify.objectStore(AUTOSAVE_IDB_STORE).get(V233_COMPANION_ROSTER_IDB_KEY));
+    await verifyDone;
+    if(!v233ValidateRosterEnvelope(record,V233_COMPANION_ROSTER_IDB_KEY)||record.revision!==envelope.revision)
+      throw new Error("CompanionRosterVerifyMismatch");
+    return true;
+  }).then(()=>({ok:true})).catch(error=>({ok:false,reason:error?.name||error?.message||"IndexedDBError"}));
+  const promise=idbPromise.then(result=>({ok:localOk||result.ok,localOk,indexedDbOk:result.ok,reason:localReason||result.reason||null,revision:envelope.revision}));
+  v233CompanionRosterWriteQueue=promise.then(()=>{});
+  return {localOk,promise,localReason};
+}
+function v233AdoptImportedRosterIfUninitialized(saveData){
+  if(v233CompanionRosterAuthoritative||!saveData||!Array.isArray(saveData.companions)||!Array.isArray(saveData.companionStorage))return false;
+  // On a device that has never had a durable roster, the first imported formal
+  // backup is the legitimate source of the companions. Once an independent
+  // roster exists, it remains authoritative so an old backup cannot resurrect
+  // a companion that was formally dismissed later.
+  const payload=v233MakeCompanionRosterPayload(saveData.companions,saveData.companionStorage);
+  const signature=JSON.stringify(payload);
+  const revision=Math.max(1,v233CompanionRosterRevision+1);
+  const envelope=v233MakeRosterEnvelope(payload,revision);
+  v233CompanionRosterRevision=revision;
+  v233CompanionRosterPayload=payload;
+  v233CompanionRosterChecksum=envelope.checksum;
+  v233CompanionRosterSignature=signature;
+  v233CompanionRosterAuthoritative=true;
+  const saved=v233PersistRosterEnvelope(envelope);
+  if(!saved.localOk){
+    autosaveFallbackPending=true;
+    saved.promise.then(result=>{
+      if(!result.ok){autosaveIntegrityBlocked=true;updateAutosaveHealthIndicator("failed","正式バックアップからの仲間名簿保存に失敗");}
+      else autosaveFallbackPending=false;
+    });
+  }
+  return true;
+}
+function v233FindCompanionRecoveryTile(saveData,occupied){
+  const tiles=saveData?.tiles;
+  if(!Array.isArray(tiles))return null;
+  const player=saveData.player||{x:0,y:0};
+  const stairs=saveData.stairs||null;
+  const blocked=new Set(occupied);
+  if(stairs)blocked.add(`${stairs.x},${stairs.y}`);
+  const safe=(x,y)=>{
+    if(y<0||y>=tiles.length||x<0||x>=tiles[y].length)return false;
+    const tile=tiles[y][x];
+    if(tile!==TILE.ROOM&&tile!==TILE.CORRIDOR)return false;
+    if(blocked.has(`${x},${y}`))return false;
+    return true;
+  };
+  const offsets=[[0,-1],[1,0],[0,1],[-1,0],[-1,-1],[1,-1],[1,1],[-1,1]];
+  for(const [dx,dy] of offsets){const x=player.x+dx,y=player.y+dy;if(safe(x,y))return{x,y};}
+  const candidates=[];
+  for(let y=0;y<tiles.length;y++)for(let x=0;x<tiles[y].length;x++){
+    if(!safe(x,y))continue;
+    const distance=Math.abs(x-player.x)+Math.abs(y-player.y);
+    const roomPenalty=tiles[y][x]===TILE.ROOM?0:100000;
+    candidates.push({x,y,score:roomPenalty+distance*100+y*0.01+x*0.0001});
+  }
+  candidates.sort((a,b)=>a.score-b.score);
+  return candidates.length?{x:candidates[0].x,y:candidates[0].y}:null;
+}
+function v233BuildRecoveredDungeonCompanion(record,saveData,occupied){
+  const normalized=normalizeCompanionRecord({...record,hp:record.maxHp||record.baseStats?.maxHp,
+    hpRegenProgress:0,statusEffects:[],statusEffectTurns:{},statusEffectAppliedAt:{}});
+  if(!normalized)return null;
+  const spot=v233FindCompanionRecoveryTile(saveData,occupied);
+  if(!spot)return null;
+  normalized.x=spot.x;normalized.y=spot.y;normalized.dir="down";
+  normalized.motion=createActorMotionState(normalized.speciesId,performance.now());
+  normalized.faction="companion";normalized.hostile=false;normalized.isCompanion=true;
+  occupied.add(`${spot.x},${spot.y}`);
+  return normalized;
+}
+function v233ApplyRosterToSaveData(saveData){
+  if(!saveData||!v233CompanionRosterReady||!v233CompanionRosterPayload)return saveData;
+  v233AdoptImportedRosterIfUninitialized(saveData);
+  if(saveData.scene==="dungeon"){
+    // Reconcile the exact party/storage membership with the independent roster.
+    // Existing floor actors keep their live HP, statuses, coordinates and motion.
+    const savedParty=Array.isArray(saveData.companions)?saveData.companions:[];
+    const savedStorage=Array.isArray(saveData.companionStorage)?saveData.companionStorage:[];
+    const partyById=new Map(),storageById=new Map();
+    for(const record of savedParty){const id=record?.companionId||record?.id;if(id)partyById.set(id,record);}
+    for(const record of savedStorage){const id=record?.companionId||record?.id;if(id)storageById.set(id,record);}
+    const occupied=new Set();
+    const addOccupied=list=>{for(const record of list||[])if(Number.isInteger(record?.x)&&Number.isInteger(record?.y))occupied.add(`${record.x},${record.y}`);};
+    addOccupied([saveData.player,saveData.stairs]);addOccupied(saveData.monsters);addOccupied(savedParty);
+    for(const list of [saveData.floorItems,saveData.floorGold,saveData.floorTraps,saveData.shopCarpetTiles])addOccupied(list);
+    const nextParty=[];const nextStorage=[];const missing=[];const overflow=[];
+    for(const rosterRecord of v233CompanionRosterPayload.companions){
+      const id=rosterRecord.companionId||rosterRecord.id;
+      let existing=partyById.get(id);
+      if(existing){
+        // The roster is authoritative for long-term progression; preserve floor state.
+        const merged={...rosterRecord,...existing};
+        for(const key of ["level","experience","growthType","baseStats","traits","heldWands","nickname","name","speciesName","strength","defense","evasion","luck","maxHp"]){
+          if(rosterRecord[key]!==undefined)merged[key]=Array.isArray(rosterRecord[key])?rosterRecord[key].slice():
+            (rosterRecord[key]&&typeof rosterRecord[key]==="object"?{...rosterRecord[key]}:rosterRecord[key]);
+        }
+        merged.companionId=id;merged.faction="companion";merged.hostile=false;merged.isCompanion=true;
+        nextParty.push(merged);continue;
+      }
+      const recovered=v233BuildRecoveredDungeonCompanion(rosterRecord,saveData,occupied);
+      if(recovered){nextParty.push(recovered);missing.push(id);continue;}
+      overflow.push({...rosterRecord});
+    }
+    // Members explicitly transferred to storage are not left active in an old floor save.
+    for(const rosterRecord of v233CompanionRosterPayload.companionStorage){
+      const id=rosterRecord.companionId||rosterRecord.id;
+      const saved=storageById.get(id)||partyById.get(id);
+      const stored=normalizeCompanionRecord({...rosterRecord,hp:rosterRecord.maxHp,
+        hpRegenProgress:0,statusEffects:[],statusEffectTurns:{},statusEffectAppliedAt:{}});
+      if(stored){stored.companionId=id;stored.faction="companion";stored.hostile=false;stored.isCompanion=true;delete stored.x;delete stored.y;delete stored.motion;nextStorage.push(stored);}
+    }
+    // If a floor has no safe tile, retain the ally in reserve rather than discard it.
+    for(const record of overflow){if(nextStorage.length>=MAX_PERSISTED_COMPANION_STORAGE)break;
+      const stored=normalizeCompanionRecord({...record,hp:record.maxHp,hpRegenProgress:0,statusEffects:[]});
+      if(stored){stored.faction="companion";stored.hostile=false;stored.isCompanion=true;delete stored.x;delete stored.y;delete stored.motion;nextStorage.push(stored);missing.push(stored.companionId||stored.id);}
+    }
+    saveData.companions=nextParty.slice(0,MAX_ACTIVE_COMPANIONS);
+    saveData.companionStorage=nextStorage.slice(0,MAX_PERSISTED_COMPANION_STORAGE);
+    v233DungeonRosterMismatch=missing.length?{recoveredIds:missing,saveRevision:saveData.autosaveRevision||null,rosterRevision:v233CompanionRosterRevision}:null;
+  }else{
+    saveData.companions=v233CompanionRosterPayload.companions.map(record=>({...record,heldWands:normalizeMonsterHeldWands(record.heldWands)}));
+    saveData.companionStorage=v233CompanionRosterPayload.companionStorage.map(record=>({...record,heldWands:normalizeMonsterHeldWands(record.heldWands)}));
+    v233DungeonRosterMismatch=null;
+  }
+  saveData.companionRosterRevision=v233CompanionRosterRevision;
+  return saveData;
+}
+function v233ApplyRosterToState(){
+  if(!v233CompanionRosterReady||!v233CompanionRosterPayload)return false;
+  const restore=list=>list.map(record=>{
+    const companion=normalizeCompanionRecord({...record,hp:record.maxHp,hpRegenProgress:0,
+      statusEffects:[],statusEffectTurns:{},statusEffectAppliedAt:{}});
+    if(!companion)return null;
+    companion.hp=companion.maxHp;companion.hpRegenProgress=0;
+    companion.statusEffects=[];companion.statusEffectTurns={};companion.statusEffectAppliedAt={};
+    companion.faction="companion";companion.hostile=false;companion.isCompanion=true;
+    delete companion.x;delete companion.y;delete companion.motion;
+    return companion;
+  }).filter(Boolean);
+  state.companions=restore(v233CompanionRosterPayload.companions).slice(0,MAX_ACTIVE_COMPANIONS);
+  state.companionStorage=restore(v233CompanionRosterPayload.companionStorage).slice(0,MAX_PERSISTED_COMPANION_STORAGE);
+  return true;
+}
+function v233RosterSourceFromLegacy(){
+  const progress=readPersistentCampaignProgress();
+  if(pendingSaveData&&Array.isArray(pendingSaveData.companions)&&Array.isArray(pendingSaveData.companionStorage)){
+    const saveRevision=isIntegerInRange(pendingSaveData.campaignProgressRevision,0,Number.MAX_SAFE_INTEGER)
+      ?pendingSaveData.campaignProgressRevision:0;
+    const profileIsAtLeastAsNew=progress.status==="valid"&&progress.data.revision>=saveRevision;
+    // Normal dungeon-turn snapshots deliberately omit the reserve list. When that
+    // marker is present, recover the full list from the persistent campaign profile.
+    if(profileIsAtLeastAsNew&&(pendingSaveData.companionRosterRevision!==undefined||
+       (pendingSaveData.scene==="dungeon"&&pendingSaveData.companionStorage.length===0)))
+      return v233MakeCompanionRosterPayload(progress.data.companions,progress.data.companionStorage);
+    return v233MakeCompanionRosterPayload(pendingSaveData.companions,pendingSaveData.companionStorage);
+  }
+  if(progress.status==="valid")return v233MakeCompanionRosterPayload(progress.data.companions,progress.data.companionStorage);
+  return v233MakeCompanionRosterPayload(state.companions||[],state.companionStorage||[]);
+}
+async function v233LoadCompanionRoster(){
+  let local=v233ReadLocalRosterEnvelope(),indexed=null;
+  try{indexed=await v233ReadIndexedRosterEnvelope();}catch(error){console.warn("独立仲間名簿のIndexedDB読み込みに失敗しました",error);}
+  let chosen=null;
+  if(local&&indexed)chosen=indexed.revision>local.revision?indexed:local;
+  else chosen=indexed||local;
+  let initialSaveOk=true;
+  let hasLegacyAuthority=false;
+  if(!chosen){
+    const hasPendingSource=!!(pendingSaveData&&Array.isArray(pendingSaveData.companions)&&Array.isArray(pendingSaveData.companionStorage));
+    const legacyProgress=readPersistentCampaignProgress();
+    const hasProfileSource=legacyProgress.status==="valid";
+    const hasRuntimeCompanions=(state.companions||[]).length>0||(state.companionStorage||[]).length>0;
+    hasLegacyAuthority=hasPendingSource||hasProfileSource||hasRuntimeCompanions;
+    const payload=v233RosterSourceFromLegacy();
+    const revision=1;
+    chosen=v233MakeRosterEnvelope(payload,revision,hasLegacyAuthority||payload.companions.length>0||payload.companionStorage.length>0);
+    const stored=v233PersistRosterEnvelope(chosen);
+    const result=await stored.promise;
+    initialSaveOk=result.ok;
+    if(!result.ok)console.error("仲間名簿の初回独立保存に失敗しました",result);
+  }else{
+    const localMatches=local&&local.revision===chosen.revision&&local.checksum===chosen.checksum;
+    const idbMatches=indexed&&indexed.revision===chosen.revision&&indexed.checksum===chosen.checksum;
+    if(!localMatches){
+      try{window.localStorage.setItem(V233_COMPANION_ROSTER_STORAGE_KEY,JSON.stringify(chosen));}catch(_error){}
+    }
+    if(!idbMatches){
+      const dbCopy={...chosen,id:V233_COMPANION_ROSTER_IDB_KEY};
+      queueAutosaveDatabaseWrite(async()=>{
+        const db=await openAutosaveDatabase();const tx=createAutosaveReadwriteTransaction(db);
+        const done=indexedDbTransactionDone(tx);done.catch(()=>{});tx.objectStore(AUTOSAVE_IDB_STORE).put(dbCopy);await done;
+      }).catch(error=>console.warn("仲間名簿の予備コピー更新に失敗しました",error));
+    }
+  }
+  v233CompanionRosterRevision=chosen.revision;
+  v233CompanionRosterAuthoritative=!!(local?.authoritative===true||indexed?.authoritative===true||
+    hasLegacyAuthority||chosen.payload.companions.length>0||chosen.payload.companionStorage.length>0);
+  v233CompanionRosterPayload=v233MakeCompanionRosterPayload(chosen.payload.companions,chosen.payload.companionStorage);
+  v233CompanionRosterChecksum=chosen.checksum;
+  v233CompanionRosterSignature=initialSaveOk?JSON.stringify(v233CompanionRosterPayload):"";
+  v233RosterQuickSignature=null;
+  v233CompanionRosterReady=true;
+  if(pendingSaveData)v233ApplyRosterToSaveData(pendingSaveData);
+  // Keep the legacy campaign profile in sync, but never let it override the independent roster.
+  v233CampaignProgressSignature=null;
+  return true;
+}
+function v233BuildQuickRosterSignature(){
+  const transientKeys=new Set(["x","y","dir","motion","_v129VisualX","_v129VisualY","_v129VisualUpdatedAt",
+    "walkUntil","moveFromX","moveFromY","moveToX","moveToY","moveStartedAt","moveDurationMs",
+    "swapConsumedAtTurn","actionBudgetTurn","lastActionTurn","targetX","targetY","hp","hpRegenProgress",
+    "statusEffects","statusEffectTurns","statusEffectAppliedAt"]);
+  // Only the four active companions are copied shallowly. All durable fields are
+  // included so a newly added growth/equipment attribute cannot silently be skipped.
+  const active=(Array.isArray(state.companions)?state.companions:[]).map((record,index)=>{
+    const durable={};
+    if(record&&typeof record==="object")for(const key of Object.keys(record))if(!transientKeys.has(key))durable[key]=record[key];
+    if(!durable.companionId&&!durable.id)durable.companionId=`${durable.speciesId||"?"}-${index}`;
+    return durable;
+  });
+  // Reserve members are not modified during dungeon turns. Their ID sequence is enough
+  // to detect recruitment/release/transfer without cloning all 200 records each turn.
+  const storedIds=(Array.isArray(state.companionStorage)?state.companionStorage:[]).map((record,index)=>
+    record?.companionId||record?.id||`${record?.speciesId||"?"}-${index}`);
+  return JSON.stringify([active,storedIds]);
+}
+function v233PersistCompanionRosterFromState(reason="autosave"){
+  if(!Array.isArray(state.companions)||!Array.isArray(state.companionStorage))return {changed:false,localOk:true,promise:Promise.resolve({ok:true})};
+  const quickSignature=v233BuildQuickRosterSignature();
+  if(String(reason).startsWith("turn")&&quickSignature===v233RosterQuickSignature){
+    return {changed:false,localOk:true,promise:Promise.resolve({ok:true,unchanged:true,quick:true})};
+  }
+  const payload=v233MakeCompanionRosterPayload(state.companions,state.companionStorage);
+  const signature=JSON.stringify(payload);
+  if(signature===v233CompanionRosterSignature){v233RosterQuickSignature=quickSignature;return {changed:false,localOk:true,promise:Promise.resolve({ok:true,unchanged:true})};}
+  const revision=Math.max(0,v233CompanionRosterRevision)+1;
+  const envelope=v233MakeRosterEnvelope(payload,revision,true);
+  v233CompanionRosterRevision=revision;v233CompanionRosterPayload=payload;v233CompanionRosterReady=true;v233CompanionRosterAuthoritative=true;
+  v233CampaignProgressSignature=null;
+  const saved=v233PersistRosterEnvelope(envelope);
+  const commitSignature=()=>{v233CompanionRosterChecksum=envelope.checksum;v233CompanionRosterSignature=signature;v233RosterQuickSignature=quickSignature;};
+  if(saved.localOk)commitSignature();
+  else saved.promise.then(result=>{if(result.ok)commitSignature();});
+  if(!saved.localOk){
+    autosaveFallbackPending=true;
+    updateAutosaveHealthIndicator("checking","仲間名簿の予備保存を確認中");
+  }
+  saved.promise.then(result=>{
+    if(!result.ok){autosaveIntegrityBlocked=true;updateAutosaveHealthIndicator("failed","仲間モンスターの独立保存に失敗");}
+  });
+  return {changed:true,localOk:saved.localOk,promise:saved.promise,revision,reason};
+}
+
+const v233BaseSaveCompanionRoster=saveCompanionRoster;
+saveCompanionRoster=function(reason="companion-roster"){
+  // Commit a changed roster synchronously to its independent local mirror before
+  // the larger Village / dungeon save pipeline begins.
+  v233PersistCompanionRosterFromState(`${reason}-precommit`);
+  const result=v233BaseSaveCompanionRoster(reason);
+  return result;
+};
+
+// The current campaign profile is only rewritten when durable party data changes.
+const v233BasePersistCampaignProgress=persistCampaignProgressFromSaveData;
+persistCampaignProgressFromSaveData=function(saveData){
+  if(!saveData||typeof saveData!=="object")return v233BasePersistCampaignProgress(saveData);
+  if(v233CurrentAutosaveReason==="turn"&&v233CampaignProgressSignature!==null&&Number.isSafeInteger(v233CampaignProgressCachedRevision)){
+    saveData.campaignProgressRevision=v233CampaignProgressCachedRevision;
+    persistentCampaignProgressRevision=Math.max(persistentCampaignProgressRevision,v233CampaignProgressCachedRevision);
+    return {ok:true,revision:v233CampaignProgressCachedRevision,unchanged:true};
+  }
+  // The turn snapshot omits the large reserve array. Its current canonical copy
+  // is included in the smaller campaign profile, and the independent roster is
+  // additionally stored in localStorage + IndexedDB.
+  const progressData=v233CurrentAutosaveReason==="turn"&&v233CompanionRosterReady
+    ?{...saveData,companionStorage:v233CompanionRosterPayload.companionStorage.map(record=>({...record}))}
+    :saveData;
+  const payload=v233MakeCompanionRosterPayload(progressData.companions||[],progressData.companionStorage||[]);
+  const projection={clearedDungeonIds:normalizeClearedDungeonIds(progressData.clearedDungeonIds||[]),
+    companions:payload.companions,companionStorage:payload.companionStorage,
+    goldenPotRewardClaimed:progressData.goldenPotRewardClaimed===true};
+  const signature=JSON.stringify(projection);
+  if(v233CampaignProgressSignature===null){
+    const current=readPersistentCampaignProgress();
+    if(current.status==="valid"){
+      const currentPayload=v233MakeCompanionRosterPayload(current.data.companions,current.data.companionStorage);
+      v233CampaignProgressSignature=JSON.stringify({clearedDungeonIds:normalizeClearedDungeonIds(current.data.clearedDungeonIds||[]),
+        companions:currentPayload.companions,companionStorage:currentPayload.companionStorage,
+        goldenPotRewardClaimed:current.data.goldenPotRewardClaimed===true});
+      v233CampaignProgressCachedRevision=current.data.revision;
+    }
+  }
+  if(v233CampaignProgressSignature===signature&&Number.isSafeInteger(v233CampaignProgressCachedRevision)){
+    saveData.campaignProgressRevision=v233CampaignProgressCachedRevision;
+    persistentCampaignProgressRevision=Math.max(persistentCampaignProgressRevision,v233CampaignProgressCachedRevision);
+    return {ok:true,revision:v233CampaignProgressCachedRevision,unchanged:true};
+  }
+  const result=v233BasePersistCampaignProgress(progressData);
+  if(result.ok){v233CampaignProgressSignature=signature;v233CampaignProgressCachedRevision=result.revision;saveData.campaignProgressRevision=result.revision;}
+  return result;
+};
+
+const v233BaseMergePersistentCampaign=mergePersistentCampaignProgressIntoSaveData;
+mergePersistentCampaignProgressIntoSaveData=function(data){
+  const merged=v233BaseMergePersistentCampaign(data);
+  return v233ApplyRosterToSaveData(merged);
+};
+const v233BaseRestoreCampaignIntoState=restorePersistentCampaignProgressIntoState;
+restorePersistentCampaignProgressIntoState=function(){
+  const result=v233BaseRestoreCampaignIntoState();
+  if(v233CompanionRosterReady)v233ApplyRosterToState();
+  return result||v233CompanionRosterReady;
+};
+
+// Persist durable roster changes after the legacy save path has completed its own mutations.
+const v233BaseCreateSaveSnapshot=createSaveSnapshot;
+createSaveSnapshot=function(){
+  // Reserve companions do not act or change during an ordinary dungeon turn.
+  // Avoid cloning up to 1,000 reserve records into every turn snapshot; the full
+  // roster is committed separately and in the persistent campaign profile.
+  const omitReserve=v233CurrentAutosaveReason==="turn"&&state.scene==="dungeon"&&v233CompanionRosterReady;
+  const originalReserve=state.companionStorage;
+  v233LastSnapshotOmitInfo={reason:v233CurrentAutosaveReason,scene:state.scene,ready:v233CompanionRosterReady,omitReserve,originalLength:Array.isArray(originalReserve)?originalReserve.length:-1};
+  let snapshot;
+  if(omitReserve)state.companionStorage=[];
+  try{snapshot=v233BaseCreateSaveSnapshot();}
+  finally{if(omitReserve)state.companionStorage=originalReserve;}
+  if(snapshot&&v233CompanionRosterReady){
+    v233LastSnapshotOmitInfo.snapshotStorageLength=Array.isArray(snapshot.companionStorage)?snapshot.companionStorage.length:-1;
+    snapshot.companionRosterRevision=v233CompanionRosterRevision;
+    if(omitReserve)snapshot.companionStorage=[];
+  }
+  return snapshot;
+};
+const v233BaseCreateVillageSaveSnapshot=createVillageSaveSnapshot;
+createVillageSaveSnapshot=function(){
+  const snapshot=v233BaseCreateVillageSaveSnapshot();
+  if(snapshot&&v233CompanionRosterReady)snapshot.companionRosterRevision=v233CompanionRosterRevision;
+  return snapshot;
+};
+
+const v233BaseAutoSaveGame=autoSaveGame;
+autoSaveGame=function(reason="turn"){
+  const previousReason=v233CurrentAutosaveReason;
+  v233CurrentAutosaveReason=String(reason||"autosave");
+  // The turn resolver has already completed deaths, recruitment and party/storage moves
+  // before calling autoSaveGame. One roster snapshot is therefore sufficient.
+  const roster=v233PersistCompanionRosterFromState(`${reason}-main-save`);
+  let saveResult=false;
+  const synchronousStartedAt=performance.now();
+  try{saveResult=v233BaseAutoSaveGame(reason);}
+  finally{v233AutosaveTiming.lastSynchronousSaveMs=performance.now()-synchronousStartedAt;v233CurrentAutosaveReason=previousReason;}
+  if(!roster.changed||roster.localOk)return saveResult;
+  const basePromise=lastAutosaveCommitPromise||Promise.resolve({ok:saveResult});
+  const combined=Promise.all([Promise.resolve(basePromise),roster.promise]).then(([save,ally])=>{
+    const ok=!!save?.ok&&!!ally?.ok;
+    autosaveFallbackPending=false;autosaveIntegrityBlocked=!ok;
+    if(ok)updateAutosaveHealthIndicator("dual");
+    else updateAutosaveHealthIndicator("failed","オートセーブまたは仲間名簿の保存に失敗");
+    return {ok,localOk:!!save?.localOk,indexedDbOk:!!save?.indexedDbOk,companionRosterOk:!!ally?.ok,revision:autosaveRevision};
+  });
+  lastAutosaveCommitPromise=combined;autosaveFallbackPending=true;
+  return false;
+};
+const v233BaseSaveVillageGame=saveVillageGame;
+saveVillageGame=function(reason="village-save",withBackup=false){
+  // Queue the independent roster first; the main snapshot is written afterwards.
+  const roster=v233PersistCompanionRosterFromState(`${reason}-precommit`);
+  const result=v233BaseSaveVillageGame(reason,withBackup);
+  if(roster.changed&&!roster.localOk){
+    roster.promise.then(outcome=>{if(!outcome.ok)setVillageNotice("仲間モンスターの独立保存に失敗しました。ブラウザの保存領域を確認してください。");});
+  }
+  return result;
+};
+
+// The warehouse is cross-run data and normally does not change during a dungeon turn.
+// Avoid serializing and rewriting its potentially large item list on every autosave.
+const v233BaseSavePersistentWarehouse=savePersistentWarehouse;
+savePersistentWarehouse=function(items=state.warehouseItems,gold=state.warehouseGold){
+  // Warehouse data cannot change during an ordinary dungeon turn. Every explicit
+  // deposit/withdraw/sale outside that path still uses the original complete serializer.
+  if(v233CurrentAutosaveReason==="turn")return true;
+  return v233BaseSavePersistentWarehouse(items,gold);
+};
+
+// Clearing or restarting an ordinary autosave must never delete the independent companion roster
+// or per-run ended/active markers. Only the three rolling autosave generations are removed.
+clearAutosaveIndexedDbRecords=function(){
+  return queueAutosaveDatabaseWrite(async()=>{
+    const db=await openAutosaveDatabase();
+    const tx=createAutosaveReadwriteTransaction(db);const done=indexedDbTransactionDone(tx);done.catch(()=>{});
+    const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+    for(const key of ["latest","previous-1","previous-2","run-status"])store.delete(key);
+    await done;autosaveHistoryCount=0;return true;
+  }).catch(()=>false);
+};
+
+// Faster JSON checksum for in-browser autosaves; portable JSON backups keep their legacy checksum.
+const v233BaseReadLocalAutosaveMetadata=readLocalAutosaveMetadata;
+readLocalAutosaveMetadata=function(data){
+  try{
+    const raw=window.localStorage.getItem(AUTOSAVE_META_STORAGE_KEY);
+    if(!raw)return {ok:true,revision:0,legacy:true};
+    const meta=JSON.parse(raw);
+    if(meta?.version===2&&meta.checksumAlgorithm===V233_FNV_ALGORITHM&&
+       isIntegerInRange(meta.revision,1,Number.MAX_SAFE_INTEGER)&&typeof meta.checksum==="string"&&
+       /^[0-9a-f]{8}$/i.test(meta.checksum)){
+      const serialized=window.localStorage.getItem(SAVE_STORAGE_KEY);
+      if(typeof serialized!=="string"||v233FastChecksumText(serialized)!==meta.checksum.toLowerCase())return {ok:false,reason:"integrity"};
+      return {ok:true,revision:meta.revision,legacy:false,checksum:meta.checksum.toLowerCase(),algorithm:V233_FNV_ALGORITHM};
+    }
+  }catch(error){return {ok:false,reason:error?.name||"metadata-invalid"};}
+  return v233BaseReadLocalAutosaveMetadata(data);
+};
+const v233BaseWriteLocalAutosaveRecord=writeLocalAutosaveRecord;
+writeLocalAutosaveRecord=function(serialized,meta){
+  if(meta?.version===2&&meta.checksumAlgorithm===V233_FNV_ALGORITHM){
+    try{
+      window.localStorage.setItem(SAVE_STORAGE_KEY,serialized);
+      window.localStorage.setItem(AUTOSAVE_META_STORAGE_KEY,JSON.stringify(meta));
+      const readback=window.localStorage.getItem(SAVE_STORAGE_KEY),metaReadback=window.localStorage.getItem(AUTOSAVE_META_STORAGE_KEY);
+      if(readback!==serialized||!metaReadback)return {ok:false,reason:"readback-mismatch"};
+      const verifiedMeta=JSON.parse(metaReadback);
+      if(verifiedMeta.version!==2||verifiedMeta.revision!==meta.revision||verifiedMeta.checksum!==meta.checksum||
+         v233FastChecksumText(readback)!==meta.checksum)return {ok:false,reason:"verification-failed"};
+      return {ok:true};
+    }catch(error){return {ok:false,reason:error?.name||"StorageError",error};}
+  }
+  return v233BaseWriteLocalAutosaveRecord(serialized,meta);
+};
+
+const v233BaseValidateIndexedAutosave=validateIndexedDbAutosaveRecord;
+validateIndexedDbAutosaveRecord=function(record,expectedId=null){
+  if(record?.checksumAlgorithm!==V233_FNV_ALGORITHM)return v233BaseValidateIndexedAutosave(record,expectedId);
+  const allowedIds=["latest","previous-1","previous-2"];
+  if(!record||!allowedIds.includes(record.id)||(expectedId&&record.id!==expectedId)||record.version!==1||
+     !isIntegerInRange(record.revision,1,Number.MAX_SAFE_INTEGER)||typeof record.checksum!=="string"||
+     !/^[0-9a-f]{8}$/i.test(record.checksum)||!record.data||!validateSaveData(record.data))return false;
+  try{return v233FastChecksumText(JSON.stringify(record.data))===record.checksum.toLowerCase();}catch(_error){return false;}
+};
+
+// Only the latest and immediately previous record are needed to rotate three generations.
+writeAutosaveIndexedDbRecord=async function(record){
+  if(!record||record.id!=="latest")throw new Error("InvalidAutosaveRecordId");
+  const db=await openAutosaveDatabase();
+  const tx=createAutosaveReadwriteTransaction(db);const done=indexedDbTransactionDone(tx);done.catch(()=>{});
+  const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+  const archive=record.reason!=="turn"||record.revision%v233AutosaveMirrorInterval===0;
+  await new Promise((resolve,reject)=>{
+    let latest=null,previous1=null,remaining=archive?2:1,settled=false;
+    const fail=error=>{if(settled)return;settled=true;try{tx.abort();}catch(_error){}reject(error);};
+    const validHeader=item=>{
+      if(!item||!["latest","previous-1","previous-2"].includes(item.id)||item.version!==1||
+         !isIntegerInRange(item.revision,1,Number.MAX_SAFE_INTEGER)||typeof item.checksum!=="string")return false;
+      if(typeof item.dataJson==="string"){
+        if(v233FastChecksumText(item.dataJson)!==item.checksum.toLowerCase())return false;
+        try{return validateSaveData(JSON.parse(item.dataJson));}catch(_error){return false;}
+      }
+      return !!item.data&&validateSaveData(item.data);
+    };
+    const finish=()=>{
+      if(settled||remaining!==0)return;
+      try{
+        if(validHeader(latest)&&latest.revision>record.revision)throw new Error("StaleAutosaveRevision");
+        if(validHeader(latest)&&latest.revision===record.revision&&latest.checksum!==record.checksum)
+          throw new Error("AutosaveRevisionConflict");
+        if(archive&&validHeader(latest)&&latest.revision<record.revision){
+          if(validHeader(previous1))store.put({...previous1,id:"previous-2"});
+          store.put({...latest,id:"previous-1"});
+        }
+        store.put(record);settled=true;resolve(true);
+      }catch(error){fail(error);}
+    };
+    const reqLatest=store.get("latest");
+    reqLatest.onsuccess=()=>{latest=reqLatest.result||null;remaining--;finish();};
+    reqLatest.onerror=()=>fail(reqLatest.error||new Error("IndexedDBLatestReadFailed"));
+    if(archive){
+      const reqPrevious=store.get("previous-1");
+      reqPrevious.onsuccess=()=>{previous1=reqPrevious.result||null;remaining--;finish();};
+      reqPrevious.onerror=()=>fail(reqPrevious.error||new Error("IndexedDBPreviousReadFailed"));
+    }
+  });
+  await done;
+  const verify=db.transaction(AUTOSAVE_IDB_STORE,"readonly");const verifyDone=indexedDbTransactionDone(verify);verifyDone.catch(()=>{});
+  const verified=await idbRequestValue(verify.objectStore(AUTOSAVE_IDB_STORE).get("latest"));
+  await verifyDone;
+  if(!verified||verified.id!=="latest"||verified.revision!==record.revision||verified.checksum!==record.checksum)
+    throw new Error("IndexedDBVerifyMismatch");
+  autosaveHistoryCount=Math.min(AUTOSAVE_IDB_MAX_GENERATIONS,
+    Math.max(1,Number.isInteger(autosaveHistoryCount)?autosaveHistoryCount:1)+(archive?1:0));
+  return true;
+};
+
+function v233ScheduleLocalAutosaveMirror(serialized,meta){
+  const revision=meta.revision;
+  v233LocalMirrorScheduledRevision=Math.max(v233LocalMirrorScheduledRevision,revision);
+  const run=()=>{
+    if(revision!==autosaveRevision||revision!==v233LocalMirrorScheduledRevision)return;
+    const result=writeLocalAutosaveRecord(serialized,meta);
+    autosaveLocalCopyStatus=result.ok?"valid":"failed";
+    if(!result.ok)lastAutosaveError=result.reason||"LocalMirrorFailed";
+    renderAutosaveDiagnosticsUI();
+  };
+  if(typeof window.requestIdleCallback==="function")window.requestIdleCallback(run,{timeout:1500});
+  else setTimeout(run,180);
+}
+
+persistAutosaveSnapshotCopies=function(snapshot,reason="autosave"){
+  const operationStartedAt=performance.now();
+  const validationStartedAt=performance.now();
+  const snapshotValid=!!snapshot&&validateSaveData(snapshot);
+  v233AutosaveTiming.validationMs=performance.now()-validationStartedAt;
+  if(!snapshotValid){
+    const failed=Promise.resolve({ok:false,localOk:false,indexedDbOk:false,reason:"invalid-snapshot",revision:autosaveRevision});
+    lastAutosaveCommitPromise=failed;autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+    updateAutosaveHealthIndicator("failed","保存データを検証できません");
+    return {localOk:false,revision:autosaveRevision,promise:failed,localReason:"invalid-snapshot"};
+  }
+  let serialized;
+  const serializationStartedAt=performance.now();
+  try{serialized=JSON.stringify(snapshot);v233AutosaveTiming.serializationMs=performance.now()-serializationStartedAt;}catch(error){
+    const failed=Promise.resolve({ok:false,localOk:false,indexedDbOk:false,reason:"serialize-failed",revision:autosaveRevision});
+    lastAutosaveCommitPromise=failed;autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+    updateAutosaveHealthIndicator("failed","保存データの変換に失敗");
+    return {localOk:false,revision:autosaveRevision,promise:failed,localReason:"serialize-failed"};
+  }
+  const revision=++autosaveRevision;
+  const checksum=v233FastChecksumText(serialized);
+  const meta={version:2,checksumAlgorithm:V233_FNV_ALGORITHM,revision,checksum,
+    savedAt:Number.isFinite(snapshot.savedAt)?snapshot.savedAt:Date.now(),reason:String(reason||"autosave").slice(0,80)};
+  v233AutosaveLastSerializedBytes=serialized.length*2;v233AutosaveSaveCount++;
+  const mirrorDue=reason!=="turn"||revision%v233AutosaveMirrorInterval===0;
+  const immediateMirror=reason!=="turn"||autosaveLocalCopyStatus==="empty"||autosaveLocalCopyStatus==="unknown"||
+    autosaveIndexedDbCopyStatus!=="valid";
+  const deferMirror=reason==="turn"&&mirrorDue&&!immediateMirror;
+  let localResult;
+  if(immediateMirror){
+    localResult=writeLocalAutosaveRecord(serialized,meta);
+    autosaveLocalCopyStatus=localResult.ok?"valid":"failed";
+  }else{
+    localResult={ok:false,skipped:true,reason:"mirror-deferred"};
+    if(["valid","stale"].includes(autosaveLocalCopyStatus))autosaveLocalCopyStatus="stale";
+  }
+  const indexedRecord={id:"latest",version:1,checksumAlgorithm:V233_FNV_ALGORITHM,revision,checksum,
+    savedAt:meta.savedAt,reason:meta.reason,dataJson:serialized};
+  const indexedStartedAt=performance.now();
+  const indexedPromise=queueAutosaveDatabaseWrite(()=>writeAutosaveIndexedDbRecord(indexedRecord))
+    .then(()=>({ok:true}))
+    .catch(error=>({ok:false,reason:error?.name||error?.message||"IndexedDBError"}));
+  const commitPromise=indexedPromise.then(async indexedResult=>{
+    v233AutosaveTiming.indexedDbCommitMs=performance.now()-indexedStartedAt;
+    v233AutosaveTiming.lastTotalMs=performance.now()-operationStartedAt;
+    autosaveIndexedDbCopyStatus=indexedResult.ok?"valid":"failed";
+    if(!indexedResult.ok&&!localResult.ok){
+      // If the asynchronous primary store failed, synchronously promote this exact snapshot to the mirror.
+      const fallbackMeta={...meta,reason:`fallback-${meta.reason}`};
+      const fallback=writeLocalAutosaveRecord(serialized,fallbackMeta);
+      if(fallback.ok){localResult={ok:true};autosaveLocalCopyStatus="valid";}
+      else localResult={...fallback,ok:false};
+    }else if(indexedResult.ok&&deferMirror){
+      // The IndexedDB commit is already durable. Mirror to localStorage during idle time,
+      // never making the player wait for a synchronous multi-megabyte write.
+      v233ScheduleLocalAutosaveMirror(serialized,meta);
+    }
+    const ok=!!localResult.ok||!!indexedResult.ok;
+    autosaveFallbackPending=false;autosaveIntegrityBlocked=!ok;
+    if(ok){
+      lastAutosaveError="";
+      const health=localResult.ok&&indexedResult.ok?"dual":"partial";
+      const detail=localResult.ok&&!indexedResult.ok?"localStorageのみ正常":(!localResult.ok&&indexedResult.ok?"IndexedDB最新・localStorageは予備更新待ち":"");
+      updateAutosaveHealthIndicator(health,detail);
+    }else{
+      updateAutosaveHealthIndicator("failed","保存先2か所とも検証に失敗");
+      lastAutosaveError=localResult.reason||indexedResult.reason||"StorageError";
+      console.error("オートセーブを2か所に保存できませんでした。",{local:localResult.reason,indexedDB:indexedResult.reason,reason});
+    }
+    return {ok,localOk:!!localResult.ok,indexedDbOk:!!indexedResult.ok,
+      reason:localResult.reason||indexedResult.reason||null,revision};
+  });
+  lastAutosaveCommitPromise=commitPromise;
+  if(!localResult.ok){
+    autosaveFallbackPending=true;
+    updateAutosaveHealthIndicator("checking",localResult.skipped?"IndexedDBの保存結果を確認中":"予備保存の結果を確認中");
+  }else updateAutosaveHealthIndicator("partial","IndexedDBを検証中");
+  return {localOk:!!localResult.ok,revision,promise:commitPromise,localReason:localResult.reason||null};
+};
+
+
+const v233BaseRenderAutosaveDiagnosticsUI=renderAutosaveDiagnosticsUI;
+renderAutosaveDiagnosticsUI=function(){
+  v233BaseRenderAutosaveDiagnosticsUI();
+  if(autosaveLocalCopyStatus==="stale"&&autosaveIndexedDbCopyStatus==="valid"){
+    updateAutosaveDiagnosticField("autosave-diag-local","正常（予備コピー・更新待ち）");
+    const warning=document.getElementById("autosave-warning-overlay");
+    const highUsage=autosaveStorageEstimate.status==="valid"&&Number.isFinite(autosaveStorageEstimate.percent)&&autosaveStorageEstimate.percent>=90;
+    if(warning&&!autosaveIntegrityBlocked&&autosaveIndexedDbCopyStatus==="valid"&&!highUsage)warning.hidden=true;
+  }
+};
+
+// Treat the older local mirror as a valid backup while IndexedDB has the newest verified generation.
+autosaveHealthLabel=function(){
+  if(autosaveIntegrityBlocked)return "保存失敗：次のターンを停止中";
+  const localValid=["valid","stale"].includes(autosaveLocalCopyStatus);
+  const indexedValid=autosaveIndexedDbCopyStatus==="valid";
+  if(indexedValid&&autosaveLocalCopyStatus==="stale")return "二重保存・正常（localStorage予備）";
+  if(localValid&&indexedValid)return "二重保存・正常";
+  if(autosaveLocalCopyStatus==="failed"&&autosaveIndexedDbCopyStatus==="failed")return "保存失敗：両方の保存先で異常";
+  if(localValid!==indexedValid||autosaveLocalCopyStatus==="failed"||autosaveIndexedDbCopyStatus==="failed")return "1か所のみ正常／要確認";
+  if(!autosaveStartupReady)return "保存状態を確認中";
+  return "保存データを確認中";
+};
+autosaveStatusVisualState=function(){
+  const highUsage=autosaveStorageEstimate.status==="valid"&&Number.isFinite(autosaveStorageEstimate.percent)&&autosaveStorageEstimate.percent>=90;
+  const localValid=["valid","stale"].includes(autosaveLocalCopyStatus);
+  const indexedValid=autosaveIndexedDbCopyStatus==="valid";
+  if(autosaveIntegrityBlocked||(autosaveLocalCopyStatus==="failed"&&autosaveIndexedDbCopyStatus==="failed"))return "failed";
+  if(autosaveLocalCopyStatus==="failed"||autosaveIndexedDbCopyStatus==="failed"||(!localValid&&!indexedValid)||highUsage||autosaveStoragePersisted===false)return "warning";
+  if(indexedValid&&localValid)return "dual";
+  return "checking";
+};
+
+// Startup roster loading is asynchronous, but title actions cannot begin until the independent roster is ready.
+const v233RosterLoadPromise=(async()=>{
+  try{
+    while(!autosaveStartupReady)await new Promise(resolve=>setTimeout(resolve,20));
+    await v233LoadCompanionRoster();
+    if(pendingSaveData)v233ApplyRosterToSaveData(pendingSaveData);
+    if(!pendingSaveData){
+      const profile=readPersistentCampaignProgress();
+      if(profile.status==="valid"){
+        profile.data.companions=v233CompanionRosterPayload.companions.map(record=>({...record}));
+        profile.data.companionStorage=v233CompanionRosterPayload.companionStorage.map(record=>({...record}));
+      }
+    }
+    return true;
+  }catch(error){
+    console.error("独立仲間名簿の初期化に失敗しました",error);
+    v233CompanionRosterReady=false;
+    return false;
+  }
+})();
+function v233GateTitleAction(button,legacyAction){
+  if(!button)return;
+  button.addEventListener("click",event=>{
+    if(v233CompanionRosterReady)return;
+    event.preventDefault();event.stopImmediatePropagation();button.disabled=true;
+    v233RosterLoadPromise.then(ok=>{
+      button.disabled=false;
+      if(ok)legacyAction();
+      else if(saveStatusText)saveStatusText.textContent="仲間モンスターの保存情報を確認できません。再読み込みして再試行してください。";
+    });
+  },true);
+}
+v233GateTitleAction(startButton,startGame);
+v233GateTitleAction(newGameButton,startNewGameFromTitle);
+
+// Sakura also participates in camera interpolation. Repeated steps begin at the currently rendered point.
+const v233BaseStartActorStep=v129StartActorStepBase;
+startActorStep=function(motion,now=performance.now(),actor=null){
+  const movingActor=actor||(motion&&state.player&&motion===state.player.motion?state.player:null);
+  if(movingActor&&Number.isFinite(movingActor.x)&&Number.isFinite(movingActor.y)&&motion){
+    let visual=null;
+    if(motion.mode==="walk"&&Number.isFinite(motion.moveStartedAt)&&Number.isFinite(motion.moveDurationMs)&&
+       motion.moveDurationMs>0&&now<motion.moveStartedAt+motion.moveDurationMs){
+      visual=v129ActorVisualPosition(movingActor,now);
+    }
+    const fromX=visual&&Number.isFinite(visual.x)?visual.x:
+      (Number.isFinite(movingActor._v129VisualX)?movingActor._v129VisualX:
+        (Number.isFinite(motion.moveToX)?motion.moveToX:movingActor.x));
+    const fromY=visual&&Number.isFinite(visual.y)?visual.y:
+      (Number.isFinite(movingActor._v129VisualY)?movingActor._v129VisualY:
+        (Number.isFinite(motion.moveToY)?motion.moveToY:movingActor.y));
+    motion.moveFromX=fromX;motion.moveFromY=fromY;
+    motion.moveToX=movingActor.x;motion.moveToY=movingActor.y;
+    motion.moveStartedAt=now;
+    motion.moveDurationMs=getActorMotionProfile(motion.profileKey).walkCycleMs;
+  }
+  if(movingActor?._v155ChargeArmed===true&&Number.isInteger(movingActor._v155ChargeX)&&Number.isInteger(movingActor._v155ChargeY)&&
+     (movingActor.x!==movingActor._v155ChargeX||movingActor.y!==movingActor._v155ChargeY)){
+    movingActor._v155ChargeArmed=false;movingActor._v155ChargeX=null;movingActor._v155ChargeY=null;
+  }
+  return v233BaseStartActorStep(motion,now,actor);
+};
+
+
+/* v0.233 performance hardening: keep the serialized save payload as a string in IndexedDB.
+   This avoids cloning thousands of nested JS properties for each ordinary turn. */
+const v233BaseReadAutosaveIndexedDbRecords=readAutosaveIndexedDbRecords;
+readAutosaveIndexedDbRecords=async function(){
+  const db=await openAutosaveDatabase();
+  const tx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+  const txDone=indexedDbTransactionDone(tx);txDone.catch(()=>{});
+  const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+  const keys=["latest","previous-1","previous-2","run-status"];
+  const rawValues=await Promise.all(keys.map(key=>idbRequestValue(store.get(key))));
+  await txDone;
+  const rawById={};keys.forEach((key,index)=>rawById[key]=rawValues[index]);
+  const hydrate=record=>{
+    if(!record)return null;
+    if(typeof record.dataJson==="string"){
+      try{
+        if(v233FastChecksumText(record.dataJson)!==String(record.checksum||"").toLowerCase())return null;
+        const data=JSON.parse(record.dataJson);
+        if(!validateSaveData(data))return null;
+        return {...record,data};
+      }catch(_error){return null;}
+    }
+    return validateIndexedDbAutosaveRecord(record)?record:null;
+  };
+  const records=["latest","previous-1","previous-2"].map(key=>hydrate(rawById[key])).filter(Boolean);
+  autosaveHistoryCount=records.length;
+  const runIds=[...new Set(records.map(record=>record.data?.scene==="dungeon"?record.data.dungeonRunId:null)
+    .filter(runId=>typeof runId==="string"&&runId.length>0))];
+  const statusByRunId={};
+  if(runIds.length){
+    const statusTx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+    const statusTxDone=indexedDbTransactionDone(statusTx);statusTxDone.catch(()=>{});
+    const statusStore=statusTx.objectStore(AUTOSAVE_IDB_STORE);
+    const statusRecords=await Promise.all(runIds.map(runId=>idbRequestValue(statusStore.get(`run-status:${runId}`))));
+    await statusTxDone;
+    runIds.forEach((runId,index)=>{
+      const statusRecord=statusRecords[index];
+      if(statusRecord&&statusRecord.runId===runId&&["active","ended"].includes(statusRecord.status))statusByRunId[runId]=statusRecord;
+    });
+  }
+  const legacyStatus=rawById["run-status"];
+  const latest=records.find(record=>record.id==="latest")||null;
+  if(latest?.data?.scene==="dungeon"&&legacyStatus?.runId===latest.data.dungeonRunId&&!statusByRunId[legacyStatus.runId])
+    statusByRunId[legacyStatus.runId]=legacyStatus;
+  const latestRunId=latest?.data?.scene==="dungeon"?latest.data.dungeonRunId:null;
+  return {latest,previous1:records.find(record=>record.id==="previous-1")||null,
+    previous2:records.find(record=>record.id==="previous-2")||null,records,
+    status:latestRunId?statusByRunId[latestRunId]||null:null,statusByRunId};
+};
+
+/* Preserve compatibility with old object-based IndexedDB generations. */
+validateIndexedDbAutosaveRecord=function(record,expectedId=null){
+  const allowedIds=["latest","previous-1","previous-2"];
+  if(!record||!allowedIds.includes(record.id)||(expectedId&&record.id!==expectedId)||record.version!==1||
+     !isIntegerInRange(record.revision,1,Number.MAX_SAFE_INTEGER)||typeof record.checksum!=="string"||
+     !/^[0-9a-f]{8}$/i.test(record.checksum))return false;
+  if(typeof record.dataJson==="string"){
+    try{return v233FastChecksumText(record.dataJson)===record.checksum.toLowerCase()&&validateSaveData(JSON.parse(record.dataJson));}
+    catch(_error){return false;}
+  }
+  if(!record.data||!validateSaveData(record.data))return false;
+  try{return record.checksumAlgorithm===V233_FNV_ALGORITHM
+    ?v233FastChecksumText(JSON.stringify(record.data))===record.checksum.toLowerCase()
+    :checksumPortableData(record.data)===record.checksum.toLowerCase();}
+  catch(_error){return false;}
+};
+
+/* A transaction-complete event confirms ordinary turn writes. Read-after-write verification is
+   retained for every checkpoint/archive generation and every non-turn save. */
+writeAutosaveIndexedDbRecord=async function(record){
+  if(!record||record.id!=="latest"||!(typeof record.dataJson==="string"||record.data))throw new Error("InvalidAutosaveRecord");
+  const db=await openAutosaveDatabase();
+  const tx=createAutosaveReadwriteTransaction(db);const done=indexedDbTransactionDone(tx);done.catch(()=>{});
+  const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+  const archive=record.reason!=="turn"||record.revision%v233AutosaveMirrorInterval===0;
+  await new Promise((resolve,reject)=>{
+    let latest=null,previous1=null,remaining=archive?2:1,settled=false;
+    const fail=error=>{if(settled)return;settled=true;try{tx.abort();}catch(_error){}reject(error);};
+    const validHeader=item=>{
+      if(!item||!["latest","previous-1","previous-2"].includes(item.id)||item.version!==1||
+         !isIntegerInRange(item.revision,1,Number.MAX_SAFE_INTEGER)||typeof item.checksum!=="string")return false;
+      if(typeof item.dataJson==="string"){
+        if(v233FastChecksumText(item.dataJson)!==item.checksum.toLowerCase())return false;
+        try{return validateSaveData(JSON.parse(item.dataJson));}catch(_error){return false;}
+      }
+      return !!item.data&&validateSaveData(item.data);
+    };
+    const finish=()=>{
+      if(settled||remaining!==0)return;
+      try{
+        if(validHeader(latest)&&latest.revision>record.revision)throw new Error("StaleAutosaveRevision");
+        if(validHeader(latest)&&latest.revision===record.revision&&latest.checksum!==record.checksum)
+          throw new Error("AutosaveRevisionConflict");
+        if(archive&&validHeader(latest)&&latest.revision<record.revision){
+          if(validHeader(previous1))store.put({...previous1,id:"previous-2"});
+          store.put({...latest,id:"previous-1"});
+        }
+        store.put(record);settled=true;resolve(true);
+      }catch(error){fail(error);}
+    };
+    const reqLatest=store.get("latest");
+    reqLatest.onsuccess=()=>{latest=reqLatest.result||null;remaining--;finish();};
+    reqLatest.onerror=()=>fail(reqLatest.error||new Error("IndexedDBLatestReadFailed"));
+    if(archive){
+      const reqPrevious=store.get("previous-1");
+      reqPrevious.onsuccess=()=>{previous1=reqPrevious.result||null;remaining--;finish();};
+      reqPrevious.onerror=()=>fail(reqPrevious.error||new Error("IndexedDBPreviousReadFailed"));
+    }
+  });
+  await done;
+  if(archive){
+    const verify=db.transaction(AUTOSAVE_IDB_STORE,"readonly");const verifyDone=indexedDbTransactionDone(verify);verifyDone.catch(()=>{});
+    const verified=await idbRequestValue(verify.objectStore(AUTOSAVE_IDB_STORE).get("latest"));
+    await verifyDone;
+    const samePayload=typeof record.dataJson==="string"?verified?.dataJson===record.dataJson:
+      verified?.checksum===record.checksum;
+    if(!verified||verified.id!=="latest"||verified.revision!==record.revision||verified.checksum!==record.checksum||!samePayload)
+      throw new Error("IndexedDBVerifyMismatch");
+  }
+  autosaveHistoryCount=Math.min(AUTOSAVE_IDB_MAX_GENERATIONS,
+    Math.max(1,Number.isInteger(autosaveHistoryCount)?autosaveHistoryCount:1)+(archive?1:0));
+  return true;
+};
+
+window.getSakuraV233Diagnostics=()=>({
+  version:V233_VERSION,
+  companionRoster:{ready:v233CompanionRosterReady,revision:v233CompanionRosterRevision,
+    partyCount:v233CompanionRosterPayload?.companions?.length||0,storageCount:v233CompanionRosterPayload?.companionStorage?.length||0,
+    independentStorage:true,authoritative:v233CompanionRosterAuthoritative,dungeonMismatch:v233DungeonRosterMismatch,
+    quickFingerprintReady:v233RosterQuickSignature!==null,lastSnapshotOmit:v233LastSnapshotOmitInfo,
+    localStorageKey:V233_COMPANION_ROSTER_STORAGE_KEY,indexedDbKey:V233_COMPANION_ROSTER_IDB_KEY,
+    checksumValid:!!v233CompanionRosterPayload&&v233RosterEnvelopeChecksum(v233CompanionRosterPayload,v233CompanionRosterAuthoritative)===v233CompanionRosterChecksum},
+  autosave:{mirrorIntervalTurns:v233AutosaveMirrorInterval,saveCount:v233AutosaveSaveCount,
+    lastSerializedBytes:v233AutosaveLastSerializedBytes,localStatus:autosaveLocalCopyStatus,indexedDbStatus:autosaveIndexedDbCopyStatus,timing:{...v233AutosaveTiming},idbFormat:"serialized-json",companionStorageOmittedOnRegularDungeonTurns:true,
+    pendingIdleMirrorRevision:v233LocalMirrorScheduledRevision,
+    fastChecksum:V233_FNV_ALGORITHM,legacyPortableChecksumPreserved:true},
+  movement:{playerInterpolated:true,continuousStepStartsAtCurrentVisualPosition:true,
+    sharedActorsUseSameInterpolation:true,turnTimingUnchanged:true}
+});
+console.info("Sakura v0.233.0 independent companion roster, lighter autosave and smoother movement installed");
+
+  console.info("Sakura v0.232.0 autosave status icon, diagnostic overlay and layout-independent warnings retained");
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
 })();
+
+
 
 
 
