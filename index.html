@@ -1,4 +1,5 @@
-<!-- v0.235.0: harden emergency official backup generation, recover broken share/download links, normalize snapshot metadata, and retain previous verified backups on retry failure. -->
+<!-- v0.236.0: if the live dungeon snapshot cannot be validated, export the newest checksum-valid autosave from the same active run as a repeatable emergency formal backup; clearly disclose rollback position. -->
+<!-- v0.235.0: harden emergency official backup generation, normalization, file sharing and download-link recovery. -->
 <!-- v0.234.0: add a blocking emergency official dungeon backup when both autosave paths critically fail; allow repeatable restore even after village return. -->
 <!-- v0.232.0: move autosave status out of the dungeon layout into a fixed header icon, on-demand diagnostic overlay, and non-layout warning overlay. Preserve v0.231.0 autosave protections and no-rescue-after-village-return rules. -->
 <!-- v0.231.0: retain three verified IndexedDB autosave generations, request strict transaction durability when supported, refresh storage diagnostics, and strengthen lifecycle saves. Preserve v0.230.0 no-rescue-after-village-return rules. -->
@@ -1533,7 +1534,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.235.0
+   Version: v0.236.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
@@ -1621,7 +1622,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.235.0";
+const VERSION = "v0.236.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -65474,6 +65475,10 @@ function v233ApplyRosterToSaveData(saveData){
   saveData.companionRosterRevision=v233CompanionRosterRevision;
   return saveData;
 }
+/* Narrow bridge for emergency formal backup export in the following save layer.
+   It applies the same authoritative party/storage reconciliation used by normal loads. */
+window.__SAKURA_APPLY_COMPANION_ROSTER_TO_SAVE_DATA__=saveData=>v233ApplyRosterToSaveData(saveData);
+window.__SAKURA_COMPANION_ROSTER_IS_READY__=()=>v233CompanionRosterReady===true;
 function v233ApplyRosterToState(){
   if(!v233CompanionRosterReady||!v233CompanionRosterPayload)return false;
   const restore=list=>list.map(record=>{
@@ -65988,6 +65993,7 @@ const v233RosterLoadPromise=(async()=>{
     return false;
   }
 })();
+window.__SAKURA_COMPANION_ROSTER_READY_PROMISE__=v233RosterLoadPromise;
 function v233GateTitleAction(button,legacyAction){
   if(!button)return;
   button.addEventListener("click",event=>{
@@ -66177,10 +66183,11 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
-/* v0.235.0: harden emergency formal backup generation, normalization, file sharing and download-link recovery;
-   require a portable, repeatable official dungeon backup before allowing input. */
+/* v0.236.0: when the live dungeon snapshot cannot be validated, build the
+   repeatable emergency formal backup from the newest verified autosave generation
+   belonging to the same still-active run. Never revive another or ended run. */
 (()=>{
-  const V234_VERSION="v0.235.0";
+  const V234_VERSION="v0.236.0";
   const V234_BACKUP_KIND="official-dungeon-emergency";
   let v234EmergencyDialogActive=false;
   let v234EmergencyBackup=null;
@@ -66188,6 +66195,14 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   let v234EmergencyPromptScheduled=false;
   let v234EmergencyReason="";
   let v234EmergencyOpenCount=0;
+  let v234EmergencyFallbackInfo=null;
+  let v234EmergencyPreparing=false;
+  const V234_FNV_ALGORITHM="fnv1a32-json-v1";
+  function v234FastChecksumText(text){
+    let hash=0x811c9dc5;
+    for(let i=0;i<text.length;i++){hash^=text.charCodeAt(i);hash=Math.imul(hash,0x01000193);}
+    return (hash>>>0).toString(16).padStart(8,"0");
+  }
 
   const style=document.createElement("style");
   style.id="v234-emergency-official-save-style";
@@ -66376,33 +66391,156 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
     return hints.length?`（確認箇所：${[...new Set(hints)].join("・")}）`:"（マップ・敵・道具・装備などの整合性を確認してください）";
   }
 
-  function v234BuildEmergencySaveData(){
-    let snapshot;
-    try{snapshot=createSaveSnapshot();}
-    catch(error){throw new Error(`現在の冒険状態を読み取れません（${error?.message||"SnapshotError"}）。「バックアップを作り直す」で再試行してください。`);}
-    if(!snapshot||snapshot.scene!=="dungeon")throw new Error("ダンジョンの地図・冒険状態がまだ確定していません。少し待って「バックアップを作り直す」を押してください。");
-    if(validateSaveData(snapshot))return snapshot;
-
-    // First use the game's own migration/normalization rules. This repairs
-    // legacy counters, potion instances, floor metadata and companion records.
+  function v234EmergencyPrepareValidSnapshot(snapshot){
+    if(!snapshot||snapshot.scene!=="dungeon")return null;
+    if(validateSaveData(snapshot))return v234CloneJson(snapshot);
     let normalized=null;
     try{normalized=normalizeSaveData(v234CloneJson(snapshot));}catch(_error){normalized=null;}
     if(normalized&&validateSaveData(normalized))return normalized;
-
-    // Then repair only the exact per-item identity links that can be safely
-    // inferred from the current inventory + instance registry. All other live
-    // state (map, actors, equipment effects and quantities) is preserved.
     let repaired=normalized||v234CloneJson(snapshot);
     try{repaired=v234RepairEmergencyItemInstanceLinks(repaired);}catch(_error){}
     if(repaired&&validateSaveData(repaired))return repaired;
-
-    // One final normalization after identity repair lets current game rules
-    // rebuild derived instance metadata without touching the running state.
     try{
       const finalData=normalizeSaveData(v234CloneJson(repaired));
       if(finalData&&validateSaveData(finalData))return finalData;
     }catch(_error){}
-    throw new Error(`現在のダンジョン状態を正式セーブ用データとして検証できません。${v234EmergencyValidationHint(repaired)} 道具・装備・階層データを維持したまま安全に修復できない項目が残っています。`);
+    return null;
+  }
+
+  function v234AutosaveRecordData(record){
+    if(!record||!['latest','previous-1','previous-2'].includes(record.id)||record.version!==1||
+       !isIntegerInRange(record.revision,1,Number.MAX_SAFE_INTEGER)||typeof record.checksum!=="string"||
+       !/^[0-9a-f]{8}$/i.test(record.checksum))return null;
+    try{
+      let data=null;
+      if(typeof record.dataJson==="string"){
+        const fastMatch=record.checksumAlgorithm===V234_FNV_ALGORITHM
+          ?v234FastChecksumText(record.dataJson)===record.checksum.toLowerCase():false;
+        data=JSON.parse(record.dataJson);
+        const portableMatch=record.checksumAlgorithm!==V234_FNV_ALGORITHM&&
+          checksumPortableData(data)===record.checksum.toLowerCase();
+        if(!fastMatch&&!portableMatch)return null;
+      }else if(record.data&&typeof record.data==="object"){
+        data=v234CloneJson(record.data);
+        const expected=record.checksumAlgorithm===V234_FNV_ALGORITHM
+          ?v234FastChecksumText(JSON.stringify(data)):checksumPortableData(data);
+        if(expected!==record.checksum.toLowerCase())return null;
+      }else return null;
+      return {data,revision:record.revision,savedAt:Number(record.savedAt)||Number(data.savedAt)||0,
+        source:`IndexedDB ${record.id}`,recordId:record.id};
+    }catch(_error){return null;}
+  }
+
+  async function v234ReadRawVerifiedAutosaveCandidates(){
+    const db=await openAutosaveDatabase();
+    const tx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+    const txDone=indexedDbTransactionDone(tx);txDone.catch(()=>{});
+    const store=tx.objectStore(AUTOSAVE_IDB_STORE);
+    const keys=["latest","previous-1","previous-2","run-status"];
+    const values=await Promise.all(keys.map(key=>idbRequestValue(store.get(key))));
+    await txDone;
+    const rawById={};keys.forEach((key,index)=>rawById[key]=values[index]);
+    const initial=keys.slice(0,3).map(key=>v234AutosaveRecordData(rawById[key])).filter(Boolean);
+    const runIds=[...new Set(initial.map(item=>item.data?.dungeonRunId).filter(id=>typeof id==="string"&&id.length>0))];
+    const statusByRunId={};
+    if(runIds.length){
+      const statusTx=db.transaction(AUTOSAVE_IDB_STORE,"readonly");
+      const statusDone=indexedDbTransactionDone(statusTx);statusDone.catch(()=>{});
+      const statusStore=statusTx.objectStore(AUTOSAVE_IDB_STORE);
+      const statusValues=await Promise.all(runIds.map(id=>idbRequestValue(statusStore.get(`run-status:${id}`))));
+      await statusDone;
+      runIds.forEach((id,index)=>{
+        const status=statusValues[index];
+        if(status&&status.runId===id&&["active","ended"].includes(status.status))statusByRunId[id]=status;
+      });
+    }
+    const legacy=rawById["run-status"];
+    if(legacy?.runId&&["active","ended"].includes(legacy.status)&&!statusByRunId[legacy.runId])statusByRunId[legacy.runId]=legacy;
+    return {candidates:initial,statusByRunId};
+  }
+
+  async function v234FindLatestVerifiedAutosaveFallback(currentSnapshot){
+    const currentRunId=(typeof activeDungeonRunId==="string"&&activeDungeonRunId)||
+      (typeof currentSnapshot?.dungeonRunId==="string"?currentSnapshot.dungeonRunId:null);
+    if(!currentRunId)throw new Error("現在の冒険IDを確認できないため、別の冒険の保存データを誤って復元しないよう代替セーブを停止しました。");
+
+    const candidates=[];
+    let localReason="";
+    try{
+      const local=readSavedGame();
+      if(local.status==="valid"&&local.data?.scene==="dungeon")
+        candidates.push({data:local.data,revision:Number(local.autosaveRevision)||0,
+          savedAt:Number(local.data.savedAt)||0,source:"localStorage の正常な保存",recordId:"local"});
+      else localReason=local.status||"unavailable";
+    }catch(error){localReason=error?.name||"local-read-failed";}
+
+    let idbResult={candidates:[],statusByRunId:{}};
+    let idbError="";
+    try{
+      // Read the raw generations so a checksum-valid legacy record can still be
+      // migrated by the current normalizer even when the ordinary strict reader
+      // rejected its pre-migration shape.
+      idbResult=await v234ReadRawVerifiedAutosaveCandidates();
+    }catch(error){idbError=error?.name||error?.message||"IndexedDBReadFailed";}
+    candidates.push(...idbResult.candidates);
+
+    const ledgerState=readBackupUsageLedger();
+    const indexedStatus=idbResult.statusByRunId||{};
+    const eligible=candidates.filter(candidate=>{
+      const data=candidate.data;
+      if(!data||data.scene!=="dungeon"||data.runEscaped===true||data.dungeonRunId!==currentRunId)return false;
+      if(data.dungeonId!==state.dungeonId)return false;
+      if(indexedStatus[currentRunId]?.status==="ended")return false;
+      if(ledgerState?.ok){
+        const runRecord=findBackupRunRecord(ledgerState.ledger,currentRunId);
+        if(runRecord?.status==="ended")return false;
+      }
+      return true;
+    }).sort((a,b)=>(b.revision-a.revision)||(b.savedAt-a.savedAt));
+
+    if(!eligible.length){
+      const extra=[localReason?`localStorage=${localReason}`:"",idbError?`IndexedDB=${idbError}`:""].filter(Boolean).join("、");
+      throw new Error(`同じ冒険ID（${currentRunId}）に属し、チェックサム・データ検証に合格した未終了のオートセーブが見つかりません。${extra?` 読み込み状況：${extra}。`:" "}別の冒険のデータや終了済みの冒険は代用しません。`);
+    }
+
+    if(window.__SAKURA_COMPANION_ROSTER_READY_PROMISE__&&!window.__SAKURA_COMPANION_ROSTER_IS_READY__?.()){
+      try{await window.__SAKURA_COMPANION_ROSTER_READY_PROMISE__;}catch(_error){}
+    }
+    let lastValidationError="";
+    for(const candidate of eligible){
+      try{
+        let data=normalizeSaveData(v234CloneJson(candidate.data));
+        if(data&&typeof window.__SAKURA_APPLY_COMPANION_ROSTER_TO_SAVE_DATA__==="function"&&
+           window.__SAKURA_COMPANION_ROSTER_IS_READY__?.())
+          data=window.__SAKURA_APPLY_COMPANION_ROSTER_TO_SAVE_DATA__(data);
+        try{data=v234RepairEmergencyItemInstanceLinks(data);}catch(_error){}
+        if(!data||!validateSaveData(data)){lastValidationError="保存データの現行形式への移行後検証に失敗";continue;}
+        if(data.dungeonRunId!==currentRunId||data.dungeonId!==state.dungeonId||data.scene!=="dungeon"||data.runEscaped===true)continue;
+        return {data,source:candidate.source,revision:candidate.revision,savedAt:candidate.savedAt,
+          recordId:candidate.recordId,currentTurn:Number(state.turnCount)||0,currentFloor:Number(state.floor)||0,
+          turnDifference:Math.max(0,(Number(state.turnCount)||0)-(Number(data.turnCount)||0))};
+      }catch(error){lastValidationError=error?.message||error?.name||"normalization-failed";}
+    }
+    throw new Error(`同じ冒険の保存データは見つかりましたが、現在のゲーム形式に安全に変換できませんでした（${lastValidationError||"ValidationFailed"}）。元データの意味を変えて復元することは避けました。`);
+  }
+
+  async function v234BuildEmergencySaveData(){
+    let snapshot=null,currentError="";
+    try{snapshot=createSaveSnapshot();}
+    catch(error){currentError=error?.message||"SnapshotError";}
+    if(snapshot&&snapshot.scene!=="dungeon")currentError="現在の画面がダンジョンではありません。";
+    const currentValid=v234EmergencyPrepareValidSnapshot(snapshot);
+    if(currentValid)return {data:currentValid,fallback:null};
+    if(!currentError)currentError=`現在の冒険状態を通常形式で検証できません${v234EmergencyValidationHint(snapshot)}。`;
+
+    // The last verified generation is a deliberate, visible rollback fallback.
+    // It is accepted only for this exact active run and only while that run is open.
+    const fallback=await v234FindLatestVerifiedAutosaveFallback(snapshot);
+    if(fallback){
+      fallback.liveValidationError=currentError;
+      return {data:fallback.data,fallback};
+    }
+    throw new Error(`${currentError} 最後に正常保存されたオートセーブからの代替も利用できません。`);
   }
 
   function v234EnsureEmergencyDownloadLink(){
@@ -66419,16 +66557,23 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
     return downloadLink.getAttribute("href")===url;
   }
 
-  function v234PrepareEmergencyBackup(){
-    // Build a replacement off to the side. Keep the previous valid backup/link
-    // until the new envelope, checksum, Blob and object URL all pass validation.
+  async function v234PrepareEmergencyBackup(){
+    if(v234EmergencyPreparing)return false;
+    v234EmergencyPreparing=true;
     let candidateUrl=null;
+    if(retryButton)retryButton.disabled=true;
+    if(shareButton)shareButton.disabled=true;
     try{
       if(state.scene!=="dungeon"||!gameStarted)throw new Error("ダンジョン冒険中の状態を取得できません。");
-      const saveData=v234BuildEmergencySaveData();
-      const runId=(typeof activeDungeonRunId==="string"&&/^[A-Za-z0-9_-]{8,100}$/.test(activeDungeonRunId))
-        ?activeDungeonRunId:createDungeonRunId();
-      const sequence=Math.max(1,Number.isInteger(activeDungeonCheckpointSequence)?activeDungeonCheckpointSequence:1);
+      v234SetProgress("現在の冒険状態を検証しています。必要な場合は最後に正常保存されたオートセーブを探します。");
+      const built=await v234BuildEmergencySaveData();
+      const saveData=built.data;
+      const fallback=built.fallback||null;
+      const runId=(typeof saveData.dungeonRunId==="string"&&/^[A-Za-z0-9_-]{8,100}$/.test(saveData.dungeonRunId))
+        ?saveData.dungeonRunId:((typeof activeDungeonRunId==="string"&&/^[A-Za-z0-9_-]{8,100}$/.test(activeDungeonRunId))
+          ?activeDungeonRunId:createDungeonRunId());
+      const sequence=Math.max(1,Number.isInteger(saveData.dungeonCheckpointSequence)?saveData.dungeonCheckpointSequence:
+        (Number.isInteger(activeDungeonCheckpointSequence)?activeDungeonCheckpointSequence:1));
       const officialData={...saveData,dungeonRunId:runId,dungeonCheckpointSequence:sequence};
       if(!validateSaveData(officialData))throw new Error("緊急正式セーブの内容を最終検証できません。");
       const backupId=createBackupToken("B");
@@ -66439,19 +66584,19 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
       if(!blob.size||blob.size>MAX_BACKUP_FILE_BYTES)throw new Error(`バックアップ容量が上限を超えています（${blob.size} bytes）。`);
       const dungeonName=sanitizeBackupFilenamePart(getDungeonConfig(officialData.dungeonId).name);
       const stamp=formatBackupFilenameTimestamp();
-      const filename=`正式セーブ_緊急_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_${sanitizeBackupFilenamePart(getDungeonFloorLabel(officialData.floor,officialData.dungeonId))}_${stamp}.json`;
+      const fallbackPart=fallback?"_最終正常保存":"";
+      const filename=`正式セーブ_緊急${fallbackPart}_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_${sanitizeBackupFilenamePart(getDungeonFloorLabel(officialData.floor,officialData.dungeonId))}_${stamp}.json`;
       candidateUrl=URL.createObjectURL(blob);
       if(!candidateUrl)throw new Error("バックアップのダウンロード先を作成できません。");
       let file=null;
       try{if(typeof File==="function")file=new File([blob],filename,{type:"application/json;charset=utf-8"});}catch(_error){file=null;}
-      const candidate={blob,file,filename,url:candidateUrl,envelope,saveData:officialData,createdAt:Date.now()};
+      const candidate={blob,file,filename,url:candidateUrl,envelope,saveData:officialData,createdAt:Date.now(),fallback};
       if(!validatePortableBackup(candidate.envelope))throw new Error("作成直後の正式バックアップを再検証できません。");
       let shareAvailable=false;
       try{shareAvailable=!!file&&canSharePortableBackup(file);}catch(_error){shareAvailable=false;}
       const previous=v234EmergencyBackup;
-      // Transfer URL ownership only after every validation/capability check above
-      // has finished. A later UI exception must not revoke the only usable link.
       v234EmergencyBackup=candidate;
+      v234EmergencyFallbackInfo=fallback?{...fallback}:null;
       candidateUrl=null;
       v234EmergencyTransferStarted=false;
       downloadLink.href=candidate.url;downloadLink.download=filename;downloadLink.hidden=false;
@@ -66459,7 +66604,14 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
       shareButton.disabled=false;
       confirmButton.disabled=true;
       if(previous?.url&&previous.url!==candidate.url){try{URL.revokeObjectURL(previous.url);}catch(_error){}}
-      v234SetProgress(`正式セーブを作成し、内容とチェックサムを検証しました（${(blob.size/1024).toFixed(1)}KB）。${shareAvailable?"共有メニューまたはJSON保存リンク":"JSON保存リンク"}から端末へ保存してください。`);
+
+      if(fallback){
+        const savedDate=fallback.savedAt?new Date(fallback.savedAt).toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}):"日時不明";
+        reasonNode.textContent=`オートセーブが機能していないので強制的に正式なセーブを行います。\n\n現在の冒険状態は検証できなかったため、最後に正常保存されたオートセーブを使用します。\n\n【代替保存データ】${getDungeonConfig(officialData.dungeonId).name} ${getDungeonFloorLabel(officialData.floor,officialData.dungeonId)}・${officialData.turnCount}ターン\n保存日時：${savedDate}\n保存元：${fallback.source}\n${fallback.turnDifference>0?`現在の状態から約${fallback.turnDifference}ターン分の進行は含まれません。\n`:""}この保存時点より後の行動は、復元後には反映されません。`;
+        v234SetProgress(`現在の状態を検証できなかったため、最後の正常保存データ（${getDungeonFloorLabel(officialData.floor,officialData.dungeonId)}・${officialData.turnCount}ターン）から緊急正式セーブを作成しました。保存時点より後の進行は含まれません。${(blob.size/1024).toFixed(1)}KB`);
+      }else{
+        v234SetProgress(`現在のダンジョン状態から正式セーブを作成し、内容とチェックサムを検証しました（${(blob.size/1024).toFixed(1)}KB）。${shareAvailable?"共有メニューまたはJSON保存リンク":"JSON保存リンク"}から端末へ保存してください。`);
+      }
       return true;
     }catch(error){
       if(candidateUrl){try{URL.revokeObjectURL(candidateUrl);}catch(_error){}}
@@ -66473,8 +66625,13 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
         if(downloadLink){downloadLink.hidden=true;downloadLink.removeAttribute("href");downloadLink.removeAttribute("download");}
       }
       return false;
+    }finally{
+      v234EmergencyPreparing=false;
+      if(retryButton)retryButton.disabled=false;
+      if(shareButton&&!shareButton.hidden)shareButton.disabled=false;
     }
   }
+
   function v234OpenEmergencySave(reason="保存先2か所の検証に失敗"){
     if(v234EmergencyDialogActive||state.scene!=="dungeon"||!gameStarted||state.runEscaped)return false;
     v234EmergencyDialogActive=true;v234EmergencyOpenCount++;v234EmergencyReason=String(reason||lastAutosaveError||"重大なオートセーブ異常");
@@ -66488,10 +66645,13 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
 対象：${getDungeonConfig(state.dungeonId).name} ${getDungeonFloorLabel(state.floor,state.dungeonId)}・${state.turnCount}ターン`;
     dialog.hidden=false;
     v234SetProgress("緊急正式セーブを準備しています。");
-    const prepared=v234PrepareEmergencyBackup();
-    if(!prepared)confirmButton.disabled=true;
-    const initialFocus=shareButton.hidden?(downloadLink.hidden?retryButton:downloadLink):shareButton;
+    confirmButton.disabled=true;
+    shareButton.hidden=true;shareButton.disabled=true;
+    downloadLink.hidden=true;
+    retryButton.disabled=false;
+    const initialFocus=retryButton;
     try{initialFocus?.focus({preventScroll:true});}catch(_error){try{initialFocus?.focus();}catch(__error){}}
+    void v234PrepareEmergencyBackup();
     return true;
   }
   function v234ScheduleEmergencySave(reason){
@@ -66564,8 +66724,10 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
 
   if(shareButton)shareButton.addEventListener("click",async()=>{
     if(!v234EmergencyBackup?.blob){
-      const made=v234PrepareEmergencyBackup();
+      v234SetProgress("共有用ファイルを準備しています。完了後、もう一度共有ボタンを押してください。");
+      const made=await v234PrepareEmergencyBackup();
       if(!made){v234SetProgress("共有用ファイルを準備できませんでした。表示された理由を確認して再試行してください。");return;}
+      v234SetProgress("正式セーブを準備しました。共有ボタンをもう一度押してください。");return;
     }
     let file=v234EmergencyBackup?.file||null;
     if(!file&&typeof File==="function"){
@@ -66593,8 +66755,10 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   if(downloadLink)downloadLink.addEventListener("click",event=>{
     if(!v234EmergencyBackup?.blob){
       event.preventDefault();
-      const made=v234PrepareEmergencyBackup();
-      v234SetProgress(made?"正式セーブを作り直しました。もう一度JSON保存リンクを押してください。":"正式セーブを再作成できませんでした。表示された理由を確認してください。");
+      v234SetProgress("正式セーブを準備しています。完了したらJSON保存リンクをもう一度押してください。");
+      void v234PrepareEmergencyBackup().then(made=>{
+        if(made)v234SetProgress("正式セーブを準備しました。JSON保存リンクをもう一度押してください。");
+      });
       return;
     }
     if(!v234EnsureEmergencyDownloadLink()){
@@ -66611,11 +66775,11 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
     v234SetProgress("JSONのダウンロードを開始しました。端末の「ファイル」などに保存されたことを確認してから、下の確認ボタンを押してください。");
   });
 
-  if(retryButton)retryButton.addEventListener("click",()=>{
-    if(!v234EmergencyDialogActive)return;
-    v234SetProgress("現在の冒険状態からバックアップを作り直しています。");
-    const ok=v234PrepareEmergencyBackup();
-    if(ok)reasonNode.textContent=`オートセーブが機能していないので強制的に正式なセーブを行います。
+  if(retryButton)retryButton.addEventListener("click",async()=>{
+    if(!v234EmergencyDialogActive||v234EmergencyPreparing)return;
+    v234SetProgress("現在の冒険状態と過去3世代の正常な保存データを調べ、正式セーブを作り直しています。");
+    const ok=await v234PrepareEmergencyBackup();
+    if(ok&&!v234EmergencyFallbackInfo)reasonNode.textContent=`オートセーブが機能していないので強制的に正式なセーブを行います。
 
 検知した異常：${v234EmergencyReason}
 
@@ -66641,13 +66805,17 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
     backupKind:V234_BACKUP_KIND,repeatable:true,restoreAfterVillageReturn:true,blocksInputWhileActive:v234EmergencyDialogActive,
     emergencyPromptText:reasonNode?.textContent||"",downloadLinkReady:!!v234EmergencyBackup?.url&&downloadLink?.getAttribute("href")===v234EmergencyBackup.url,
     fileReady:!!v234EmergencyBackup?.blob,shareFileReady:!!v234EmergencyBackup?.file,normalizationFallback:true,itemInstanceLinkRepair:true,
-    previousVerifiedBackupRetainedOnRetryFailure:!!v234EmergencyBackup?.envelope});
+    lastVerifiedAutosaveFallbackUsed:!!v234EmergencyFallbackInfo,fallbackInfo:v234EmergencyFallbackInfo?{
+      source:v234EmergencyFallbackInfo.source,revision:v234EmergencyFallbackInfo.revision,savedAt:v234EmergencyFallbackInfo.savedAt,
+      floor:v234EmergencyBackup?.saveData?.floor,turnCount:v234EmergencyBackup?.saveData?.turnCount,
+      turnDifference:v234EmergencyFallbackInfo.turnDifference,recordId:v234EmergencyFallbackInfo.recordId}:null,
+    preparing:v234EmergencyPreparing,previousVerifiedBackupRetainedOnRetryFailure:!!v234EmergencyBackup?.envelope});
 
   /* Cover a rare case where the first severe failure happened during early
      startup before this layer was installed; dungeon entry will re-evaluate it. */
   if(autosaveIntegrityBlocked&&state.scene==="dungeon"&&gameStarted)
     v234ScheduleEmergencySave(lastAutosaveError||"起動時に重大なオートセーブ異常を検知");
-  console.info("Sakura v0.235.0 emergency official dungeon backup recovery hardened");
+  console.info("Sakura v0.236.0 emergency formal backup last-verified autosave fallback installed");
 })();
 
 })();
