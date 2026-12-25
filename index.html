@@ -1,3 +1,4 @@
+<!-- v0.235.0: harden emergency official backup generation, recover broken share/download links, normalize snapshot metadata, and retain previous verified backups on retry failure. -->
 <!-- v0.234.0: add a blocking emergency official dungeon backup when both autosave paths critically fail; allow repeatable restore even after village return. -->
 <!-- v0.232.0: move autosave status out of the dungeon layout into a fixed header icon, on-demand diagnostic overlay, and non-layout warning overlay. Preserve v0.231.0 autosave protections and no-rescue-after-village-return rules. -->
 <!-- v0.231.0: retain three verified IndexedDB autosave generations, request strict transaction durability when supported, refresh storage diagnostics, and strengthen lifecycle saves. Preserve v0.230.0 no-rescue-after-village-return rules. -->
@@ -1532,7 +1533,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 
 /* =====================================================================
    少女サクラと不思議のダンジョン
-   Version: v0.234.0
+   Version: v0.235.0
    FEAT-104 モリーの壺吸収時点で仲間登録・ダンジョンクリア進行履歴
    FEAT-103 仲間出撃位置・回復呪文対象陣営・ガーゴイルショップ・泥棒状態・専用BGMを追加
    FEAT-102 タイトル画面の起動導線・診断処理負荷・ダンジョンスカウト表記を修正
@@ -1620,7 +1621,7 @@ html.short-viewport #title-screen p{margin-bottom:20px;}
 --------------------------------------------------------------------- */
 let DEBUG_MODE = false;
 
-const VERSION = "v0.234.0";
+const VERSION = "v0.235.0";
 /* v0.108.0 — Apply the requested strength rebalance to the eight Plant-family
    Koror / Petit archetypes in the canonical 221-species archive. Only the
    strength column changes; HP, defense, evasion, luck, recruitment, floor
@@ -66176,10 +66177,10 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   console.info("Sakura v0.228.0 permanent favorites and backup BGM pause/resume installed",window.getSakuraV227Diagnostics());
 })();
 
-/* v0.234.0: when both autosave copies critically fail during a dungeon run,
+/* v0.235.0: harden emergency formal backup generation, normalization, file sharing and download-link recovery;
    require a portable, repeatable official dungeon backup before allowing input. */
 (()=>{
-  const V234_VERSION="v0.234.0";
+  const V234_VERSION="v0.235.0";
   const V234_BACKUP_KIND="official-dungeon-emergency";
   let v234EmergencyDialogActive=false;
   let v234EmergencyBackup=null;
@@ -66254,40 +66255,223 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
     if(downloadLink){downloadLink.removeAttribute("href");downloadLink.removeAttribute("download");}
     if(confirmButton)confirmButton.disabled=true;
   }
+  function v234CloneJson(value){return JSON.parse(JSON.stringify(value));}
+
+  /* Emergency export must not be blocked by a repairable legacy item-instance
+     mismatch. Preserve every valid existing identity, then repair only missing,
+     duplicated, or misaligned IDs in the exported snapshot (never mutate live state). */
+  function v234RepairEmergencyItemInstanceLinks(data){
+    if(!data||!Array.isArray(data.inventory))return data;
+    const inventory=data.inventory;
+    const records=data.itemInstancesById&&typeof data.itemInstancesById==="object"&&!Array.isArray(data.itemInstancesById)
+      ?{...data.itemInstancesById}:{};
+    let ids=Array.isArray(data.inventoryItemInstanceIds)?data.inventoryItemInstanceIds.slice():[];
+    while(ids.length<inventory.length)ids.push(null);
+    if(ids.length>inventory.length)ids.length=inventory.length;
+    const used=new Set();
+    const isTracked=itemId=>!!ITEM_DEFINITIONS[itemId]&&ITEM_DEFINITIONS[itemId].kind!=="arrow";
+    const knownRecord=(id,itemId)=>typeof id==="string"&&id.length>0&&!used.has(id)&&records[id]&&records[id].id===id&&records[id].itemId===itemId;
+    const equipment=data.equipment&&typeof data.equipment==="object"?data.equipment:{};
+    const preferredIds=[equipment.weaponInstanceId,equipment.shieldInstanceId,equipment.ringInstanceId,
+      equipment.ring2InstanceId,equipment.amuletInstanceId].filter(x=>typeof x==="string"&&x);
+    const preferredSet=new Set(preferredIds);
+    const makeRecord=(id,itemId,seed={})=>({
+      id,itemId,
+      enhancement:Number.isInteger(seed.enhancement)?seed.enhancement:
+        (Number.isInteger(data.itemEnhancementsById?.[itemId])?data.itemEnhancementsById[itemId]:0),
+      identified:seed.identified===true||(data.identifiedItemIds||[]).includes(itemId),
+      blessed:seed.blessed===true||(data.blessedItemIds||[]).includes(itemId),
+      cursed:seed.cursed===true||(data.cursedItemIds||[]).includes(itemId),
+      rustproof:seed.rustproof===true||(data.rustproofItemIds||[]).includes(itemId),
+      favorite:seed.favorite===true,
+      wandCharges:Number.isInteger(seed.wandCharges)?seed.wandCharges:
+        (ITEM_DEFINITIONS[itemId]?.kind==="wand"?(Number.isInteger(data.wandChargesById?.[itemId])?data.wandChargesById[itemId]:WAND_DEFAULT_CHARGES):null),
+      wet:seed.wet===true,charges:Number.isInteger(seed.charges)?seed.charges:null
+    });
+    const freshId=index=>`emergency-item-${Date.now().toString(36)}-${index.toString(36)}-${Math.random().toString(36).slice(2,9)}`;
+
+    // Keep IDs referenced by equipped gear first so duplicate inventory rows
+    // cannot steal the exact ID belonging to a ring/weapon/shield/amulet.
+    const keepByIndex=new Map();
+    for(let i=0;i<inventory.length;i++){
+      const itemId=inventory[i],id=ids[i];
+      if(!isTracked(itemId))continue;
+      if(knownRecord(id,itemId)&&preferredSet.has(id)){
+        keepByIndex.set(i,id);used.add(id);
+      }
+    }
+    for(let i=0;i<inventory.length;i++){
+      const itemId=inventory[i];
+      if(!isTracked(itemId)){ids[i]=null;continue;}
+      if(keepByIndex.has(i)){ids[i]=keepByIndex.get(i);continue;}
+      let id=ids[i];
+      if(!knownRecord(id,itemId)){
+        id=Object.keys(records).find(candidate=>!used.has(candidate)&&records[candidate]?.id===candidate&&records[candidate]?.itemId===itemId)||null;
+      }
+      if(!id||used.has(id)){
+        id=freshId(i);
+        let seed=null;
+        // When the old slot ID still points to the same item but was duplicated,
+        // copy its individual enhancement/curse/favorite metadata to the new ID.
+        if(typeof ids[i]==="string"&&records[ids[i]]?.itemId===itemId)seed=records[ids[i]];
+        records[id]=makeRecord(id,itemId,seed||{});
+      }else{
+        const old=records[id];
+        records[id]={...makeRecord(id,itemId,old),...old,id,itemId};
+        // Keep mandatory booleans and bounded per-instance values valid.
+        for(const key of ["identified","blessed","cursed","rustproof","favorite","wet"])
+          if(typeof records[id][key]!=="boolean")records[id][key]=false;
+        if(!Number.isInteger(records[id].enhancement))records[id].enhancement=0;
+      }
+      ids[i]=id;used.add(id);
+    }
+
+    // Every equipped item must point to an exact inventory copy. This also
+    // prevents two identical rings from accidentally sharing one item ID.
+    const slots=[["weaponId","weaponInstanceId"],["shieldId","shieldInstanceId"],
+      ["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"],["amuletId","amuletInstanceId"]];
+    const assignedSlots=new Set();
+    for(const [itemKey,instanceKey] of slots){
+      const itemId=equipment[itemKey]||null;
+      if(!itemId){equipment[instanceKey]=null;continue;}
+      let index=typeof equipment[instanceKey]==="string"?ids.indexOf(equipment[instanceKey]):-1;
+      if(index<0||inventory[index]!==itemId||assignedSlots.has(index)){
+        index=inventory.findIndex((candidate,i)=>candidate===itemId&&!assignedSlots.has(i));
+      }
+      if(index<0&&inventory.length<MAX_INVENTORY_ITEMS){
+        index=inventory.length;inventory.push(itemId);ids.push(null);
+        const id=freshId(index);records[id]=makeRecord(id,itemId,{});ids[index]=id;used.add(id);
+      }
+      if(index>=0){equipment[instanceKey]=ids[index]||null;assignedSlots.add(index);}
+      else if(itemKey==="ring2Id")equipment[instanceKey]=null;
+    }
+    data.equipment=equipment;
+    data.inventoryItemInstanceIds=ids;
+    data.inventoryGearInstanceIds=inventory.map((itemId,index)=>
+      ["weapon","shield","ring","amulet"].includes(ITEM_DEFINITIONS[itemId]?.kind)?ids[index]:null);
+    data.itemInstancesById=records;
+    return data;
+  }
+
+  function v234EmergencyValidationHint(data){
+    const hints=[];
+    const ids=data?.inventoryItemInstanceIds,inv=data?.inventory||[];
+    if(!Array.isArray(ids)||ids.length!==inv.length)hints.push("道具袋の個体ID数");
+    else{
+      const seen=new Set();
+      for(let i=0;i<inv.length;i++){
+        const item=inv[i],id=ids[i];
+        if(ITEM_DEFINITIONS[item]?.kind==="arrow"){if(id!==null&&id!==undefined)hints.push("矢の個体ID");continue;}
+        if(typeof id!=="string"||seen.has(id)||data.itemInstancesById?.[id]?.itemId!==item){hints.push("道具の個体ID対応");break;}
+        seen.add(id);
+      }
+    }
+    for(const [itemKey,idKey] of [["ringId","ringInstanceId"],["ring2Id","ring2InstanceId"]]){
+      const item=data?.equipment?.[itemKey],id=data?.equipment?.[idKey];
+      if(item&&(!id||!ids?.includes(id)||inv[ids.indexOf(id)]!==item))hints.push(itemKey==="ring2Id"?"2個目の指輪の個体ID":"指輪の個体ID");
+    }
+    if(!Array.isArray(data?.tiles)||!Array.isArray(data?.explored))hints.push("ダンジョン地図");
+    if(!Array.isArray(data?.rooms)||!data.rooms.length)hints.push("部屋情報");
+    if(!Array.isArray(data?.monsters))hints.push("敵モンスター情報");
+    return hints.length?`（確認箇所：${[...new Set(hints)].join("・")}）`:"（マップ・敵・道具・装備などの整合性を確認してください）";
+  }
+
+  function v234BuildEmergencySaveData(){
+    let snapshot;
+    try{snapshot=createSaveSnapshot();}
+    catch(error){throw new Error(`現在の冒険状態を読み取れません（${error?.message||"SnapshotError"}）。「バックアップを作り直す」で再試行してください。`);}
+    if(!snapshot||snapshot.scene!=="dungeon")throw new Error("ダンジョンの地図・冒険状態がまだ確定していません。少し待って「バックアップを作り直す」を押してください。");
+    if(validateSaveData(snapshot))return snapshot;
+
+    // First use the game's own migration/normalization rules. This repairs
+    // legacy counters, potion instances, floor metadata and companion records.
+    let normalized=null;
+    try{normalized=normalizeSaveData(v234CloneJson(snapshot));}catch(_error){normalized=null;}
+    if(normalized&&validateSaveData(normalized))return normalized;
+
+    // Then repair only the exact per-item identity links that can be safely
+    // inferred from the current inventory + instance registry. All other live
+    // state (map, actors, equipment effects and quantities) is preserved.
+    let repaired=normalized||v234CloneJson(snapshot);
+    try{repaired=v234RepairEmergencyItemInstanceLinks(repaired);}catch(_error){}
+    if(repaired&&validateSaveData(repaired))return repaired;
+
+    // One final normalization after identity repair lets current game rules
+    // rebuild derived instance metadata without touching the running state.
+    try{
+      const finalData=normalizeSaveData(v234CloneJson(repaired));
+      if(finalData&&validateSaveData(finalData))return finalData;
+    }catch(_error){}
+    throw new Error(`現在のダンジョン状態を正式セーブ用データとして検証できません。${v234EmergencyValidationHint(repaired)} 道具・装備・階層データを維持したまま安全に修復できない項目が残っています。`);
+  }
+
+  function v234EnsureEmergencyDownloadLink(){
+    if(!v234EmergencyBackup?.blob||!downloadLink)return false;
+    let url=v234EmergencyBackup.url;
+    if(!url||downloadLink.getAttribute("href")!==url){
+      try{url=URL.createObjectURL(v234EmergencyBackup.blob);}catch(_error){return false;}
+      if(!url)return false;
+      if(v234EmergencyBackup.url&&v234EmergencyBackup.url!==url){try{URL.revokeObjectURL(v234EmergencyBackup.url);}catch(_error){}}
+      v234EmergencyBackup.url=url;downloadLink.href=url;
+    }
+    downloadLink.download=v234EmergencyBackup.filename;
+    downloadLink.hidden=false;
+    return downloadLink.getAttribute("href")===url;
+  }
+
   function v234PrepareEmergencyBackup(){
-    v234RevokeCurrentBackup();
+    // Build a replacement off to the side. Keep the previous valid backup/link
+    // until the new envelope, checksum, Blob and object URL all pass validation.
+    let candidateUrl=null;
     try{
       if(state.scene!=="dungeon"||!gameStarted)throw new Error("ダンジョン冒険中の状態を取得できません。");
-      const snapshot=createSaveSnapshot();
-      if(!snapshot||!validateSaveData(snapshot))throw new Error("現在のダンジョン状態を正式セーブ用データとして検証できません。");
+      const saveData=v234BuildEmergencySaveData();
       const runId=(typeof activeDungeonRunId==="string"&&/^[A-Za-z0-9_-]{8,100}$/.test(activeDungeonRunId))
         ?activeDungeonRunId:createDungeonRunId();
       const sequence=Math.max(1,Number.isInteger(activeDungeonCheckpointSequence)?activeDungeonCheckpointSequence:1);
-      const saveData={...snapshot,dungeonRunId:runId,dungeonCheckpointSequence:sequence};
-      if(!validateSaveData(saveData))throw new Error("緊急正式セーブの内容を検証できません。");
+      const officialData={...saveData,dungeonRunId:runId,dungeonCheckpointSequence:sequence};
+      if(!validateSaveData(officialData))throw new Error("緊急正式セーブの内容を最終検証できません。");
       const backupId=createBackupToken("B");
-      const envelope=createPortableBackupEnvelope(saveData,{backupKind:V234_BACKUP_KIND,backupId,runId,checkpointSequence:sequence});
+      const envelope=createPortableBackupEnvelope(officialData,{backupKind:V234_BACKUP_KIND,backupId,runId,checkpointSequence:sequence});
       if(!envelope||!validatePortableBackup(envelope))throw new Error("正式バックアップのチェックサム検証に失敗しました。");
       const serialized=JSON.stringify(envelope,null,2);
       const blob=new Blob([serialized],{type:"application/json;charset=utf-8"});
       if(!blob.size||blob.size>MAX_BACKUP_FILE_BYTES)throw new Error(`バックアップ容量が上限を超えています（${blob.size} bytes）。`);
-      const dungeonName=sanitizeBackupFilenamePart(getDungeonConfig(saveData.dungeonId).name);
+      const dungeonName=sanitizeBackupFilenamePart(getDungeonConfig(officialData.dungeonId).name);
       const stamp=formatBackupFilenameTimestamp();
-      const filename=`正式セーブ_緊急_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_${sanitizeBackupFilenamePart(getDungeonFloorLabel(saveData.floor,saveData.dungeonId))}_${stamp}.json`;
-      const url=URL.createObjectURL(blob);
+      const filename=`正式セーブ_緊急_${sanitizeBackupFilenamePart(GAME_TITLE)}_${dungeonName}_${sanitizeBackupFilenamePart(getDungeonFloorLabel(officialData.floor,officialData.dungeonId))}_${stamp}.json`;
+      candidateUrl=URL.createObjectURL(blob);
+      if(!candidateUrl)throw new Error("バックアップのダウンロード先を作成できません。");
       let file=null;
-      try{if(typeof File==="function")file=new File([blob],filename,{type:"application/json"});}catch(_error){file=null;}
-      if(!url)throw new Error("バックアップファイルの保存リンクを作成できません。");
-      v234EmergencyBackup={blob,file,filename,url,envelope,saveData,createdAt:Date.now()};
-      downloadLink.href=url;downloadLink.download=filename;downloadLink.hidden=false;
-      shareButton.hidden=!canSharePortableBackup(file);
+      try{if(typeof File==="function")file=new File([blob],filename,{type:"application/json;charset=utf-8"});}catch(_error){file=null;}
+      const candidate={blob,file,filename,url:candidateUrl,envelope,saveData:officialData,createdAt:Date.now()};
+      if(!validatePortableBackup(candidate.envelope))throw new Error("作成直後の正式バックアップを再検証できません。");
+      let shareAvailable=false;
+      try{shareAvailable=!!file&&canSharePortableBackup(file);}catch(_error){shareAvailable=false;}
+      const previous=v234EmergencyBackup;
+      // Transfer URL ownership only after every validation/capability check above
+      // has finished. A later UI exception must not revoke the only usable link.
+      v234EmergencyBackup=candidate;
+      candidateUrl=null;
+      v234EmergencyTransferStarted=false;
+      downloadLink.href=candidate.url;downloadLink.download=filename;downloadLink.hidden=false;
+      shareButton.hidden=!shareAvailable;
+      shareButton.disabled=false;
       confirmButton.disabled=true;
-      v234SetProgress(`正式セーブを作成し、内容とチェックサムを検証しました（${(blob.size/1024).toFixed(1)}KB）。端末へ保存してください。`);
+      if(previous?.url&&previous.url!==candidate.url){try{URL.revokeObjectURL(previous.url);}catch(_error){}}
+      v234SetProgress(`正式セーブを作成し、内容とチェックサムを検証しました（${(blob.size/1024).toFixed(1)}KB）。${shareAvailable?"共有メニューまたはJSON保存リンク":"JSON保存リンク"}から端末へ保存してください。`);
       return true;
     }catch(error){
-      v234SetProgress(`バックアップを作成できませんでした。${error?.message||"保存データを確認してください。"}「バックアップを作り直す」を押して再試行してください。`);
-      if(shareButton)shareButton.hidden=true;
-      if(downloadLink){downloadLink.hidden=true;downloadLink.removeAttribute("href");downloadLink.removeAttribute("download");}
+      if(candidateUrl){try{URL.revokeObjectURL(candidateUrl);}catch(_error){}}
+      const hasPrevious=!!v234EmergencyBackup?.blob&&!!v234EmergencyBackup?.envelope&&validatePortableBackup(v234EmergencyBackup.envelope);
+      v234SetProgress(`バックアップを作成できませんでした。${error?.message||"保存データを確認してください。"}${hasPrevious?" 直前に作成した検証済みバックアップは保持されています。":""} 「バックアップを作り直す」を押して再試行してください。`);
+      if(hasPrevious){
+        v234EnsureEmergencyDownloadLink();
+        shareButton.hidden=!(v234EmergencyBackup.file&&canSharePortableBackup(v234EmergencyBackup.file));
+      }else{
+        if(shareButton)shareButton.hidden=true;
+        if(downloadLink){downloadLink.hidden=true;downloadLink.removeAttribute("href");downloadLink.removeAttribute("download");}
+      }
       return false;
     }
   }
@@ -66379,12 +66563,24 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   });
 
   if(shareButton)shareButton.addEventListener("click",async()=>{
-    if(!v234EmergencyBackup?.file){v234SetProgress("共有用ファイルがありません。バックアップを作り直してください。");return;}
-    if(!canSharePortableBackup(v234EmergencyBackup.file)){v234SetProgress("このブラウザではファイル共有に対応していません。下のJSON保存リンクを使用してください。");return;}
+    if(!v234EmergencyBackup?.blob){
+      const made=v234PrepareEmergencyBackup();
+      if(!made){v234SetProgress("共有用ファイルを準備できませんでした。表示された理由を確認して再試行してください。");return;}
+    }
+    let file=v234EmergencyBackup?.file||null;
+    if(!file&&typeof File==="function"){
+      try{file=new File([v234EmergencyBackup.blob],v234EmergencyBackup.filename,{type:"application/json;charset=utf-8"});v234EmergencyBackup.file=file;}
+      catch(_error){file=null;}
+    }
+    if(!file||!canSharePortableBackup(file)){
+      shareButton.hidden=true;
+      v234SetProgress("このブラウザではファイル共有を利用できません。下のJSON保存リンクから正式セーブを端末へ保存してください。");
+      return;
+    }
     shareButton.disabled=true;
     v234SetProgress("共有メニューを開いています。「ファイルに保存」などを選択してください。");
     try{
-      await navigator.share({files:[v234EmergencyBackup.file],title:`${GAME_TITLE} 緊急正式セーブ`,
+      await navigator.share({files:[file],title:`${GAME_TITLE} 緊急正式セーブ`,
         text:"オートセーブ重大異常時の正式セーブです。端末のファイルに保存してください。タイトル画面の「バックアップから復元」から何度でも復元できます。"});
       v234EmergencyTransferStarted=true;confirmButton.disabled=false;
       v234SetProgress("共有メニューが終了しました。端末のファイルに保存できたことを確認してから、下の確認ボタンを押してください。");
@@ -66395,7 +66591,22 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
   });
 
   if(downloadLink)downloadLink.addEventListener("click",event=>{
-    if(!v234EmergencyBackup?.url||downloadLink.href!==v234EmergencyBackup.url){event.preventDefault();v234SetProgress("保存リンクが無効です。バックアップを作り直してください。");return;}
+    if(!v234EmergencyBackup?.blob){
+      event.preventDefault();
+      const made=v234PrepareEmergencyBackup();
+      v234SetProgress(made?"正式セーブを作り直しました。もう一度JSON保存リンクを押してください。":"正式セーブを再作成できませんでした。表示された理由を確認してください。");
+      return;
+    }
+    if(!v234EnsureEmergencyDownloadLink()){
+      event.preventDefault();
+      v234SetProgress("保存リンクを再作成できませんでした。「バックアップを作り直す」を押してください。");
+      return;
+    }
+    if(downloadLink.getAttribute("href")!==v234EmergencyBackup.url){
+      event.preventDefault();
+      v234SetProgress("保存リンクを修復しました。もう一度JSON保存リンクを押してください。");
+      return;
+    }
     v234EmergencyTransferStarted=true;confirmButton.disabled=false;
     v234SetProgress("JSONのダウンロードを開始しました。端末の「ファイル」などに保存されたことを確認してから、下の確認ボタンを押してください。");
   });
@@ -66428,13 +66639,15 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
     backupPrepared:!!v234EmergencyBackup,backupValidated:!!v234EmergencyBackup&&validatePortableBackup(v234EmergencyBackup.envelope),
     transferStarted:v234EmergencyTransferStarted,confirmEnabled:!!confirmButton&&!confirmButton.disabled,
     backupKind:V234_BACKUP_KIND,repeatable:true,restoreAfterVillageReturn:true,blocksInputWhileActive:v234EmergencyDialogActive,
-    emergencyPromptText:reasonNode?.textContent||"",downloadLinkReady:!!v234EmergencyBackup?.url&&downloadLink?.href===v234EmergencyBackup.url});
+    emergencyPromptText:reasonNode?.textContent||"",downloadLinkReady:!!v234EmergencyBackup?.url&&downloadLink?.getAttribute("href")===v234EmergencyBackup.url,
+    fileReady:!!v234EmergencyBackup?.blob,shareFileReady:!!v234EmergencyBackup?.file,normalizationFallback:true,itemInstanceLinkRepair:true,
+    previousVerifiedBackupRetainedOnRetryFailure:!!v234EmergencyBackup?.envelope});
 
   /* Cover a rare case where the first severe failure happened during early
      startup before this layer was installed; dungeon entry will re-evaluate it. */
   if(autosaveIntegrityBlocked&&state.scene==="dungeon"&&gameStarted)
     v234ScheduleEmergencySave(lastAutosaveError||"起動時に重大なオートセーブ異常を検知");
-  console.info("Sakura v0.234.0 emergency official dungeon backup gate installed");
+  console.info("Sakura v0.235.0 emergency official dungeon backup recovery hardened");
 })();
 
 })();
