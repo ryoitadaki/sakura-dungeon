@@ -1,3 +1,4 @@
+<!-- v0.238.0: fix the async single-backend recovery gate, verify complete startup save payloads on available stores, and expose exact autosave failure diagnostics. Preserve v0.237.0 transactional generations, run fencing and companion tombstones. -->
 <!-- v0.236.0: if the live dungeon snapshot cannot be validated, export the newest checksum-valid autosave from the same active run as a repeatable emergency formal backup; clearly disclose rollback position. -->
 <!-- v0.235.0: harden emergency official backup generation, normalization, file sharing and download-link recovery. -->
 <!-- v0.234.0: add a blocking emergency official dungeon backup when both autosave paths critically fail; allow repeatable restore even after village return. -->
@@ -29227,7 +29228,7 @@ function completePendingTurnResolution(token){
           pendingTurnResolution=null;
           if(turnResolutionTimerId!==null){clearTimeout(turnResolutionTimerId);turnResolutionTimerId=null;}
           updateAutosaveHealthIndicator("failed","2か所の保存に失敗");
-          setMessage("<span class=\"sys\">オートセーブに失敗した。保存先を利用できる状態に戻すまで、次のターンへ進めない。</span>");
+          setMessage(`<span class="sys">オートセーブに失敗した。次のターンへ進めない。保存診断：${lastAutosaveError||"原因を取得できませんでした"}</span>`);
           render();
           return;
         }
@@ -29237,7 +29238,7 @@ function completePendingTurnResolution(token){
         if(pendingTurnResolution!==pending)return;
         autosaveIntegrityBlocked=true;autosaveFallbackPending=false;pendingTurnResolution=null;
         updateAutosaveHealthIndicator("failed",error?.name||"StorageError");
-        setMessage("<span class=\"sys\">オートセーブの検証に失敗した。保存先を確認するまで次のターンへ進めない。</span>");render();
+        setMessage(`<span class="sys">オートセーブの検証に失敗した。保存先を確認するまで次のターンへ進めない。保存診断：${lastAutosaveError||error?.name||"StorageError"}</span>`);render();
       });
       return true;
     }
@@ -67709,6 +67710,212 @@ console.info("Sakura v0.233.0 independent companion roster, lighter autosave and
       twoPhasePrepareCommit:true,commitHead:IDB_HEAD_KEY,pendingKey:IDB_PENDING_KEY},
     generation:lastGeneration,lastCommitDurationMs:v237LastCommitDurationMs,ledger:{cached:!!ledgerCache,revision:ledgerRevision,pending:!!ledgerCommitPromise},
     companions:{tombstoneRevision,count:tombstones.size,ready:tombstonesReady},restoreSelfTest,saveQueueActive:activeCommitCount});
+  /* v0.238.0 — make degraded-backend recovery actionable and expose precise failure causes.
+     The previous turn gate treated autoSaveGame's synchronous localStorage return value
+     as the final result. In IDB-only mode this value is false while the IndexedDB commit
+     is still pending, which could leave the player at a permanent pre-turn gate. */
+  let v238RecoveryPreflightPromise=null;
+  let v238RecoveryPreflightCount=0;
+  let v238LastRepairReport={status:"not-run",at:0,detail:""};
+
+  function v238SnapshotFailureDetail(snapshot){
+    if(!snapshot||typeof snapshot!=="object")return "snapshot-missing";
+    let normalizedValid=false;
+    try{const normalized=normalizeSaveData(clone(snapshot));normalizedValid=!!normalized&&validateSaveData(normalized)===true;}catch(_e){}
+    const facts={scene:snapshot.scene||"unknown",dungeonId:snapshot.dungeonId||"unknown",floor:snapshot.floor??null,
+      turnCount:snapshot.turnCount??null,tiles:Array.isArray(snapshot.tiles)?`${snapshot.tiles.length}x${snapshot.tiles[0]?.length||0}`:"missing",
+      player:snapshot.player?`${snapshot.player.x},${snapshot.player.y}`:"missing",inventory:Array.isArray(snapshot.inventory)?snapshot.inventory.length:"missing",
+      companions:Array.isArray(snapshot.companions)?snapshot.companions.length:"missing",
+      companionStorage:Array.isArray(snapshot.companionStorage)?snapshot.companionStorage.length:"missing",
+      normalizeWouldValidate:normalizedValid};
+    return `invalid-snapshot:${JSON.stringify(facts)}`;
+  }
+
+  /* Preserve the exact structural reason instead of leaving a blank / generic error. */
+  const v238BasePersistSnapshots=persistAutosaveSnapshotCopies;
+  persistAutosaveSnapshotCopies=function(snapshot,reason="autosave"){
+    if(!snapshot||!validateSaveData(snapshot))lastAutosaveError=v238SnapshotFailureDetail(snapshot);
+    try{return v238BasePersistSnapshots(snapshot,reason);}
+    catch(error){lastAutosaveError=safeError(error);throw error;}
+  };
+
+  function v238CommitDetail(result){
+    const local=result?.localReason||lastLocalError||"not-confirmed";
+    const idb=result?.idbReason||lastIdbError||"not-confirmed";
+    const snapshotIssue=String(lastAutosaveError||"").startsWith("invalid-snapshot:")?`${lastAutosaveError}; `:"";
+    return `${snapshotIssue}localStorage=${local}; IndexedDB=${idb}; mode=${mode}; result=${result?.reason||"failed"}`;
+  }
+
+  const v238BaseConsumePlayerTurn=consumePlayerTurn;
+  consumePlayerTurn=function(...args){
+    if(!autosaveIntegrityBlocked)return v238BaseConsumePlayerTurn(...args);
+    if(autosaveFallbackPending){
+      setMessage('<span class="sys">保存先の復旧確認中です。確認が終わるまで操作できません。</span>');
+      return null;
+    }
+    if(v238RecoveryPreflightPromise){
+      setMessage('<span class="sys">保存先を再検査しています。完了後にもう一度操作してください。</span>');
+      return null;
+    }
+
+    v238RecoveryPreflightCount++;
+    const beforePromise=lastAutosaveCommitPromise;
+    const beforeRevision=autosaveRevision;
+    autosaveFallbackPending=true;
+    updateAutosaveHealthIndicator("checking","保存先を再検査し、現在の冒険データを書き込み中");
+    setMessage('<span class="sys">オートセーブを再検査しています。成功した保存先が確認できるまでターンは進みません。</span>');
+    try{autoSaveGame("autosave-recovery-preflight");}
+    catch(error){lastAutosaveError=safeError(error);}
+
+    const commitPromise=lastAutosaveCommitPromise!==beforePromise||autosaveRevision!==beforeRevision
+      ?lastAutosaveCommitPromise:Promise.resolve({ok:false,reason:"RecoverySaveDidNotStart"});
+    v238RecoveryPreflightPromise=Promise.resolve(commitPromise).then(result=>{
+      autosaveFallbackPending=false;
+      if(result?.ok===true){
+        autosaveIntegrityBlocked=false;
+        if(result.localOk&&result.idbOk)mode="dual";
+        else if(result.localOk)mode="local-only";
+        else if(result.idbOk||result.indexedDbOk)mode="idb-only";
+        lastAutosaveError="";
+        v238LastRepairReport={status:"recovered",at:Date.now(),detail:`mode=${mode}; revision=${result.revision??autosaveRevision}`};
+        updateAutosaveHealthIndicator(result.localOk&&(result.idbOk||result.indexedDbOk)?"dual":"partial",
+          mode==="idb-only"?"IndexedDBのみで保存・読み戻し確認済み":mode==="local-only"?"localStorageのみで保存・読み戻し確認済み":"保存先の再検査に成功");
+        setMessage('<span class="sys">保存先の復旧を確認しました。冒険を続けるため、もう一度操作してください。</span>');
+      }else{
+        autosaveIntegrityBlocked=true;
+        lastAutosaveError=v238CommitDetail(result);
+        v238LastRepairReport={status:"failed",at:Date.now(),detail:v238CommitDetail(result)};
+        updateAutosaveHealthIndicator("failed",`再検査に失敗：${v238CommitDetail(result)}`);
+        setMessage(`<span class="sys">保存先の再検査に失敗しました。${v238CommitDetail(result)} 緊急正式セーブを行ってください。</span>`);
+      }
+      renderAutosaveDiagnosticsUI();
+      return result;
+    }).catch(error=>{
+      autosaveFallbackPending=false;autosaveIntegrityBlocked=true;
+      lastAutosaveError=safeError(error);
+      v238LastRepairReport={status:"failed",at:Date.now(),detail:lastAutosaveError};
+      updateAutosaveHealthIndicator("failed",`再検査に失敗：${lastAutosaveError}`);
+      setMessage(`<span class="sys">保存先の再検査に失敗しました。原因：${lastAutosaveError}</span>`);
+      return {ok:false,reason:lastAutosaveError};
+    }).finally(()=>{v238RecoveryPreflightPromise=null;});
+    return null;
+  };
+
+  /* A successful small probe alone is not enough. When a save exists, repair both
+     stores with that complete validated game payload and verify the full record. */
+  async function v238RepairStoresWithFullSnapshot(){
+    if(sessionConflict||!sessionOwner){
+      v238LastRepairReport={status:"skipped",at:Date.now(),detail:"session-not-owner: another tab owns the save lock"};
+      return {skipped:true,reason:"session-not-owner"};
+    }
+    const candidate=pendingSaveData&&validateSaveData(pendingSaveData)?clone(pendingSaveData):null;
+    if(!candidate){
+      const probe=await v237ProbeStores();
+      if(probe.local)noteSuccess("local");else noteFailure("local",probe.details.local||"FullProbeFailed");
+      if(probe.idb)noteSuccess("idb");else noteFailure("idb",probe.details.idb||"FullProbeFailed");
+      updateMode(probe.local,probe.idb);
+      if(probe.local||probe.idb){autosaveIntegrityBlocked=false;autosaveFallbackPending=false;}
+      else if(state?.scene==="dungeon"&&gameStarted)autosaveIntegrityBlocked=true;
+      v238LastRepairReport={status:probe.local||probe.idb?"passed":"failed",at:Date.now(),detail:JSON.stringify(probe)};
+      return {localOk:probe.local,idbOk:probe.idb,probe:true};
+    }
+
+    const serialized=JSON.stringify(candidate);
+    const revision=Math.max(1,Number.isSafeInteger(autosaveRevision)?autosaveRevision:0)+1;
+    autosaveRevision=revision;
+    const digest=checksum(serialized);
+    const savedAt=Number(candidate.savedAt)||Date.now();
+    const meta={version:2,checksumAlgorithm:FNV,revision,checksum:digest,savedAt,reason:"turn"};
+
+    let localResult;
+    try{localResult=writeLocalAutosaveRecord(serialized,meta);}
+    catch(error){localResult={ok:false,reason:safeError(error)};}
+    if(localResult?.ok)noteSuccess("local");else noteFailure("local",localResult?.reason||"FullSnapshotLocalWriteFailed");
+
+    const record={id:"latest",version:1,checksumAlgorithm:FNV,revision,checksum:digest,savedAt,reason:"turn",dataJson:serialized};
+    const idbResult=await queue(()=>writeAutosaveIndexedDbRecord(record)).then(()=>({ok:true}),error=>({ok:false,reason:safeError(error)}));
+    if(idbResult.ok)noteSuccess("idb");else noteFailure("idb",idbResult.reason||"FullSnapshotIndexedDBWriteFailed");
+
+    const localOk=!!localResult?.ok,idbOk=!!idbResult.ok;
+    updateMode(localOk,idbOk);
+    autosaveIntegrityBlocked=!(localOk||idbOk);
+    autosaveFallbackPending=false;
+    if(localOk||idbOk){
+      lastAutosaveError="";lastAutosaveAt=savedAt;lastAutosaveReason="v238-startup-full-data-repair";
+      v238LastRepairReport={status:"passed",at:Date.now(),detail:`mode=${mode}; revision=${revision}; bytes=${serialized.length*2}; local=${localOk}; idb=${idbOk}`};
+      updateAutosaveHealthIndicator(localOk&&idbOk?"dual":"partial",mode==="idb-only"?"復元データ全体をIndexedDBへ保存・読み戻し確認済み":mode==="local-only"?"復元データ全体をlocalStorageへ保存・読み戻し確認済み":"復元データ全体の二重保存を確認");
+    }else{
+      lastAutosaveError=`local:${localResult?.reason||"failed"}; indexedDB:${idbResult.reason||"failed"}`;
+      v238LastRepairReport={status:"failed",at:Date.now(),detail:lastAutosaveError};
+      updateAutosaveHealthIndicator("failed",`復元データ全体の保存に失敗：${lastAutosaveError}`);
+    }
+    renderAutosaveDiagnosticsUI();
+    return {localOk,idbOk,mode,revision,detail:v238LastRepairReport.detail};
+  }
+
+  const v238PreviousReady=window.__SAKURA_V237_READY__||Promise.resolve(true);
+  window.__SAKURA_V238_READY__= (async()=>{
+    if(startButton)startButton.disabled=true;
+    if(newGameButton)newGameButton.disabled=true;
+    try{
+      await v238PreviousReady;
+      await v238RepairStoresWithFullSnapshot();
+    }catch(error){
+      lastAutosaveError=`StartupRepair:${safeError(error)}`;
+      v238LastRepairReport={status:"failed",at:Date.now(),detail:lastAutosaveError};
+      if(state?.scene==="dungeon"&&gameStarted){autosaveIntegrityBlocked=true;updateAutosaveHealthIndicator("failed",lastAutosaveError);}
+    }finally{
+      if(startButton)startButton.disabled=!!sessionConflict||!sessionReady;
+      if(newGameButton)newGameButton.disabled=!!sessionConflict||!sessionReady;
+      renderAutosaveDiagnosticsUI();
+    }
+    return v238LastRepairReport;
+  })();
+
+  window.getSakuraV238AutosaveDiagnostics=()=>({version:"v0.238.0",mode,integrityBlocked:autosaveIntegrityBlocked,
+    fallbackPending:autosaveFallbackPending,lastAutosaveError,lastLocalError,lastIdbError,
+    localStorage:{status:autosaveLocalCopyStatus,failures:localFailures,retryAt:localRetryAt},
+    indexedDB:{status:autosaveIndexedDbCopyStatus,failures:idbFailures,retryAt:idbRetryAt},
+    recoveryPreflight:{count:v238RecoveryPreflightCount,pending:!!v238RecoveryPreflightPromise},
+    startupRepair:v238LastRepairReport,generation:lastGeneration,lastCommitDurationMs:v237LastCommitDurationMs});
+  window.getSakuraV237AutosaveDiagnosticsV2=window.getSakuraV238AutosaveDiagnostics;
+  window.runSakuraV238FailedGateCheck=async()=>{
+    const saved={blocked:autosaveIntegrityBlocked,fallback:autosaveFallbackPending,promise:lastAutosaveCommitPromise,
+      error:lastAutosaveError,autoSave:autoSaveGame,mode,turn:Number(state?.turnCount)||0,report:v238LastRepairReport};
+    let calls=0;
+    try{
+      autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+      autoSaveGame=function(){calls++;lastAutosaveCommitPromise=Promise.resolve({ok:false,localReason:"QuotaExceededError",idbReason:"InvalidStateError",reason:"both-store-failed"});return false;};
+      consumePlayerTurn("v238-failed-gate-test");
+      const wait=v238RecoveryPreflightPromise;if(wait)await wait;
+      return {pass:calls===1&&autosaveIntegrityBlocked&&!autosaveFallbackPending&&
+        lastAutosaveError.includes("QuotaExceededError")&&lastAutosaveError.includes("InvalidStateError")&&
+        Number(state?.turnCount||0)===saved.turn,blockedAfter:autosaveIntegrityBlocked,error:lastAutosaveError};
+    }catch(error){return {pass:false,error:safeError(error)};}
+    finally{
+      autosaveIntegrityBlocked=saved.blocked;autosaveFallbackPending=saved.fallback;lastAutosaveCommitPromise=saved.promise;
+      lastAutosaveError=saved.error;autoSaveGame=saved.autoSave;mode=saved.mode;v238LastRepairReport=saved.report;v238RecoveryPreflightPromise=null;
+    }
+  };
+  window.runSakuraV238AsyncGateCheck=async()=>{
+    const saved={blocked:autosaveIntegrityBlocked,fallback:autosaveFallbackPending,promise:lastAutosaveCommitPromise,
+      error:lastAutosaveError,autoSave:autoSaveGame,mode,turn:Number(state?.turnCount)||0};
+    let calls=0;
+    try{
+      autosaveIntegrityBlocked=true;autosaveFallbackPending=false;
+      autoSaveGame=function(){calls++;lastAutosaveCommitPromise=Promise.resolve({ok:true,localOk:false,idbOk:true,mode:"idb-only",revision:autosaveRevision});return false;};
+      const result=consumePlayerTurn("v238-async-gate-test");
+      const wait=v238RecoveryPreflightPromise;
+      if(wait)await wait;
+      return {pass:result===null&&calls===1&&!autosaveIntegrityBlocked&&!autosaveFallbackPending&&Number(state?.turnCount||0)===saved.turn,
+        synchronousReturn:result,saveCalls:calls,blockedAfter:autosaveIntegrityBlocked,modeAfter:mode,turnUnchanged:Number(state?.turnCount||0)===saved.turn};
+    }catch(error){return {pass:false,error:safeError(error)};}
+    finally{
+      autosaveIntegrityBlocked=saved.blocked;autosaveFallbackPending=saved.fallback;lastAutosaveCommitPromise=saved.promise;
+      lastAutosaveError=saved.error;autoSaveGame=saved.autoSave;mode=saved.mode;v238RecoveryPreflightPromise=null;
+    }
+  };
+  console.info("Sakura v0.238.0 autosave gate recovery and full-payload store verification installed");
   console.info("Sakura v0.237.0 transactional autosave and recovery layer installed");
 })();
 
